@@ -261,3 +261,16 @@ describe('login rate limiter', () => {
     expect((rl as unknown as { hits: Map<string, unknown> }).hits.size).toBeLessThanOrEqual(10_001);
   });
 });
+
+describe('teacher job retries (config)', () => {
+  const db = { DATABASE_URL: 'postgres://x' };
+  it('defaults to three runs, 2 and 15 minutes apart, an hour after a rate limit', () => {
+    expect(loadConfig(db)).toMatchObject({ teacherJobAttempts: 3, teacherJobRetryMs: [120_000, 900_000], teacherJobRateLimitRetryMs: 3_600_000 });
+  });
+  it('reads the environment and ignores nonsense', () => {
+    expect(loadConfig({ ...db, TEACHER_JOB_ATTEMPTS: '5', TEACHER_JOB_RETRY_MIN: '1, 5,30', TEACHER_JOB_RATE_LIMIT_RETRY_MIN: '90' }))
+      .toMatchObject({ teacherJobAttempts: 5, teacherJobRetryMs: [60_000, 300_000, 1_800_000], teacherJobRateLimitRetryMs: 5_400_000 });
+    expect(loadConfig({ ...db, TEACHER_JOB_ATTEMPTS: '0', TEACHER_JOB_RETRY_MIN: 'soon', TEACHER_JOB_RATE_LIMIT_RETRY_MIN: 'x' }))
+      .toMatchObject({ teacherJobAttempts: 3, teacherJobRetryMs: [120_000, 900_000], teacherJobRateLimitRetryMs: 3_600_000 });
+  });
+});
