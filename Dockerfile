@@ -6,7 +6,7 @@
 
 # The build output (dist/) is plain JavaScript, so it is built once on the build machine's own
 # architecture, also for multi-platform images.
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -14,12 +14,12 @@ COPY . .
 RUN npm run build
 
 # Runtime dependencies for the target architecture (the Claude CLI is a native binary).
-FROM node:24-bookworm-slim AS deps
+FROM node:26-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 LABEL org.opencontainers.image.title="Tastentier" \
       org.opencontainers.image.description="Piano learning web app for any MIDI keyboard: real sheet music, adaptive daily plan, optional Claude teacher" \
       org.opencontainers.image.source="https://github.com/tonobo/tastentier" \
