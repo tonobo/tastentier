@@ -171,7 +171,7 @@ L: c2.-5 | g2.-1 | c2. | g4. c4. |
 R: g'8-5 f' e' e'4 c'8 | d'8 e' f' f'4. | e'8 f' g' f'4 d'8 | c'2. |
 L: c2. | g2. | c4. g4. | c2. |`);
 
-S('u14-wiederholung', 'Wiederholung mit zwei Schlüssen', 'lesen', 'uebung', { tempo: 80 }, `
+S('u14-wiederholung', 'Wiederholung mit zwei Schlüssen', 'lesen', 'uebung', { tempo: 80, fermataCounts: true }, `
 R: |: e'4-3 g' f' e' | d'4 f' e' d' | [1 c'4 e' g'2 :| [2 c'4 d' c'2-^ |
 L: |: c1-5 | g1-1 | [1 c1 :| [2 c1-^ |`);
 

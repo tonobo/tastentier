@@ -133,6 +133,8 @@ export interface PlayedNote {
   off?: number;
   /** release time taking the sustain pedal into account */
   soundOff?: number;
+  /** the key was released while the sustain pedal was down and the pedal was not lifted before the recording ended: still sounding */
+  sustained?: boolean;
 }
 
 /** Convert the raw event log into played notes with key and sounding durations. */
@@ -169,5 +171,37 @@ export function notesFromRaw(events: RawEvent[]): PlayedNote[] {
       pedal = down;
     }
   }
+  // released under the pedal, pedal never lifted: the note rings to the end of the recording
+  for (const n of pedalHeld) if (n.soundOff === undefined) n.sustained = true;
   return notes;
+}
+
+/** A stretch of time with the sustain pedal down (ms, same time base as the raw events). */
+export interface PedalInterval {
+  down: number;
+  /** null: still down when the recording ended */
+  up: number | null;
+}
+
+/** Did the recording contain any sustain pedal message? (A keyboard without a pedal never sends one.) */
+export function hasPedalEvents(events: RawEvent[]): boolean {
+  return events.some((e) => e[1] === 2 && e[2] === CC_SUSTAIN);
+}
+
+/** The stretches with the sustain pedal down (CC 64 ≥ 64 = down; half pedal counts as up). */
+export function pedalIntervals(events: RawEvent[]): PedalInterval[] {
+  const out: PedalInterval[] = [];
+  let open: PedalInterval | null = null;
+  for (const [t, kind, a, b] of [...events].sort((x, y) => x[0] - y[0])) {
+    if (kind !== 2 || a !== CC_SUSTAIN) continue;
+    const down = b >= 64;
+    if (down && !open) {
+      open = { down: t, up: null };
+      out.push(open);
+    } else if (!down && open) {
+      open.up = t;
+      open = null;
+    }
+  }
+  return out;
 }

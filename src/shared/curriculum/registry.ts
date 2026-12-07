@@ -14,13 +14,16 @@ export const registry = new Map<string, CurriculumScore>();
 export interface ScoreMeta extends Omit<ScoreDefaults, 'id' | 'title'> {
   /** the topic is note duration (rests, staccato, legato, ties): held durations count towards "clean" */
   durationCounts?: boolean;
+  /** the topic is the fermata: a fermata held too short makes the run not clean */
+  fermataCounts?: boolean;
 }
 
 export function S(id: string, title: string, strand: Strand, kind: ScoreKind, meta: ScoreMeta, text: string): void {
   if (registry.has(id)) throw new Error(`duplicate score id ${id}`);
-  const { durationCounts, ...defaults } = meta;
+  const { durationCounts, fermataCounts, ...defaults } = meta;
   const score = parseScoreText(text, { license: kind === 'stueck' || kind === 'lesestueck' ? OWN_PIECE : OWN, ...defaults, id, title });
   if (durationCounts) score.durationCounts = true;
+  if (fermataCounts) score.fermataCounts = true;
   registry.set(id, { score, kind, strand, source: text.trim() });
 }
 

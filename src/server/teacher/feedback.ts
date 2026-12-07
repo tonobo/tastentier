@@ -5,6 +5,8 @@ import { drillTitle } from '../../shared/gating.js';
 import type { Lang } from '../../shared/i18n/core.js';
 import { lessonTitle, scoreTitle } from '../../shared/localTitles.js';
 import { problemSpots, profileDelta, type FeedbackDraft, type LearnerProfile, type SessionDigest, type SessionPiece, type Tip, type WeekDigest } from '../../shared/learner/index.js';
+import type { PedalResult } from '../../shared/engine/pedal.js';
+import type { FermataResult } from '../../shared/engine/play.js';
 import { ladderTempo } from '../../shared/progress.js';
 import type { DrillKind } from '../../shared/curriculum/types.js';
 import { loadMeasureFacts } from '../adaptive.js';
@@ -96,7 +98,8 @@ export async function buildSessionDigest(sql: Sql, userId: string, day: string, 
   const dIds = session.drillIds.length ? session.drillIds : ['-1'];
   const [attempts, drills, facts, pieces, custom, plan] = await Promise.all([
     sql`
-      SELECT score_id, mode, full_run, finished, clean, tempo_pct, accuracy, bias_r_ms, bias_l_ms, spread_r_ms, spread_l_ms
+      SELECT score_id, mode, full_run, finished, clean, tempo_pct, accuracy, bias_r_ms, bias_l_ms, spread_r_ms, spread_l_ms,
+             result->'pedal' AS pedal, result->'fermata' AS fermata
       FROM attempts WHERE user_id = ${userId} AND id IN ${sql(aIds)} ORDER BY created_at`,
     sql`SELECT kind, total, correct FROM drill_sessions WHERE user_id = ${userId} AND id IN ${sql(dIds)} ORDER BY created_at`,
     loadMeasureFacts(sql, userId, sql`attempt_id IN ${sql(aIds)}`),
@@ -114,7 +117,13 @@ export async function buildSessionDigest(sql: Sql, userId: string, day: string, 
     const tempos = full.map((r) => r.tempo_pct as number);
     const vals = (col: string) => play.map((r) => num(r[col])).filter((x): x is number => x !== null);
     const p = pieces[scoreId];
+    // pedal marks of the runs in which a pedal was heard (or declared); fermatas held too short
+    const pedals = play.map((r) => r.pedal as PedalResult | null).filter((x): x is PedalResult => !!x && (x.heard || x.counts));
+    const sum = (k: 'total' | 'ok' | 'late' | 'missing' | 'early' | 'blurred') => pedals.reduce((s, x) => s + x[k], 0);
+    const fermataShort = play.reduce((s, r) => s + ((r.fermata as FermataResult | null)?.short ?? 0), 0);
     return {
+      ...(pedals.length ? { pedal: { marks: sum('total'), ok: sum('ok') + sum('late'), missing: sum('missing'), early: sum('early'), blurred: sum('blurred') } } : {}),
+      ...(fermataShort ? { fermataShort } : {}),
       scoreId, title: title(scoreId), learnRuns: rows.filter((r) => r.mode === 'learn' && r.finished).length, playRuns: play.length, fullRuns: full.length,
       cleanRuns: full.filter((r) => r.clean).length, tempoMin: tempos.length ? Math.min(...tempos) : null, tempoMax: tempos.length ? Math.max(...tempos) : null,
       accuracy: mean(vals('accuracy')), biasR: mean(vals('bias_r_ms')), biasL: mean(vals('bias_l_ms')), spreadR: mean(vals('spread_r_ms')), spreadL: mean(vals('spread_l_ms')),

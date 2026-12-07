@@ -291,7 +291,7 @@ ${f('Each bracket is one pedal. At the join: hands play – foot up – foot str
 
 Say along with it: “play – **up-down**”. If you change too early, there is a gap. If you change too late or not at all, two chords ring into each other.
 
-The app listens to the pedal and includes it in the sounding durations. Whether it blurs is for your ear to decide – record yourself and listen back.
+The app listens to the pedal: after a run in play mode it shows which changes worked, which came too late or too early and where one was missing. Whether it blurs is still for your ear to decide – record yourself and listen back.
 
 **“Evening Mood”** lays a melody over broken chords. The pedal changes with every harmony.`,
     ['Heel on the floor, only the front of the foot moves', 'Heard no gap and no blurring at the changes', 'Listened to a recording']),
@@ -375,7 +375,7 @@ ${f('The first time, play ending 1 and go back to the beginning; the second time
 | ritardando (rit.) | getting slower |
 | a tempo | back to the original tempo |
 
-While you practise, the app always shows you which bar is being played; the bar numbers count as they are printed. In play mode the metronome runs straight through – there you hold a fermata for as long as the note is written.`),
+While you practise, the app always shows you which bar is being played; the bar numbers count as they are printed. In play mode the metronome waits at a fermata: hold the note about one and a half to two times as long as written; it carries on with your next note. In this exercise the fermata counts – if it is too short, the run does not count as clean yet.`),
 
   // ------------------------------------------------------------------ unit 15: first original pieces
 

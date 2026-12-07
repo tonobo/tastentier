@@ -261,7 +261,7 @@ ${f('The bracket below the notes shows how long the pedal stays down')}
 
 On the black keys everything may ring into everything else. In most other pieces a pedal held down throughout would turn everything to mush. How to **change** it while you play comes later – here it is only about the colour and the joy of a big sound.
 
-The app listens to the pedal and takes it into account for the sounding durations. Whether it sounds beautiful is for your ear to decide.`,
+The app listens to the pedal and takes it into account for the sounding durations. As soon as it hears a pedal in a run, play mode also checks the brackets: pressed at the start, lifted at the end. Without a pedal only the notes and the rhythm count. Whether it sounds beautiful is for your ear to decide.`,
     ['The heel stays on the floor', 'Lifted the pedal on purpose and heard the silence', 'Played a little piece of my own on the black keys with pedal']),
 
   // ------------------------------------------------------------------ unit 8: C major scale, ledger lines, A minor

@@ -1,6 +1,7 @@
 // Computer keyboard as a piano: A W S E D F T G Z H U J K = c¹ … c² (physical key positions,
 // so it works on German and US layouts alike); the two keys left of C (Y/X on German, Z/X on US
-// keyboards) shift the octave.
+// keyboards) shift the octave. P is the sustain pedal (held = down): it sends CC 64 like a real pedal, so
+// pedal pieces can be played without an instrument.
 
 import { bus } from './bus';
 
@@ -11,7 +12,11 @@ const KEY_OFFSETS: Record<string, number> = {
 /** Label per pitch offset for the on-screen keyboard (German layout). */
 export const KEY_LABELS: Record<number, string> = { 0: 'A', 1: 'W', 2: 'S', 3: 'E', 4: 'D', 5: 'F', 6: 'T', 7: 'G', 8: 'Z', 9: 'H', 10: 'U', 11: 'J', 12: 'K' };
 
+/** physical key that acts as the sustain pedal */
+export const PEDAL_KEY = 'KeyP';
+
 let base = 60;
+let pedalDown = false;
 const listeners = new Set<(base: number) => void>();
 const down = new Map<string, number>();
 
@@ -38,6 +43,13 @@ function isTyping(target: EventTarget | null): boolean {
 export function installComputerKeyboard(): () => void {
   const onDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    if (e.code === PEDAL_KEY) {
+      e.preventDefault();
+      if (e.repeat || pedalDown) return;
+      pedalDown = true;
+      bus.emit({ type: 'cc', cc: 64, value: 127, t: e.timeStamp || performance.now(), source: 'virtual' });
+      return;
+    }
     if (e.code === 'KeyZ' || e.code === 'KeyX') {
       if (!e.repeat) setKeyboardBase(base + (e.code === 'KeyZ' ? -12 : 12));
       e.preventDefault();
@@ -52,12 +64,21 @@ export function installComputerKeyboard(): () => void {
     bus.emit({ type: 'on', pitch, vel: e.shiftKey ? 104 : 76, t: e.timeStamp || performance.now(), source: 'virtual' });
   };
   const onUp = (e: KeyboardEvent) => {
+    if (e.code === PEDAL_KEY && pedalDown) {
+      pedalDown = false;
+      bus.emit({ type: 'cc', cc: 64, value: 0, t: e.timeStamp || performance.now(), source: 'virtual' });
+      return;
+    }
     const pitch = down.get(e.code);
     if (pitch === undefined) return;
     down.delete(e.code);
     bus.emit({ type: 'off', pitch, t: e.timeStamp || performance.now(), source: 'virtual' });
   };
   const releaseAll = () => {
+    if (pedalDown) {
+      pedalDown = false;
+      bus.emit({ type: 'cc', cc: 64, value: 0, t: performance.now(), source: 'virtual' });
+    }
     for (const [code, pitch] of down) {
       down.delete(code);
       bus.emit({ type: 'off', pitch, t: performance.now(), source: 'virtual' });

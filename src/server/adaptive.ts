@@ -63,10 +63,19 @@ export async function loadLearnerInput(sql: Sql, userId: string, today: string, 
              (count(*) FILTER (WHERE error_class IN ('neighbour', 'octave', 'accidental', 'other') OR wrong_presses > 0))::int AS wrong
       FROM attempt_notes WHERE user_id = ${userId} AND kind = 'expected' AND hand IS NOT NULL AND day >= ${since} AND day <= ${today}
       GROUP BY 1, mode, hand, pitch`,
+    // note errors, plus fermatas held too short and pedal marks that went wrong (pedal-missing, pedal-early, pedal-blurred)
     sql`
       SELECT (day >= ${recent}) AS recent, error_class AS cls, count(*)::int AS n
       FROM attempt_notes WHERE user_id = ${userId} AND error_class IS NOT NULL AND (kind = 'expected' OR error_class = 'extra') AND day >= ${since} AND day <= ${today}
-      GROUP BY 1, error_class`,
+      GROUP BY 1, error_class
+      UNION ALL
+      SELECT (day >= ${recent}) AS recent, 'fermata-short' AS cls, count(*)::int AS n
+      FROM attempt_notes WHERE user_id = ${userId} AND fermata_held = false AND day >= ${since} AND day <= ${today}
+      GROUP BY 1
+      UNION ALL
+      SELECT (day >= ${recent}) AS recent, 'pedal-' || judgment AS cls, count(*)::int AS n
+      FROM attempt_pedals WHERE user_id = ${userId} AND (judgment = 'blurred' OR (counted AND judgment IN ('missing', 'early'))) AND day >= ${since} AND day <= ${today}
+      GROUP BY 1, judgment`,
     store.wrongKeyPairs(sql, userId, { today, days: PROFILE_DAYS, limit: 20 }),
     sql`
       SELECT (day >= ${recent}) AS recent, kind, stage, clef, count(*)::int AS n, (count(*) FILTER (WHERE correct))::int AS correct,

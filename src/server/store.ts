@@ -24,7 +24,7 @@ import { stageStatus } from '../shared/gating.js';
 import { RHYTHM_LEVELS, RHYTHM_RUNS_TO_ADVANCE, generateRhythm, rhythmSignature } from '../shared/rhythm.js';
 import { generateSightread, type SightreadParams } from '../shared/sightread.js';
 import { computeStreak, type StreakInfo } from '../shared/streak.js';
-import { insertAttemptNotes, noteRowsFromLearn, noteRowsFromPlay, recentPerformance, type AttemptNoteRow } from './attemptStats.js';
+import { insertAttemptNotes, insertAttemptPedals, noteRowsFromLearn, noteRowsFromPlay, pedalRowsFromPlay, recentPerformance, type AttemptNoteRow, type AttemptPedalRow } from './attemptStats.js';
 import { tx, type Sql } from './db.js';
 import { httpError } from './errors.js';
 import { serverText } from './messages.js';
@@ -482,19 +482,23 @@ export async function recordAttempt(sql: Sql, userId: string, input: AttemptInpu
   let hintsOk = true;
   let dynamics: DynamicsReport | null = null;
   let noteRows: AttemptNoteRow[];
+  let pedalRows: AttemptPedalRow[] = [];
   if (input.mode === 'play') {
-    const r = scoreAttempt(score, input, input.events);
+    const settings = score.dynamics?.length || score.pedals?.length ? (await getUser(sql, userId)).settings : null;
+    // the pedal counts when the run contains pedal messages, or always/never by the instrument profile
+    const r = scoreAttempt(score, input, input.events, { pedal: settings?.pedalMode });
     result = r;
     clean = r.clean;
     // without touch response (instrument profile, or every note with one velocity) the dynamics are "nicht messbar", not failed
-    dynamics = score.dynamics?.length ? dynamicsReport(score, r.notes, { velocity: velocityOverride((await getUser(sql, userId)).settings) }) : null;
+    dynamics = score.dynamics?.length ? dynamicsReport(score, r.notes, { velocity: velocityOverride(settings!) }) : null;
     noteRows = noteRowsFromPlay(r, (m) => writtenMeasureIndex(score, m));
+    pedalRows = pedalRowsFromPlay(r, (m) => writtenMeasureIndex(score, m));
   } else {
     if (!input.learn) throw httpError(400, 'validation', 'learnSummaryMissing');
     const events = buildEvents(score, sel);
     const expectedNotes = selectNotes(score, sel).length;
     // The event log is replayed on the server: per-event details (wrong keys, time per grip, hints) do not depend on the client.
-    const replay = input.events.length ? replayWait(events, input.events) : null;
+    const replay = input.events.length ? replayWait(events, input.events, { pedals: score.pedals }) : null;
     let learn: WaitResult & { finished: boolean };
     let hinted: number[];
     if (replay && (replay.finished || !input.learn.finished)) {
@@ -534,6 +538,7 @@ export async function recordAttempt(sql: Sql, userId: string, input: AttemptInpu
     }
     const attemptId = String(inserted[0].id);
     await insertAttemptNotes(t, { attemptId, userId, scoreId: input.scoreId, day: input.day, mode: input.mode }, noteRows);
+    await insertAttemptPedals(t, { attemptId, userId, scoreId: input.scoreId, day: input.day, mode: input.mode }, pedalRows);
     await t`INSERT INTO piece_progress (user_id, score_id, data) VALUES (${userId}, ${input.scoreId}, ${J(t, emptyProgress())}) ON CONFLICT DO NOTHING`;
     const [row] = await t`SELECT data FROM piece_progress WHERE user_id = ${userId} AND score_id = ${input.scoreId} FOR UPDATE`;
     const applied = applyAttempt({ ...emptyProgress(), ...(row.data as PieceProgress) }, {

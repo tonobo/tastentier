@@ -207,6 +207,11 @@ function InstrumentProfile() {
           {!touch && t('velNoTouch')}
         </p>
       </div>
+      <div className="field">
+        <span className="label">{t('pedalLabel')}</span>
+        <Segmented label={t('pedalAria')} testId="pedal-mode" value={s.pedalMode} onChange={(v) => void saveSettings({ pedalMode: v })} options={[{ value: 'auto', label: t('pedalAuto') }, { value: 'on', label: t('yes') }, { value: 'off', label: t('no') }]} />
+        <p className="muted small" data-testid="pedal-status">{rich(t(s.pedalMode === 'auto' ? 'pedalAutoText' : s.pedalMode === 'on' ? 'pedalOnText' : 'pedalOffText'))}</p>
+      </div>
     </div>
   );
 }

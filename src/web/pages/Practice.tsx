@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getCurriculumScore, lessonForScore, localized, scoreKindLabel } from '../../shared/curriculum';
 import { scoreAttempt } from '../../shared/engine/attempt';
-import { CLEAN_GOOD_SHARE, type PlayResult } from '../../shared/engine/play';
+import { CLEAN_GOOD_SHARE, fermataPause, fermataResumeFrom, fermataStops, timeNotes, windowsFor, type PlayResult } from '../../shared/engine/play';
+import type { PedalJudgment, PedalResult } from '../../shared/engine/pedal';
 import { hintLimit, lowErrorLimit, WaitSession, type WaitResult } from '../../shared/engine/wait';
 import type { RawEvent } from '../../shared/midi';
 import { accIn, noteName } from '../../shared/music';
@@ -81,6 +82,30 @@ function QuickGuide({ guided }: { guided: boolean }) {
       </dl>
       <button type="button" className="btn tiny" onClick={(e) => { remember(); setOpen(false); (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; }} data-testid="quick-guide-close">{t('guideClose')}</button>
     </details>
+  );
+}
+
+/** What the sustain pedal did in a play run, in the beginner tone of the result card. */
+function PedalNote({ pedal, barLabel }: { pedal: PedalResult; barLabel: (played: number) => string }) {
+  const t = useT(practiceMsg);
+  const bars = (j: PedalJudgment) => [...new Set(pedal.spans.filter((x) => x.judgment === j).map((x) => barLabel(x.measure)))].join(', ');
+  const judged = pedal.heard || pedal.counts;
+  return (
+    <p
+      className="small" data-testid="pedal-result" data-heard={String(pedal.heard)} data-counts={String(pedal.counts)} data-total={pedal.total} data-ok={pedal.ok}
+      data-late={pedal.late} data-early={pedal.early} data-missing={pedal.missing} data-blurred={pedal.blurred} data-failed={String(!!pedal.failed)}
+    >
+      {!judged ? t('pedalNotHeard') : (
+        <>
+          {pedal.ok + pedal.late === pedal.total ? t('pedalAllGood', { total: pedal.total }) : t('pedalSummary', { ok: pedal.ok + pedal.late, total: pedal.total })}
+          {pedal.late > 0 && t('pedalLate', { n: pedal.late })}
+          {pedal.early > 0 && t('pedalEarly', { bars: bars('early') })}
+          {pedal.missing > 0 && t('pedalMissing', { bars: bars('missing') })}
+          {pedal.blurred > 0 && t('pedalBlurred', { bars: [...new Set(pedal.blurs.map((x) => barLabel(x.measure)))].join(', ') })}
+          {pedal.failed && <> {t('pedalFailed')}</>}
+        </>
+      )}
+    </p>
   );
 }
 
@@ -241,7 +266,7 @@ function Practice({ score }: { score: Score }) {
       return;
     }
     const t0 = performance.now();
-    const session = new WaitSession(events, t0);
+    const session = new WaitSession(events, t0, { pedals: score.pedals });
     const raw: RawEvent[] = [];
     const localMarks: Record<number, NoteMark> = {};
     let wrongOnCurrent = 0;
@@ -301,11 +326,16 @@ function Practice({ score }: { score: Score }) {
       const t = Math.round((e.t - t0) * 10) / 10;
       if (e.type === 'cc') {
         raw.push([t, 2, e.cc, e.value]);
+        if (e.cc === 64) session.pedal(e.value >= 64, e.t);
         return;
       }
       if (e.type === 'off') {
         raw.push([t, 0, e.pitch, 0]);
-        session.noteOff(e.pitch);
+        // a fermata was let go: only now the wait for the next grip (and its key hint) begins
+        if (session.noteOff(e.pitch, e.t)) {
+          armHint();
+          showNext();
+        }
         return;
       }
       raw.push([t, 1, e.pitch, e.vel]);
@@ -331,7 +361,11 @@ function Practice({ score }: { score: Score }) {
           return;
         }
         viewRef.current?.setCursor(session.current!.start);
-        armHint();
+        if (session.holdingFermata) {
+          // hold the fermata as long as you like: no key hint while it sounds
+          window.clearTimeout(hintTimer);
+          hintVisible = false;
+        } else armHint();
       }
       showNext();
     });
@@ -358,27 +392,53 @@ function Practice({ score }: { score: Score }) {
     // one full measure of count-in; with a pickup the count runs on into the incomplete measure
     const lead = mLen + (pickup > 0 ? mLen - pickup : 0);
     const startPerf = performance.now() + 350 + lead * beatMs;
-    const endPerf = startPerf + (end - origin) * beatMs + Math.min(700, beatMs);
     const latency = settings.latencyMs;
     const raw: RawEvent[] = [];
     const scheduler = new Scheduler();
     const downbeatOffset = pickup > 0 ? pickup : 0; // beats from origin to the first full bar line
 
-    for (let b = -lead; b < end - origin - 1e-6; b += unit) {
-      const rel = b - downbeatOffset;
-      const inBar = ((rel % mLen) + mLen) % mLen;
-      const accent = inBar < 1e-6 || mLen - inBar < 1e-6;
-      const at = startPerf + b * beatMs;
-      if (b < 0) {
-        const beatNo = Math.round(inBar / unit) + 1;
-        scheduler.add(at, (when) => {
-          out.click(accent, when);
-          window.setTimeout(() => setCount(String(beatNo)), Math.max(0, when - performance.now()));
-        });
-      } else if (metronome) {
-        scheduler.add(at, (when) => out.click(accent, when));
+    // Fermatas: metronome and cursor wait at the written end of a fermata until the next key is played (at most
+    // `maxPauseMs`), then go on from there – the same rule the scoring uses (engine/play.ts `fermataTimeline`).
+    // A fermata at the end of the selection rings out: the recording runs one written value longer.
+    const stops = fermataStops(timeNotes(expected, beatMs, origin), beatMs);
+    const waits = stops.filter((x) => !x.final);
+    const ringOut = Math.max(Math.min(700, beatMs), ...stops.filter((x) => x.final).map((x) => x.end - x.onset));
+    const win = windowsFor(beatMs);
+    let shift = 0; // ms of fermata pauses so far
+    let waitIdx = 0; // next fermata to wait at
+    let finished = false;
+    const endPerf = () => startPerf + shift + (end - origin) * beatMs + ringOut;
+    const segmentEnd = () => (waitIdx < waits.length ? waits[waitIdx].end / beatMs : end - origin);
+
+    /** metronome clicks on the beat grid from `fromB` up to (excluding) `toB`, beats relative to origin */
+    const scheduleBeats = (fromB: number, toB: number) => {
+      const first = Math.ceil((fromB + lead) / unit - 1e-6);
+      for (let k = Math.max(0, first); -lead + k * unit < toB - 1e-6; k++) {
+        const b = -lead + k * unit;
+        const rel = b - downbeatOffset;
+        const inBar = ((rel % mLen) + mLen) % mLen;
+        const accent = inBar < 1e-6 || mLen - inBar < 1e-6;
+        const at = startPerf + shift + b * beatMs;
+        if (b < 0) {
+          const beatNo = Math.round(inBar / unit) + 1;
+          scheduler.add(at, (when) => {
+            out.click(accent, when);
+            window.setTimeout(() => setCount(String(beatNo)), Math.max(0, when - performance.now()));
+          });
+        } else if (metronome && at > performance.now() + 15) {
+          scheduler.add(at, (when) => out.click(accent, when));
+        }
       }
-    }
+    };
+    scheduleBeats(-lead, segmentEnd());
+    /** the music goes on after the fermata `waitIdx`: by a key at `tRel` (ms, played timeline) or after the longest pause */
+    const resume = (tRel: number | null) => {
+      const stop = waits[waitIdx];
+      const fromB = stop.end / beatMs;
+      shift += tRel === null ? stop.maxPauseMs : fermataPause(stop, shift, tRel);
+      waitIdx++;
+      if (!finished) scheduleBeats(fromB, segmentEnd());
+    };
 
     namesUsedRef.current = showNamesRef.current;
     setMarks({});
@@ -397,30 +457,40 @@ function Practice({ score }: { score: Score }) {
         setPhase('running');
         setCount(null);
       }
-      const beat = origin + Math.max(0, now - startPerf) / beatMs;
+      // the cursor stands still at a fermata until the music goes on
+      const beat = origin + Math.min(Math.max(0, now - startPerf - shift) / beatMs, segmentEnd());
       viewRef.current?.setCursor(Math.min(beat, end - 0.001));
-      if (now >= endPerf) {
-        finish(true);
-        return;
-      }
+      if (tick()) return;
       raf = requestAnimationFrame(frame);
     };
+    /** fermata timeout and end of the run; true when the run ended */
+    const tick = () => {
+      const now = performance.now();
+      if (waitIdx < waits.length && now - startPerf - latency > waits[waitIdx].end + shift + waits[waitIdx].maxPauseMs) resume(null);
+      // never while waiting at a fermata: the pause ends (by a key or the timeout) before the music does
+      if (waitIdx >= waits.length && now >= endPerf()) {
+        finish(true);
+        return true;
+      }
+      return false;
+    };
     // timers keep the run alive when the tab is throttled; rAF only moves the cursor
-    const endTimer = window.setTimeout(() => finish(true), endPerf - performance.now() + 30);
+    const endTimer = window.setInterval(tick, 50);
 
     const off = bus.subscribe((e) => {
       const t = Math.round((e.t - startPerf - latency) * 10) / 10;
-      if (e.type === 'on') raw.push([t, 1, e.pitch, e.vel]);
-      else if (e.type === 'off') raw.push([t, 0, e.pitch, 0]);
+      if (e.type === 'on') {
+        raw.push([t, 1, e.pitch, e.vel]);
+        if (waitIdx < waits.length && t >= fermataResumeFrom(waits[waitIdx], shift, win)) resume(t);
+      } else if (e.type === 'off') raw.push([t, 0, e.pitch, 0]);
       else raw.push([t, 2, e.cc, e.value]);
     });
 
-    let finished = false;
     const cleanup = () => {
       finished = true;
       off();
       cancelAnimationFrame(raf);
-      window.clearTimeout(endTimer);
+      window.clearInterval(endTimer);
       scheduler.stop();
       runRef.current = null;
       setCount(null);
@@ -432,7 +502,7 @@ function Practice({ score }: { score: Score }) {
       cleanup();
       setPhase('idle');
       if (!complete) return;
-      const play = scoreAttempt(score, { ...sel, bpm }, raw);
+      const play = scoreAttempt(score, { ...sel, bpm }, raw, { pedal: settings.pedalMode });
       const aids: AttemptAids = { noteNames: namesUsedRef.current, keyHighlight: false, metronome, hintsShown: 0, hintDelayMs: null };
       const local: LocalResult = {
         mode: 'play', play, tempoPct, full: isFull, aids,
@@ -446,7 +516,7 @@ function Practice({ score }: { score: Score }) {
     };
     runRef.current = { stop: () => finish(false) };
     raf = requestAnimationFrame(frame);
-  }, [score, sel, from, to, beatMs, bpm, tempoPct, metronome, settings.latencyMs, isFull, submit, toast, t]);
+  }, [score, sel, from, to, beatMs, bpm, tempoPct, metronome, settings.latencyMs, settings.pedalMode, isFull, submit, toast, t]);
 
   // ------------------------------------------------------------ demo and replay
   const playback = useCallback(
@@ -776,6 +846,14 @@ function Practice({ score }: { score: Score }) {
                   {t(play.durationFailed ? 'durationFailed' : 'durationCounts')}
                 </p>
               )}
+              {play.pedal && <PedalNote pedal={play.pedal} barLabel={barLabel} />}
+              {play.fermata && play.fermata.points.some((p) => p.played) && (
+                <p className="small" data-testid="fermata-result" data-held={play.fermata.held} data-short={play.fermata.short} data-counts={String(play.fermata.counts)} data-failed={String(!!play.fermata.failed)} data-pause-ms={play.fermata.points.reduce((s, p) => s + p.pauseMs, 0)}>
+                  {play.fermata.short > 0
+                    ? <>{t('fermataShort', { n: play.fermata.short })}{play.fermata.counts && <> {t('fermataShortCounts')}</>}</>
+                    : t(play.fermata.points.some((p) => p.pauseMs > 0) ? 'fermataHeld' : 'fermataHeldFinal')}
+                </p>
+              )}
               {(play.early > 0 || play.late > 0) && (
                 <p className="small">
                   {play.early > 0 && t('earlyTimes', { n: play.early })}
@@ -844,6 +922,9 @@ function Practice({ score }: { score: Score }) {
                 {result.aids.keyHighlight && !guided && <span className={`chip ${learnOut && !learnOut.hintsOk ? 'ok' : ''}`}>{t('nKeyHints', { n: learnOut?.hintsShown ?? result.aids.hintsShown })}</span>}
                 <span className="chip">{t('seconds', { n: Math.round(learn.durationMs / 1000) })}</span>
               </div>
+              {learn.finished && learn.pedal && learn.pedal.total > 0 && (
+                <p className="small" data-testid="learn-pedal" data-ok={learn.pedal.ok} data-total={learn.pedal.total}>{t('learnPedal', { ok: learn.pedal.ok, total: learn.pedal.total })}</p>
+              )}
               {learn.finished && Object.keys(learn.wrongByMeasure).length > 0 && (
                 <div className="problem-measures">
                   <span className="label">{t('loopWorthwhile')}</span>

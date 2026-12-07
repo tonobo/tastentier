@@ -40,10 +40,14 @@ const ERROR_CLASS_TEXT: Record<Lang, Record<string, string>> = {
   de: {
     neighbour: 'Nachbartaste', octave: 'falsche Oktave', accidental: 'Vorzeichen übersehen', other: 'anderer falscher Ton', missed: 'Ton ausgelassen',
     early: 'deutlich zu früh', late: 'deutlich zu spät', extra: 'zusätzliche Taste',
+    'pedal-missing': 'Pedal fehlt', 'pedal-early': 'Pedal zu früh gewechselt oder losgelassen', 'pedal-blurred': 'Pedal ohne Pedalzeichen (verschwimmt)',
+    'fermata-short': 'Fermate zu kurz',
   },
   en: {
     neighbour: 'neighbouring key', octave: 'wrong octave', accidental: 'accidental missed', other: 'other wrong note', missed: 'note left out',
     early: 'clearly too early', late: 'clearly too late', extra: 'extra key',
+    'pedal-missing': 'pedal missing', 'pedal-early': 'pedal changed or lifted too early', 'pedal-blurred': 'pedal without a pedal mark (blurs)',
+    'fermata-short': 'fermata too short',
   },
 };
 
@@ -246,6 +250,8 @@ export const feedbackMsg = defineMessages({
     loops: (p) => `${plural('de', n(p.n), { one: '{n} Schleife', other: '{n} Schleifen' })} mit Metronom`,
     pieceLine: '{title} ({parts})',
     playedBriefly: 'kurz angespielt',
+    pedalPart: 'Pedal an {ok} von {total} Zeichen richtig',
+    fermataPart: (p) => `${plural('de', n(p.n), { one: '{n} Fermate', other: '{n} Fermaten' })} zu kurz`,
     cleanOnce: '{title} lief einmal sauber durch{upTo}.', cleanTimes: '{title} lief {n}-mal sauber durch{upTo}.',
     upTo: ' (bis {tempo} %)',
     skillUp: '{label}: von {from} auf {to}.',
@@ -302,6 +308,8 @@ export const feedbackMsg = defineMessages({
     loops: (p) => `${plural('en', n(p.n), { one: '{n} loop', other: '{n} loops' })} with the metronome`,
     pieceLine: '{title} ({parts})',
     playedBriefly: 'played briefly',
+    pedalPart: 'pedal right at {ok} of {total} marks',
+    fermataPart: (p) => `${plural('en', n(p.n), { one: '{n} fermata', other: '{n} fermatas' })} too short`,
     cleanOnce: '{title} went through cleanly once{upTo}.', cleanTimes: '{title} went through cleanly {n} times{upTo}.',
     upTo: ' (up to {tempo}%)',
     skillUp: '{label}: from {from} to {to}.',
