@@ -78,7 +78,7 @@ export interface PitchFact {
 
 export interface ErrorClassFact {
   recent: boolean;
-  /** neighbour | octave | accidental | other | missed | early | late | extra */
+  /** neighbour | octave | accidental | other | missed | early | late | extra | fermata-short | pedal-missing | pedal-early | pedal-blurred */
   cls: string;
   count: number;
 }

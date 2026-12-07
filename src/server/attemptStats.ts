@@ -2,6 +2,7 @@
 // The adaptive layer (learner model) and the teacher tools build on these functions; they are re-exported from store.ts.
 
 import { addDays } from '../shared/dates.js';
+import type { PedalJudgment } from '../shared/engine/pedal.js';
 import { classifyWrong, type PlayResult } from '../shared/engine/play.js';
 import type { WaitResult } from '../shared/engine/wait.js';
 import type { RecentPerformance } from '../shared/plan.js';
@@ -35,6 +36,8 @@ export interface AttemptNoteRow {
   hintShown: boolean;
   wrongPresses: number;
   responseMs: number | null;
+  /** notes with a fermata that were played: held long enough? null otherwise */
+  fermataHeld?: boolean | null;
 }
 
 /** Rows for a play-mode result: every expected note, then every key that did not belong. */
@@ -42,7 +45,7 @@ export function noteRowsFromPlay(r: PlayResult, writtenOf: (playedMeasure: numbe
   const rows: AttemptNoteRow[] = r.notes.map((n, seq) => ({
     seq, kind: 'expected', noteIdx: n.idx, measure: n.measure, writtenMeasure: writtenOf(n.measure), beat: n.beat ?? null, hand: n.hand, pitch: n.pitch, playedPitches: n.playedPitches ?? [],
     judgment: n.judgment, onsetDevMs: n.delta ?? null, durationRatio: n.heldRatio ?? null, velocity: n.vel ?? null, errorClass: n.errorClass ?? null,
-    hintShown: false, wrongPresses: n.playedPitches?.length ?? 0, responseMs: null,
+    hintShown: false, wrongPresses: n.playedPitches?.length ?? 0, responseMs: null, fermataHeld: n.fermataHeld ?? null,
   }));
   for (const x of r.extras) {
     rows.push({
@@ -74,6 +77,90 @@ export function noteRowsFromLearn(events: ScoreEvent[], r: Pick<WaitResult, 'wro
   return rows;
 }
 
+/** One row of `attempt_pedals`. */
+export interface AttemptPedalRow {
+  seq: number;
+  kind: 'span' | 'blur';
+  measure: number;
+  writtenMeasure: number;
+  startBeat: number;
+  endBeat: number;
+  change: boolean;
+  judgment: PedalJudgment | 'blurred';
+  /** span: pedal down relative to the written start (+ = after the attack); blur: ms held down without a mark */
+  devMs: number | null;
+  counted: boolean;
+}
+
+/** Rows for the pedal of a play-mode run: nothing when the pedal was not evaluated (no pedal heard, none declared). */
+export function pedalRowsFromPlay(r: PlayResult, writtenOf: (playedMeasure: number) => number = (m) => m): AttemptPedalRow[] {
+  const p = r.pedal;
+  if (!p || !(p.heard || p.counts)) return [];
+  const rows: AttemptPedalRow[] = p.spans.map((s, seq) => ({
+    seq, kind: 'span', measure: s.measure, writtenMeasure: writtenOf(s.measure), startBeat: s.startBeat, endBeat: s.endBeat, change: s.change, judgment: s.judgment,
+    devMs: s.downDelta ?? null, counted: p.counts,
+  }));
+  for (const b of p.blurs) {
+    rows.push({ seq: rows.length, kind: 'blur', measure: b.measure, writtenMeasure: writtenOf(b.measure), startBeat: b.startBeat, endBeat: b.endBeat, change: false, judgment: 'blurred', devMs: b.ms, counted: false });
+  }
+  return rows;
+}
+
+export async function insertAttemptPedals(sql: Sql, meta: { attemptId: string; userId: string; scoreId: string; day: string; mode: 'learn' | 'play' }, rows: AttemptPedalRow[]): Promise<void> {
+  if (!rows.length) return;
+  await sql`
+    INSERT INTO attempt_pedals (attempt_id, seq, user_id, score_id, day, mode, kind, measure, written_measure, start_beat, end_beat, change, judgment, dev_ms, counted)
+    SELECT ${meta.attemptId}::bigint, x.seq, ${meta.userId}, ${meta.scoreId}, ${meta.day}::date, ${meta.mode}, x.kind, x.measure, x."writtenMeasure", x."startBeat", x."endBeat",
+           x.change, x.judgment, x."devMs", x.counted
+    FROM jsonb_to_recordset(${sql.json(rows as never)}) AS x(
+      seq int, kind text, measure int, "writtenMeasure" int, "startBeat" real, "endBeat" real, change boolean, judgment text, "devMs" real, counted boolean)`;
+}
+
+export async function getAttemptPedals(sql: Sql, userId: string, attemptId: string): Promise<AttemptPedalRow[]> {
+  if (!/^\d+$/.test(attemptId)) return [];
+  const rows = await sql`SELECT * FROM attempt_pedals WHERE user_id = ${userId} AND attempt_id = ${attemptId} ORDER BY seq`;
+  return rows.map((r) => ({
+    seq: r.seq as number, kind: r.kind as 'span' | 'blur', measure: r.measure as number, writtenMeasure: r.written_measure as number, startBeat: r.start_beat as number,
+    endBeat: r.end_beat as number, change: r.change as boolean, judgment: r.judgment as AttemptPedalRow['judgment'], devMs: r.dev_ms as number | null, counted: r.counted as boolean,
+  }));
+}
+
+export interface PedalStats {
+  /** play-mode runs in which the pedal was evaluated */
+  runs: number;
+  spans: number;
+  ok: number;
+  late: number;
+  early: number;
+  missing: number;
+  blurred: number;
+  /** written measures (0-based) with the most missing or early marks, worst first */
+  measures: { measure: number; faults: number }[];
+}
+
+/** How the pedal went over a window: per judgment, and where it goes wrong most. */
+export async function pedalStats(sql: Sql, userId: string, w: StatsWindow): Promise<PedalStats> {
+  const [rows, bars] = await Promise.all([
+    sql`
+      SELECT count(DISTINCT attempt_id)::int AS runs, (count(*) FILTER (WHERE kind = 'span'))::int AS spans,
+             (count(*) FILTER (WHERE judgment = 'ok'))::int AS ok, (count(*) FILTER (WHERE judgment = 'late'))::int AS late,
+             (count(*) FILTER (WHERE judgment = 'early'))::int AS early, (count(*) FILTER (WHERE judgment = 'missing'))::int AS missing,
+             (count(*) FILTER (WHERE judgment = 'blurred'))::int AS blurred
+      FROM attempt_pedals WHERE user_id = ${userId} AND day >= ${since(w)} AND day <= ${w.today}
+        ${w.scoreId ? sql`AND score_id = ${w.scoreId}` : sql``}`,
+    sql`
+      SELECT written_measure AS measure, count(*)::int AS faults FROM attempt_pedals
+      WHERE user_id = ${userId} AND kind = 'span' AND judgment IN ('missing', 'early') AND day >= ${since(w)} AND day <= ${w.today}
+        ${w.scoreId ? sql`AND score_id = ${w.scoreId}` : sql``}
+      GROUP BY written_measure ORDER BY faults DESC, written_measure LIMIT 5`,
+  ]);
+  const r = rows[0];
+  return {
+    runs: r.runs as number, spans: r.spans as number, ok: r.ok as number, late: r.late as number, early: r.early as number, missing: r.missing as number, blurred: r.blurred as number,
+    measures: bars.map((b) => ({ measure: b.measure as number, faults: b.faults as number })),
+  };
+}
+
 function nearest(ev: ScoreEvent, pitch: number): number {
   return ev.notes.reduce((best, n) => (Math.abs(n.pitch - pitch) < Math.abs(best - pitch) ? n.pitch : best), ev.notes[0].pitch);
 }
@@ -82,12 +169,12 @@ export async function insertAttemptNotes(sql: Sql, meta: { attemptId: string; us
   if (!rows.length) return;
   await sql`
     INSERT INTO attempt_notes (attempt_id, seq, user_id, score_id, day, mode, kind, note_idx, measure, written_measure, beat, hand, pitch, played_pitches, judgment,
-                               onset_dev_ms, duration_ratio, velocity, error_class, hint_shown, wrong_presses, response_ms)
+                               onset_dev_ms, duration_ratio, velocity, error_class, hint_shown, wrong_presses, response_ms, fermata_held)
     SELECT ${meta.attemptId}::bigint, x.seq, ${meta.userId}, ${meta.scoreId}, ${meta.day}::date, ${meta.mode}, x.kind, x."noteIdx", x.measure, COALESCE(x."writtenMeasure", x.measure), x.beat, x.hand, x.pitch,
-           COALESCE(x."playedPitches", '{}'), x.judgment, x."onsetDevMs", x."durationRatio", x.velocity, x."errorClass", x."hintShown", x."wrongPresses", x."responseMs"
+           COALESCE(x."playedPitches", '{}'), x.judgment, x."onsetDevMs", x."durationRatio", x.velocity, x."errorClass", x."hintShown", x."wrongPresses", x."responseMs", x."fermataHeld"
     FROM jsonb_to_recordset(${sql.json(rows as never)}) AS x(
       seq int, kind text, "noteIdx" int, measure int, "writtenMeasure" int, beat real, hand text, pitch int, "playedPitches" int[], judgment text, "onsetDevMs" real,
-      "durationRatio" real, velocity int, "errorClass" text, "hintShown" boolean, "wrongPresses" int, "responseMs" int)`;
+      "durationRatio" real, velocity int, "errorClass" text, "hintShown" boolean, "wrongPresses" int, "responseMs" int, "fermataHeld" boolean)`;
 }
 
 // ------------------------------------------------------------------ queries
@@ -117,6 +204,7 @@ export async function getAttemptNotes(sql: Sql, userId: string, attemptId: strin
     hand: r.hand as Hand | null, pitch: r.pitch as number, playedPitches: r.played_pitches as number[], judgment: r.judgment as string | null,
     onsetDevMs: r.onset_dev_ms as number | null, durationRatio: r.duration_ratio as number | null, velocity: r.velocity as number | null,
     errorClass: r.error_class as NoteErrorClass | null, hintShown: r.hint_shown as boolean, wrongPresses: r.wrong_presses as number, responseMs: r.response_ms as number | null,
+    fermataHeld: r.fermata_held as boolean | null,
   }));
 }
 

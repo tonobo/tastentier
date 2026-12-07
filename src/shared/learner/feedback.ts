@@ -28,6 +28,10 @@ export interface SessionPiece {
   /** tempo step and stars after the session */
   ladderTempo: number;
   stars: number;
+  /** pieces with pedal marks: marks judged in play-mode runs with a pedal, and how many were right (ok or late) */
+  pedal?: { marks: number; ok: number; missing: number; early: number; blurred: number };
+  /** fermatas played too short in play mode */
+  fermataShort?: number;
 }
 
 export interface SessionDigest {
@@ -57,6 +61,8 @@ function pieceLine(p: SessionPiece, lang: Lang): string {
   if (p.learnRuns) parts.push(t('learnRuns', { n: p.learnRuns }));
   if (p.fullRuns) parts.push(t('fullRuns', { n: p.fullRuns, tempo: p.tempoMax ? t('atTempo', { tempo: p.tempoMin === p.tempoMax ? p.tempoMax : `${p.tempoMin}–${p.tempoMax}` }) : '', clean: p.cleanRuns }));
   else if (p.playRuns) parts.push(t('loops', { n: p.playRuns }));
+  if (p.pedal?.marks && p.pedal.missing + p.pedal.early > 0) parts.push(t('pedalPart', { ok: p.pedal.ok, total: p.pedal.marks }));
+  if (p.fermataShort) parts.push(t('fermataPart', { n: p.fermataShort }));
   return t('pieceLine', { title: quote(p.title, lang), parts: parts.join(', ') || t('playedBriefly') });
 }
 

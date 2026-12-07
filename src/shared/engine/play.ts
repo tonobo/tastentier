@@ -89,7 +89,7 @@ export interface NoteResult {
   fermataHeld?: boolean;
 }
 
-/** One fermata (all notes with a fermata that start together). */
+/** One fermata (all notes with a fermata that end together). */
 export interface FermataPoint {
   /** score.notes index of its first note */
   idx: number;
@@ -273,6 +273,7 @@ const round1 = (x: number | null) => (x === null ? null : Math.round(x * 10) / 1
 interface FermataGroup {
   /** indices into the expected notes */
   notes: number[];
+  /** the latest onset among its notes */
   onset: number;
   /** written end on the written timeline */
   end: number;
@@ -285,16 +286,18 @@ interface FermataGroup {
  * neither the pause nor the timing after it is punished. Returns the groups and the shift for a written time.
  */
 function fermataTimeline(expected: TimedNote[], played: PlayedNote[], beatMs: number, w: Windows): { groups: FermataGroup[]; shiftAt: (t: number) => number } {
-  const byOnset = new Map<number, FermataGroup>();
+  // fermatas that end together are one pause (a half note in one hand over a whole note in the other)
+  const byEnd = new Map<number, FermataGroup>();
   expected.forEach((e, i) => {
     if (!e.fermata) return;
-    const key = Math.round(e.timeMs);
-    const g = byOnset.get(key) ?? { notes: [], onset: e.timeMs, end: e.timeMs, pauseMs: 0 };
+    const end = e.timeMs + e.dur * beatMs;
+    const key = Math.round(end);
+    const g = byEnd.get(key) ?? { notes: [], onset: e.timeMs, end, pauseMs: 0 };
     g.notes.push(i);
-    g.end = Math.max(g.end, e.timeMs + e.dur * beatMs);
-    byOnset.set(key, g);
+    g.onset = Math.max(g.onset, e.timeMs);
+    byEnd.set(key, g);
   });
-  const groups = [...byOnset.values()].sort((a, b) => a.onset - b.onset);
+  const groups = [...byEnd.values()].sort((a, b) => a.end - b.end);
   const shiftAt = (t: number) => groups.reduce((s, g) => (g.end <= t + 1e-6 ? s + g.pauseMs : s), 0);
   const onsets = played.map((p) => p.t).sort((a, b) => a - b);
   for (const g of groups) {

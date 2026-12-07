@@ -5,7 +5,8 @@ import { FERMATA_HOLD_MIN, fermataMaxPause } from '../../src/shared/engine/play'
 import { hasPedalEvents, notesFromRaw, pedalIntervals, type RawEvent } from '../../src/shared/midi';
 import { parseScoreText } from '../../src/shared/parser';
 import { actionsToRaw, performNotes } from '../../src/shared/perform';
-import { measureCount, selectNotes, type Score } from '../../src/shared/score';
+import { buildEvents, measureCount, selectNotes, type Score } from '../../src/shared/score';
+import { hintedEvents, replayWait, WaitSession } from '../../src/shared/engine/wait';
 
 // four bars, one chord each, a pedal change on every bar line (like u13-pedal); 60 bpm = 1000 ms per beat
 const PEDAL = parseScoreText(`
@@ -241,5 +242,45 @@ describe('fermata in play mode', () => {
     expect(r.fermata!.points[0].pauseMs).toBe(2000);
     expect(r.pedal).toMatchObject({ ok: 2, missing: 0 });
     expect(r.pedal!.spans[1].downDelta).toBe(200);
+  });
+});
+
+describe('learn mode (waiting): fermata and pedal', () => {
+  it('the time until the grip after a fermata runs from the release, so a long hold is no hesitation', () => {
+    const w = new WaitSession(buildEvents(FERM), 0);
+    w.noteOn(60, 100);
+    w.noteOff(60, 500);
+    w.noteOn(62, 900);
+    w.noteOff(62, 1300);
+    w.noteOn(64, 1700);
+    expect(w.holdingFermata).toBe(true);
+    expect(w.noteOff(64, 6700)).toBe(true);
+    expect(w.holdingFermata).toBe(false);
+    w.noteOn(65, 7300);
+    expect(w.result().eventMs).toEqual([100, 800, 800, 600]);
+    // replayed from the event log the server gets the same
+    const raw: RawEvent[] = [[100, 1, 60, 80], [500, 0, 60, 0], [900, 1, 62, 80], [1300, 0, 62, 0], [1700, 1, 64, 80], [6700, 0, 64, 0], [7300, 1, 65, 80]];
+    expect(replayWait(buildEvents(FERM), raw).eventMs).toEqual([100, 800, 800, 600]);
+    // and the hint rule (hesitation ≥ 2 s) does not fire after the fermata
+    expect(hintedEvents(w.result(), 2000)).toEqual([]);
+  });
+
+  it('pedal marks: pressed or changed after the grip that starts them (information only)', () => {
+    const events = buildEvents(PEDAL);
+    const chord = (i: number, t: number): RawEvent[] => events[i].notes.map((n): RawEvent => [t, 1, n.pitch, 70]);
+    const release = (i: number, t: number): RawEvent[] => events[i].notes.map((n): RawEvent => [t, 0, n.pitch, 0]);
+    // events: 0 bar 1 chord, 1 g', 2 bar 2 chord, 3 a', 4 bar 3 chord, 5 f', 6 bar 4 chord
+    const raw: RawEvent[] = [
+      ...chord(0, 0), down(200), ...release(0, 900), ...chord(1, 1000), ...release(1, 1500),
+      ...chord(2, 2000), up(2100), down(2300), ...release(2, 2900), ...chord(3, 3000), ...release(3, 3500),
+      ...chord(4, 4000), ...release(4, 4900), ...chord(5, 5000), ...release(5, 5500), // no change at bar 3
+      ...chord(6, 6000), up(6100), down(6200),
+    ];
+    const r = replayWait(events, raw, { pedals: PEDAL.pedals });
+    expect(r.finished).toBe(true);
+    expect(r.pedal).toEqual({ total: 3, ok: 2 });
+    expect(r.lowError).toBe(true);
+    // nothing heard: no pedal information
+    expect(replayWait(events, raw.filter((e) => e[1] !== 2), { pedals: PEDAL.pedals }).pedal).toBeUndefined();
   });
 });

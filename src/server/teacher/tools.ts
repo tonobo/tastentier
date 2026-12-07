@@ -124,12 +124,16 @@ interface Agg {
   learnWrong: number;
   learnMeasures: Map<number, number>;
   last: string;
+  /** play-mode runs of pieces with pedal marks: with the pedal evaluated, and without any pedal heard */
+  pedal: { runs: number; unheard: number; spans: number; ok: number; late: number; early: number; missing: number; blurred: number; failedRuns: number };
+  fermata: { points: number; held: number; short: number };
 }
 
 const getRecentAttempts = def({
   name: 'get_recent_attempts',
   description:
     'Attempts of the last days, condensed per piece: count, clean runs, clean rate per tempo, first run of each day (retention), error patterns per bar/note/hand, timing tendency (rushes/drags), chord spread, note length, ' +
+    'sustain pedal at the pedal marks (ok/late/too early/missing, held without a mark; only runs in which a pedal was heard count) and fermatas (held/too short), ' +
     'evenness of touch. Plus the history of the last 15 attempts (mode, full/loop, tempo, clean, timing spread, aids) and the plan adherence of the last 7 days. No raw data.',
   shape: {
     score_id: z.string().optional().describe('Only this piece (id from get_curriculum or get_progress_overview)'),
@@ -155,7 +159,8 @@ const getRecentAttempts = def({
       const barNo = (played: number) => (score ? writtenMeasureNumber(score, played) : played + 1);
       let a = by.get(r.score_id);
       if (!a) {
-        a = { attempts: 0, learn: 0, play: 0, cleanRuns: 0, tempos: [], deltas: [], early: 0, late: 0, wrong: 0, missed: 0, notes: 0, shortReleases: 0, velStd: [], measures: new Map(), limits: [], noteMiss: new Map(), hands: {}, learnWrong: 0, learnMeasures: new Map(), last: r.day };
+        a = { attempts: 0, learn: 0, play: 0, cleanRuns: 0, tempos: [], deltas: [], early: 0, late: 0, wrong: 0, missed: 0, notes: 0, shortReleases: 0, velStd: [], measures: new Map(), limits: [], noteMiss: new Map(), hands: {}, learnWrong: 0, learnMeasures: new Map(), last: r.day,
+          pedal: { runs: 0, unheard: 0, spans: 0, ok: 0, late: 0, early: 0, missing: 0, blurred: 0, failedRuns: 0 }, fermata: { points: 0, held: 0, short: 0 } };
         by.set(r.score_id, a);
       }
       a.attempts++;
@@ -177,6 +182,22 @@ const getRecentAttempts = def({
       a.missed += res.counts?.verpasst ?? 0;
       a.notes += res.totalNotes ?? 0;
       a.shortReleases += res.shortReleases ?? 0;
+      if (res.pedal && (res.pedal.heard || res.pedal.counts)) {
+        const p = a.pedal;
+        p.runs++;
+        p.spans += res.pedal.total;
+        p.ok += res.pedal.ok;
+        p.late += res.pedal.late;
+        p.early += res.pedal.early;
+        p.missing += res.pedal.missing;
+        p.blurred += res.pedal.blurred;
+        if (res.pedal.failed) p.failedRuns++;
+      } else if (res.pedal) a.pedal.unheard++;
+      if (res.fermata) {
+        a.fermata.points += res.fermata.total;
+        a.fermata.held += res.fermata.held;
+        a.fermata.short += res.fermata.short;
+      }
       if (res.velocityStd !== null && res.velocityStd !== undefined) a.velStd.push(res.velocityStd);
       for (const n of res.notes ?? []) {
         if (n.delta !== undefined) a.deltas.push(n.delta);
@@ -254,6 +275,15 @@ const getRecentAttempts = def({
                 timing_tendency: md === null ? null : md > limit ? 'drags' : md < -limit ? 'rushes' : 'balanced',
                 timing_limit_ms: round(limit, 1),
                 notes_held_too_short: a.shortReleases,
+                ...(a.pedal.runs || a.pedal.unheard
+                  ? {
+                      pedal: {
+                        runs_with_pedal: a.pedal.runs, runs_without_pedal_heard: a.pedal.unheard, marks: a.pedal.spans, ok: a.pedal.ok, late: a.pedal.late,
+                        too_early: a.pedal.early, missing: a.pedal.missing, held_without_mark: a.pedal.blurred, runs_not_clean_only_by_pedal: a.pedal.failedRuns,
+                      },
+                    }
+                  : {}),
+                ...(a.fermata.points ? { fermatas: { total: a.fermata.points, held: a.fermata.held, too_short: a.fermata.short } } : {}),
                 touch_spread_velocity: round(mean(a.velStd), 1),
                 hands: Object.fromEntries(Object.entries(a.hands).map(([h, v]) => [h === 'R' ? 'right' : 'left', { notes: v.notes, missed: v.missed, timing_mean_ms: round(mean(v.deltas), 1) }])),
                 problem_bars: [...a.measures.entries()].filter(([, s]) => s.missed + s.wrong > 0).sort((x, y) => y[1].missed + y[1].wrong - (x[1].missed + x[1].wrong)).slice(0, 5)

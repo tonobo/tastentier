@@ -162,6 +162,7 @@ const settingsSchema = z
     instrumentHigh: z.number().int().min(0).max(127),
     velocityMode: z.enum(['auto', 'on', 'off']),
     velocityDetected: z.enum(['sensitive', 'fixed']).nullable(),
+    pedalMode: z.enum(['auto', 'on', 'off']),
   })
   .partial()
   .strict();
