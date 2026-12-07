@@ -64,6 +64,11 @@ export interface Score {
    * the held durations count towards a "clean" run (see engine/play.ts, `durationCounts`).
    */
   durationCounts?: boolean;
+  /**
+   * The topic of this exercise is the fermata: a fermata held too short makes the run not clean (elsewhere it
+   * is only a hint, see engine/play.ts).
+   */
+  fermataCounts?: boolean;
 }
 
 export type HandSel = 'both' | 'R' | 'L';
@@ -140,6 +145,7 @@ export interface ExpectedNote {
   measure: number;
   acc?: -1 | 1;
   art?: Articulation;
+  fermata?: boolean;
 }
 
 export interface ScoreEvent {
@@ -168,6 +174,7 @@ export function selectNotes(score: Score, sel: Selection = {}): ExpectedNote[] {
     const e: ExpectedNote = { idx, pitch: n.pitch, start: n.start, dur: n.dur, hand: n.hand, finger: n.finger, measure: m };
     if (n.acc) e.acc = n.acc;
     if (n.art) e.art = n.art;
+    if (n.fermata) e.fermata = true;
     out.push(e);
   });
   out.sort((a, b) => a.start - b.start || a.pitch - b.pitch);

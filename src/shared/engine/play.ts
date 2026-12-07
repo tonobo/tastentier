@@ -1,8 +1,9 @@
 // Play mode ("Prüfung"): strict scoring of pitch, timing and note length against the score.
 // The windows are fixed and versioned so that results stay comparable over months.
 
-import { velocityMeasurable, type PlayedNote } from '../midi.js';
+import { velocityMeasurable, type PedalInterval, type PlayedNote } from '../midi.js';
 import type { ExpectedNote, Hand } from '../score.js';
+import { pedalOk, scorePedal, type PedalResult, type PedalSpanMs } from './pedal.js';
 
 /**
  * Version 2 (2026-12): windows as in the research notes (perfekt max(40 ms, 1/16 beat), gut max(90 ms, 1/8 beat),
@@ -25,6 +26,17 @@ export function durationErrorLimit(total: number): number {
 }
 
 export type Judgment = 'perfekt' | 'gut' | 'ok' | 'verpasst';
+
+/**
+ * Fermata: the note should sound clearly longer than written (about 1.5–2×). Held for at least this share of
+ * its written value it counts as held – lenient on purpose.
+ */
+export const FERMATA_HOLD_MIN = 1.3;
+
+/** Longest pause after a fermata the timeline follows: twice the written value, at least two beats. */
+export function fermataMaxPause(writtenMs: number, beatMs: number): number {
+  return Math.max(2 * writtenMs, 2 * beatMs);
+}
 
 export interface Windows {
   perfekt: number;
@@ -72,6 +84,37 @@ export interface NoteResult {
   errorClass?: 'neighbour' | 'octave' | 'accidental' | 'other' | 'missed' | 'early' | 'late';
   /** keys that were struck instead of this note */
   playedPitches?: number[];
+  /** the note carries a fermata; `fermataHeld` says whether it sounded long enough (when it was played) */
+  fermata?: true;
+  fermataHeld?: boolean;
+}
+
+/** One fermata (all notes with a fermata that start together). */
+export interface FermataPoint {
+  /** score.notes index of its first note */
+  idx: number;
+  measure: number;
+  beat?: number;
+  /** longest sounding duration of its notes relative to the written value; null while still sounding at the end */
+  heldRatio: number | null;
+  /** at least one of its notes was played */
+  played: boolean;
+  held: boolean;
+  /** extra time after the written end until the music went on; the notes after it are timed from there */
+  pauseMs: number;
+}
+
+export interface FermataResult {
+  /** fermatas in the selection */
+  total: number;
+  held: number;
+  /** played but not held long enough (a hint, unless the fermata is the topic) */
+  short: number;
+  /** the fermata is the topic of the exercise: a short one makes the run not clean */
+  counts: boolean;
+  /** with `counts`: notes and timing were clean, only a fermata was too short */
+  failed?: boolean;
+  points: FermataPoint[];
 }
 
 /** How a wrong key relates to the note it replaced. */
@@ -146,6 +189,10 @@ export interface PlayResult {
   durationCounts?: boolean;
   /** with `durationCounts`: timing and notes were clean, only the durations were not */
   durationFailed?: boolean;
+  /** only for selections with written pedal marks */
+  pedal?: PedalResult;
+  /** only for selections with fermatas */
+  fermata?: FermataResult;
   /** mean velocity right − left when both hands play */
   handBalance: number | null;
   byHand: Partial<Record<Hand, HandStat>>;
@@ -163,6 +210,13 @@ export interface PlayOptions {
   ignorePitch?: boolean;
   /** the topic is note duration: too short releases and notes held into rests count towards "clean" */
   durationCounts?: boolean;
+  /** the topic is the fermata: a fermata held too short makes the run not clean */
+  fermataCounts?: boolean;
+  /**
+   * Written pedal spans and the stretches without pedal, in ms on the written timeline (before fermata pauses),
+   * and the pedal as played. Without it the pedal is not evaluated.
+   */
+  pedal?: { spans: PedalSpanMs[]; gaps: Omit<PedalSpanMs, 'change'>[]; intervals: PedalInterval[]; heard: boolean; counts: boolean };
 }
 
 export interface TimedNote extends ExpectedNote {
@@ -216,8 +270,62 @@ function std(xs: number[]): number | null {
 
 const round1 = (x: number | null) => (x === null ? null : Math.round(x * 10) / 10);
 
-export function scorePlay(expected: TimedNote[], played: PlayedNote[], opts: PlayOptions): PlayResult {
+interface FermataGroup {
+  /** indices into the expected notes */
+  notes: number[];
+  onset: number;
+  /** written end on the written timeline */
+  end: number;
+  pauseMs: number;
+}
+
+/**
+ * Fermatas stretch time: the music goes on when the learner plays the next key after the fermata's written end,
+ * at most `fermataMaxPause` later. Every expected note (and pedal mark) from that point on moves by the pause, so
+ * neither the pause nor the timing after it is punished. Returns the groups and the shift for a written time.
+ */
+function fermataTimeline(expected: TimedNote[], played: PlayedNote[], beatMs: number, w: Windows): { groups: FermataGroup[]; shiftAt: (t: number) => number } {
+  const byOnset = new Map<number, FermataGroup>();
+  expected.forEach((e, i) => {
+    if (!e.fermata) return;
+    const key = Math.round(e.timeMs);
+    const g = byOnset.get(key) ?? { notes: [], onset: e.timeMs, end: e.timeMs, pauseMs: 0 };
+    g.notes.push(i);
+    g.end = Math.max(g.end, e.timeMs + e.dur * beatMs);
+    byOnset.set(key, g);
+  });
+  const groups = [...byOnset.values()].sort((a, b) => a.onset - b.onset);
+  const shiftAt = (t: number) => groups.reduce((s, g) => (g.end <= t + 1e-6 ? s + g.pauseMs : s), 0);
+  const onsets = played.map((p) => p.t).sort((a, b) => a - b);
+  for (const g of groups) {
+    // the final fermata of the selection simply rings out
+    if (!expected.some((e) => e.timeMs >= g.end - 1e-6)) continue;
+    const before = shiftAt(g.onset);
+    const end = g.end + before;
+    const from = Math.max(end - w.match, g.onset + before + w.match);
+    const next = onsets.find((t) => t >= from);
+    const max = fermataMaxPause(g.end - g.onset, beatMs);
+    if (next !== undefined) g.pauseMs = Math.round(Math.min(max, Math.max(0, next - end)) * 10) / 10;
+  }
+  return { groups, shiftAt };
+}
+
+export function scorePlay(input: TimedNote[], played: PlayedNote[], opts: PlayOptions): PlayResult {
   const w = windowsFor(opts.beatMs);
+  const fermata = fermataTimeline(input, played, opts.beatMs, w);
+  // the expected notes on the played timeline (after fermata pauses); input order is kept
+  const expected = fermata.groups.length ? input.map((e) => ({ ...e, timeMs: e.timeMs + fermata.shiftAt(e.timeMs) })) : input;
+  // notes that end where a fermata pauses: the pause is not a rest to hold into
+  const endsAtPause = new Set<number>();
+  for (const g of fermata.groups) {
+    if (!g.pauseMs) continue;
+    input.forEach((e, i) => {
+      if (Math.abs(e.timeMs + e.dur * opts.beatMs - g.end) < 1) endsAtPause.add(i);
+    });
+  }
+  const shifted = <T extends { start: number; end: number }>(x: T): T => ({ ...x, start: x.start + fermata.shiftAt(x.start), end: x.end + fermata.shiftAt(x.end) });
+  const pedalSpans = opts.pedal?.spans.map(shifted) ?? [];
+  const inWrittenPedal = (t: number) => pedalSpans.some((s) => s.start <= t && t < s.end);
 
   // Greedy matching: all candidate pairs of equal pitch inside the match window, closest first.
   const pairs: { e: number; p: number; d: number }[] = [];
@@ -277,25 +385,59 @@ export function scorePlay(expected: TimedNote[], played: PlayedNote[], opts: Pla
         else late++;
         r.errorClass = d < 0 ? 'early' : 'late';
       }
-      const end = p.soundOff ?? p.off;
+      // the sound ends when the key is let go, or later when the sustain pedal holds it (`sustained`: to the end)
+      const end = p.soundOff ?? (p.sustained ? Infinity : p.off);
       if (end !== undefined && e.durMs > 0) {
-        r.heldRatio = Math.round(((end - p.t) / e.durMs) * 100) / 100;
-        if (r.heldRatio < 0.5) {
-          r.shortRelease = true;
-          shortReleases++;
+        if (Number.isFinite(end)) {
+          r.heldRatio = Math.round(((end - p.t) / e.durMs) * 100) / 100;
+          // with the pedal down a short key release is no duration error: the note still sounds
+          if (r.heldRatio < 0.5) {
+            r.shortRelease = true;
+            shortReleases++;
+          }
         }
-        // held into a rest: the next note of the same hand starts clearly after this one ends
+        // held into a rest: the next note of the same hand starts clearly after this one ends. Sound that only a
+        // written pedal mark carries on is meant to ring; a fermata and the notes ending with it may ring into its pause.
+        const holdEnd = p.off !== undefined && end > p.off && inWrittenPedal(p.off) ? p.off : end;
         const next = nextStartOfHand.get(i);
         const restMs = next === undefined ? 0 : next - (e.timeMs + e.durMs); // the last note may ring
-        if (restMs > 0.25 * opts.beatMs && end - (e.timeMs + e.durMs) > Math.max(150, 0.25 * opts.beatMs)) {
+        if (!e.fermata && !endsAtPause.has(i) && restMs > 0.25 * opts.beatMs && holdEnd - (e.timeMs + e.durMs) > Math.max(150, 0.25 * opts.beatMs)) {
           r.overHold = true;
           overHolds++;
         }
       }
     }
+    if (e.fermata) r.fermata = true;
     counts[r.judgment]++;
     notes.push(r);
   });
+
+  // Fermatas: held long enough? The longest sounding note of the group decides (one hand letting go is fine).
+  let fermataResult: FermataResult | undefined;
+  if (fermata.groups.length) {
+    const points: FermataPoint[] = fermata.groups.map((g) => {
+      let ratio: number | null = 0;
+      let playedAny = false;
+      for (const i of g.notes) {
+        const pi = matchOfExpected.get(i);
+        if (pi === undefined) continue;
+        playedAny = true;
+        const p = played[pi];
+        const end = p.soundOff ?? (p.sustained ? undefined : p.off);
+        const written = expected[i].dur * opts.beatMs;
+        if (end === undefined) ratio = null; // still sounding when the recording ended
+        else if (ratio !== null && written > 0) ratio = Math.max(ratio, (end - p.t) / written);
+      }
+      const held = playedAny && (ratio === null || ratio >= FERMATA_HOLD_MIN);
+      for (const i of g.notes) if (matchOfExpected.has(i)) notes[i].fermataHeld = held;
+      const first = expected[g.notes[0]];
+      const point: FermataPoint = { idx: first.idx, measure: first.measure, heldRatio: playedAny && ratio !== null ? Math.round(ratio * 100) / 100 : null, played: playedAny, held, pauseMs: g.pauseMs };
+      if (first.beat !== undefined) point.beat = Math.round(first.beat * 1000) / 1000;
+      return point;
+    });
+    const held = points.filter((p) => p.held).length;
+    fermataResult = { total: points.length, held, short: points.filter((p) => p.played && !p.held).length, counts: !!opts.fermataCounts, points };
+  }
 
   // Wrong keys: pair each with the unplayed expected note closest in time (the note it most likely replaced).
   const extras: ExtraNote[] = [];
@@ -398,6 +540,14 @@ export function scorePlay(expected: TimedNote[], played: PlayedNote[], opts: Pla
   const limit = tendencyLimit(opts.beatMs);
   const cleanNotes = total > 0 && hits === total && realExtras === 0 && goodShare >= CLEAN_GOOD_SHARE;
   const durationOk = !opts.durationCounts || shortReleases + overHolds <= durationErrorLimit(total);
+  // without a pedal (nothing heard, not declared) the marks are only counted, not judged
+  const pedal = !opts.pedal?.spans.length ? undefined
+    : opts.pedal.heard || opts.pedal.counts ? scorePedal(pedalSpans, opts.pedal.gaps.map(shifted), opts.pedal.intervals, opts.beatMs, { heard: opts.pedal.heard, counts: opts.pedal.counts })
+    : { total: pedalSpans.length, heard: false, counts: false, ok: 0, late: 0, early: 0, missing: 0, blurred: 0, spans: [], blurs: [] };
+  const pedalGood = !pedal || pedalOk(pedal);
+  if (pedal?.counts) pedal.failed = cleanNotes && durationOk && !pedalGood;
+  const fermataOk = !fermataResult?.counts || fermataResult.short === 0;
+  if (fermataResult?.counts) fermataResult.failed = cleanNotes && durationOk && pedalGood && !fermataOk;
   return {
     mode: 'play',
     version: SCORING_VERSION,
@@ -409,7 +559,7 @@ export function scorePlay(expected: TimedNote[], played: PlayedNote[], opts: Pla
     accuracy: Math.round(accuracy * 1000) / 1000,
     timingScore: Math.round(timingScore * 1000) / 1000,
     goodShare: Math.round(goodShare * 1000) / 1000,
-    clean: cleanNotes && durationOk,
+    clean: cleanNotes && durationOk && pedalGood && fermataOk,
     ghostNotes: extras.length - realExtras,
     meanDelta: round1(meanDelta),
     stdDelta: round1(std(deltas)),
@@ -420,6 +570,8 @@ export function scorePlay(expected: TimedNote[], played: PlayedNote[], opts: Pla
     chordSpread: spreads.length ? { chords: spreads.length, mean: round1(mean(spreads))!, max: round1(Math.max(...spreads))! } : null,
     overHolds,
     ...(opts.durationCounts ? { durationCounts: true, durationFailed: cleanNotes && !durationOk } : {}),
+    ...(pedal ? { pedal } : {}),
+    ...(fermataResult ? { fermata: fermataResult } : {}),
     handBalance: balance,
     byHand,
     measures,

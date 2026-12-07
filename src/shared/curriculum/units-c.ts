@@ -386,7 +386,7 @@ P: ped:1 | ped:1 |
 
 Sprich dazu: „Spie-len – **hoch-runter**“. Wechselst du zu früh, entsteht ein Loch. Wechselst du zu spät oder gar nicht, klingen zwei Akkorde ineinander.
 
-Die App hört das Pedal mit und rechnet es in die klingenden Dauern ein. Ob es verschwimmt, entscheidet dein Ohr – nimm dich auf und höre nach.
+Die App hört das Pedal mit: Nach einem Durchlauf im Spielmodus zeigt sie, welche Wechsel gesessen haben, welche zu spät oder zu früh kamen und wo einer fehlte. Ob es verschwimmt, entscheidet trotzdem dein Ohr – nimm dich auf und höre nach.
 
 Die **„Abendstimmung“** legt eine Melodie über gebrochene Akkorde. Das Pedal wechselt mit jeder Harmonie.`,
       ['u13-pedal', 'u13-abendstimmung'], { checklist: ['Ferse am Boden, nur der Vorderfuß bewegt sich', 'Kein Loch und kein Verschwimmen an den Wechselstellen gehört', 'Eine Aufnahme angehört'] }),
@@ -488,7 +488,7 @@ L: |: c1-5 | g1-1 | [1 c1 :| [2 c1-^ |
 | ritardando (rit.) | langsamer werden |
 | a tempo | wieder im ursprünglichen Tempo |
 
-Die App zeigt dir beim Üben immer, welcher Takt gerade dran ist; die Taktnummern zählen so, wie sie gedruckt sind. Im Spielmodus läuft das Metronom durch – eine Fermate hältst du dort so lange, wie die Note geschrieben ist.`,
+Die App zeigt dir beim Üben immer, welcher Takt gerade dran ist; die Taktnummern zählen so, wie sie gedruckt sind. Im Spielmodus wartet das Metronom an einer Fermate: Halte den Ton etwa anderthalb- bis zweimal so lang, wie er geschrieben ist; mit deinem nächsten Ton läuft es weiter. In dieser Übung zählt die Fermate mit – ist sie zu kurz, gilt der Durchlauf noch nicht als sauber.`,
       ['u14-wiederholung'], { introduces: ['wiederholung', 'klammern', 'fermate'] }),
   ]),
 

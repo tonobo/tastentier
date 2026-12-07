@@ -373,7 +373,7 @@ P: ped:2. _:4 | ped:2. _:4 |
 
 Auf den schwarzen Tasten darf alles ineinanderklingen. Bei den meisten anderen Stücken würde ein durchgetretenes Pedal alles zu Brei machen. Wie man es **wechselt**, während man spielt, kommt später – hier geht es nur um die Farbe und um die Freude am großen Klang.
 
-Die App hört das Pedal mit und rechnet die klingenden Dauern damit. Ob es schön klingt, entscheidet dein Ohr.`,
+Die App hört das Pedal mit und rechnet die klingenden Dauern damit. Sobald sie in einem Durchlauf ein Pedal hört, prüft sie im Spielmodus auch die Klammern: getreten am Anfang, gehoben am Ende. Ohne Pedal zählen nur Töne und Rhythmus. Ob es schön klingt, entscheidet dein Ohr.`,
       ['u7-glocken'], { checklist: ['Die Ferse bleibt am Boden', 'Pedal bewusst gehoben und die Stille gehört', 'Ein eigenes kleines Stück auf den schwarzen Tasten mit Pedal gespielt'], introduces: ['pedal'] }),
   ]),
 
