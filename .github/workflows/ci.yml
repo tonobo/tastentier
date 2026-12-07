@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Throwaway database of the job's service container (not a secret).
+  CI_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/tastentier
+
+jobs:
+  test:
+    name: Lint, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tastentier
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tastentier"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Lint (type check)
+        run: npm run lint
+      - name: Unit tests
+        # Without DATABASE_URL the API tests skip themselves; they run in the next step.
+        run: npm test
+      - name: Unit + API tests against PostgreSQL
+        # scripts/with-postgres.mjs uses DATABASE_URL as is instead of starting its own container.
+        run: npm run test:db
+        env:
+          DATABASE_URL: ${{ env.CI_DATABASE_URL }}
+      - name: Build
+        run: npm run build
+      - name: Helm chart
+        run: |
+          helm lint deploy/helm/tastentier
+          helm template tastentier deploy/helm/tastentier > /dev/null
+      - name: Compose files
+        run: |
+          docker compose config --quiet
+          TASTENTIER_DOMAIN=tastentier.example.org docker compose -f docker-compose.yml -f deploy/compose/https-caddy.yml config --quiet
+          TASTENTIER_DOMAIN=tastentier.example.org AUTHENTIK_OUTPOST=http://authentik-server:9000 \
+            docker compose -f docker-compose.yml -f deploy/compose/forward-auth-authentik.yml config --quiet
+
+  e2e:
+    name: End-to-end (Chromium + virtual MIDI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The suite drives Chromium's Web MIDI through the snd-virmidi kernel module. Hosted runners
+    # only have it when linux-modules-extra for the running (Azure) kernel is installable, and the
+    # module, the ALSA sequencer and headless Chromium together have not been proven stable there.
+    # Until they are, a red E2E job is reported but does not fail the pipeline; the suite is
+    # authoritative when run locally (`npm run test:e2e`, see CONTRIBUTING.md).
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tastentier
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tastentier"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Virtual MIDI devices (snd-virmidi)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)" alsa-utils
+          sudo modprobe snd-seq
+          sudo modprobe snd-virmidi
+          # the runner user is not in the audio group
+          sudo chmod a+rw /dev/snd/*
+          cat /proc/asound/cards
+      - name: Chromium
+        run: |
+          npx playwright-core install --with-deps chromium
+          echo "CHROMIUM_PATH=$(node -e "import('playwright-core').then((p) => console.log(p.chromium.executablePath()))")" >> "$GITHUB_ENV"
+      - name: End-to-end tests
+        run: npm run test:e2e
+        env:
+          DATABASE_URL: ${{ env.CI_DATABASE_URL }}

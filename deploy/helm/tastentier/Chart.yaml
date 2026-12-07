@@ -1,0 +1,9 @@
+apiVersion: v2
+name: tastentier
+description: Piano learning web app for any MIDI keyboard, with real sheet music, an adaptive daily plan and an optional Claude teacher
+home: https://github.com/tonobo/tastentier
+sources:
+  - https://github.com/tonobo/tastentier
+type: application
+version: 0.3.0
+appVersion: "0.1.0"

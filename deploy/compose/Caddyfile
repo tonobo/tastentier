@@ -1,0 +1,9 @@
+# Caddy in front of Tastentier: automatic HTTPS certificate, everything is passed on to the app.
+{$TASTENTIER_DOMAIN} {
+	# Home network only / no public domain: use a certificate from Caddy's own CA.
+	# Import the root CA (in the container: /data/caddy/pki/authorities/local/root.crt) once on every device.
+	# tls internal
+
+	encode zstd gzip
+	reverse_proxy app:8080
+}

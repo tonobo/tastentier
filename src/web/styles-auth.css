@@ -1,0 +1,29 @@
+/* Login, first-run setup and the account section of the settings (AUTH_MODE=local). */
+.auth-page { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom)); }
+.auth-card { width: 100%; max-width: 24rem; }
+.auth-brand { display: flex; align-items: center; justify-content: center; gap: 0.5rem; font-weight: 700; font-size: 1.25rem; margin-bottom: 0.9rem; }
+.auth-brand .b-fill { fill: var(--accent); }
+.auth-brand .b-ink { fill: var(--accent-ink); }
+.auth-brand .b-keys { fill: #fff; stroke: var(--accent-ink); stroke-width: 1.2; }
+.auth-card h1 { font-size: 1.2rem; margin: 0 0 0.4rem; text-align: center; }
+.auth-card .btn.primary { width: 100%; justify-content: center; }
+.auth-switch { text-align: center; margin: 0.9rem 0 0; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent-strong); text-decoration: underline; cursor: pointer; font: inherit; }
+.auth-lang { display: flex; justify-content: center; gap: 0.9rem; margin-top: 0.9rem; }
+.auth-lang .link-btn.active { color: var(--ink); text-decoration: none; font-weight: 600; cursor: default; }
+
+input[type='password'] {
+  width: 100%; padding: 0.5rem 0.7rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+}
+
+.account-users { overflow-x: auto; }
+.account-users .table td:last-child { text-align: right; white-space: nowrap; }
+.account-users .btn + .btn { margin-left: 0.35rem; }
+.account-form { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-items: end; margin-top: 0.8rem; }
+.account-form .field { margin-bottom: 0; }
+
+@media (max-width: 640px) {
+  /* 16px keeps iOS from zooming into the focused field */
+  .auth-card input, .account input[type='password'], .account input[type='text'] { font-size: 16px; min-height: 44px; }
+  .auth-card .btn.primary { min-height: 48px; }
+}

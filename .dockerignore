@@ -1,0 +1,21 @@
+# Only what the build needs goes into the context (package*.json, src/, scripts/, vite/ts configuration).
+.git
+.gitignore
+.github
+.dockerignore
+Dockerfile
+docker-compose*.yml
+node_modules
+dist
+coverage
+test-results
+tests
+docs
+deploy
+LICENSE
+*.log
+*.md
+# never put secrets into the image
+.env
+.env.*
+!.env.example

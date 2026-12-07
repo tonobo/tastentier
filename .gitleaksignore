@@ -1,0 +1,4 @@
+# False positive: a lesson id used as an object key (generic-api-key rule).
+src/shared/curriculum/scores.en.ts:generic-api-key:9
+# False positive: curriculum table row in the architecture doc (generic-api-key entropy rule).
+docs/ARCHITECTURE.md:generic-api-key:372

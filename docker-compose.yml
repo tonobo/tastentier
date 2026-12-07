@@ -1,0 +1,78 @@
+# Tastentier on a single machine: app + PostgreSQL.
+#
+#   cp .env.example .env        # adjust (at least POSTGRES_PASSWORD)
+#   docker compose up -d        # pulls the published image
+#   http://localhost:8080       # create the first account
+#
+# Build from this checkout instead of pulling:
+#   docker compose up -d --build
+#
+# Web MIDI needs a secure context: http://localhost or HTTPS. To reach the app from other
+# devices put a reverse proxy with HTTPS in front of it – examples in deploy/compose/,
+# instructions in docs/INSTALL.md.
+name: tastentier
+
+services:
+  app:
+    image: ${TASTENTIER_IMAGE:-ghcr.io/tonobo/tastentier:latest}
+    # Used by `docker compose build` / `up --build`, and as a fallback when the image cannot be pulled.
+    build: .
+    pull_policy: ${TASTENTIER_PULL_POLICY:-missing}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    # All settings (sign-in, teacher, …) come from .env – see .env.example.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "8080"
+      HOME: /tmp
+      DATABASE_URL: postgres://tastentier:${POSTGRES_PASSWORD:-tastentier}@db:5432/tastentier
+    ports:
+      # Default: this machine only. Do not open it to the outside without an HTTPS proxy.
+      - "${TASTENTIER_BIND:-127.0.0.1:8080}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    # The app only writes to /tmp (HOME of the Claude CLI).
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:18-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tastentier
+      POSTGRES_DB: tastentier
+      # Only takes effect on the very first start (empty volume). Changing it later: see docs/INSTALL.md.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tastentier}
+    volumes:
+      # Since PostgreSQL 18 PGDATA lives below /var/lib/postgresql/<version>/docker –
+      # so mount the parent directory, not …/data.
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tastentier -d tastentier"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+      start_interval: 1s
+    shm_size: 128m
+
+volumes:
+  db:

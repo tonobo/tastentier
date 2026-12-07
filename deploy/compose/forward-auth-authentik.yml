@@ -1,0 +1,59 @@
+# HTTPS with Caddy + sign-in through Authentik (proxy provider in mode "Forward auth (single application)").
+# Caddy asks the Authentik outpost on every request; the app trusts the user headers
+# from Caddy's fixed IP only (AUTH_MODE=forward).
+#
+# In .env:
+#   COMPOSE_FILE=docker-compose.yml:deploy/compose/forward-auth-authentik.yml
+#   TASTENTIER_DOMAIN=tastentier.example.org
+#   AUTHENTIK_OUTPOST=http://authentik-server:9000     # embedded outpost; or https://id.example.org
+#
+# User id in the app: fwd:<Authentik user name>.
+services:
+  app:
+    # IMPORTANT: no published port. Requests through a published port come from the gateway
+    # address of the Docker network and must never count as a "trusted proxy".
+    ports: !reset []
+    environment:
+      AUTH_MODE: forward
+      FORWARD_AUTH_TRUSTED_PROXIES: ${EDGE_CADDY_IP:-172.30.87.2}
+      FORWARD_AUTH_USER_HEADER: X-authentik-username
+      FORWARD_AUTH_NAME_HEADER: X-authentik-name
+      FORWARD_AUTH_EMAIL_HEADER: X-authentik-email
+      FORWARD_AUTH_LOGOUT_URL: https://${TASTENTIER_DOMAIN:?set TASTENTIER_DOMAIN in .env}/outpost.goauthentik.io/sign_out
+    networks: [default, edge]
+
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      TASTENTIER_DOMAIN: ${TASTENTIER_DOMAIN}
+      AUTHENTIK_OUTPOST: ${AUTHENTIK_OUTPOST:?set AUTHENTIK_OUTPOST in .env, e.g. http://authentik-server:9000}
+    ports:
+      - "${CADDY_HTTP_BIND:-80}:80"
+      - "${CADDY_HTTPS_BIND:-443}:443"
+    volumes:
+      - ./deploy/compose/Caddyfile.forward-auth:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: ${EDGE_CADDY_IP:-172.30.87.2}
+
+networks:
+  # A network just for Caddy <-> app with a fixed address range, so that Caddy's IP is known.
+  # If Authentik runs in another compose project, attach that project's network to the caddy
+  # service as an additional external network.
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.30.87.0/28}
+          # Automatically assigned addresses (the app) come from the upper half,
+          # so that Caddy's fixed address is never taken already.
+          ip_range: ${EDGE_IP_RANGE:-172.30.87.8/29}
+
+volumes:
+  caddy_data:
+  caddy_config:

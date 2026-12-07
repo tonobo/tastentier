@@ -1,0 +1,211 @@
+/* Tastentier on a tablet on the music stand (721–1180 px, touch), read from 60–80 cm.
+   Loaded after styles.css. Layout rules are scoped to the tablet width range, touch sizing to
+   coarse pointers ≥ 721 px; phones (≤ 720 px) and desktops keep styles.css. */
+
+/* ---------- tablet-only controls are hidden by default */
+.controls-more, .kb-toggle { display: none; }
+.focus-toggle svg { flex: none; }
+.focus-toggle span { white-space: nowrap; }
+
+/* ---------- focus mode (practiceFocus.ts): only the music, at any width */
+html.practice-focus .topbar { display: none; }
+html.practice-focus main { padding-bottom: 0; }
+.practice.focus .practice-head .crumbs,
+.practice.focus .practice-head p,
+.practice.focus .practice-status,
+.practice.focus .hint-line,
+.practice.focus .history { display: none; }
+.practice.focus .practice-head h1 { font-size: 1.15rem; margin: 0; }
+.practice.focus { padding-top: 0.6rem; }
+.focus-toggle[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+
+/* ======================================================================
+   Touch sizing: targets ≥ 44 px, no hover-only affordances
+   ====================================================================== */
+@media (min-width: 721px) and (pointer: coarse) {
+  .btn { min-height: 44px; }
+  .btn.tiny { min-height: 44px; padding: 0.35rem 0.85rem; font-size: 0.86rem; border-radius: 10px; }
+  .segmented { padding: 3px; }
+  .segmented button { min-height: 44px; padding: 0.4rem 1rem; font-size: 0.95rem; }
+  select, input[type='text'] { min-height: 44px; }
+  input[type='checkbox'] { width: 1.4rem; height: 1.4rem; }
+  label:has(> input[type='checkbox']) { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; cursor: pointer; }
+  .plan-items .check { display: grid; place-items: center; min-width: 44px; min-height: 44px; }
+  .plan-items .check input { width: 1.5rem; height: 1.5rem; }
+
+  /* range sliders: a thumb a finger can find */
+  input[type='range'] { -webkit-appearance: none; appearance: none; height: 44px; background: transparent; }
+  input[type='range']::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--border); }
+  input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+  input[type='range']::-moz-range-track { height: 6px; border-radius: 3px; background: var(--border); }
+  input[type='range']::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); }
+  input[type='range']:disabled { opacity: 0.45; }
+
+  .topbar nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  .midi-pill { min-height: 44px; min-width: 44px; justify-content: center; }
+  .top-settings { min-width: 44px; min-height: 44px; }
+  .lesson-list li a { min-height: 50px; }
+  .piece-main a { display: inline-block; padding: 0.35rem 0; }
+  .crumbs a { display: inline-block; padding: 0.4rem 0; }
+  .format-help summary { padding: 0.5rem 0; }
+
+  /* no sticky hover effects after a tap; give press feedback instead */
+  .tile:hover { transform: none; border-color: var(--border); }
+  .tile:active { border-color: var(--accent); background: var(--surface-2); }
+  .btn:hover:not(:disabled) { background: var(--surface); border-color: var(--border); }
+  .btn.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+  .btn:active:not(:disabled) { background: var(--surface-2); }
+  .btn.primary:active:not(:disabled) { background: var(--accent-strong); }
+  .lesson-list li a:hover { background: transparent; }
+  .lesson-list li a:active { background: var(--surface-2); }
+
+  /* hover tooltips have a visible equivalent: practised minutes under the week days */
+  .week .day[data-min]::after { content: attr(data-min) '′'; font-size: 0.66rem; font-weight: 500; color: var(--ink-3); margin-top: -0.2rem; }
+
+  /* on-screen keyboard: bigger keys, no computer-key hints, out of the way with a piano */
+  .keyboard { height: clamp(120px, 15vw, 170px); }
+  .key .kbd-hint { display: none; }
+  .key { font-size: 0.72rem; }
+  .keyboard-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+  .kb-toggle { display: inline-flex; }
+  .keyboard-wrap[data-midi='true']:not([data-show='true']) .keyboard { display: none; }
+}
+
+/* ======================================================================
+   Tablet layout (721–1180 px; phones in landscape, ≤ 500 px high, use styles-phone.css)
+   ====================================================================== */
+@media (min-width: 721px) and (max-width: 1180px) and (min-height: 501px) {
+  :root { --topbar-h: 60px; }
+  .topbar { min-height: var(--topbar-h); gap: 0.8rem; padding-top: 0.4rem; padding-bottom: 0.4rem; }
+  /* settings move to the gear so the six main sections fit without scrolling */
+  .topbar nav a.nav-settings { display: none; }
+  .top-settings { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 999px; color: var(--ink-2); flex: none; }
+  .top-settings.active { color: var(--accent-strong); background: var(--accent-soft); }
+  .top-settings .nav-icon { display: block; }
+  .topbar nav { justify-content: center; }
+  .topbar nav a { padding: 0.4rem 0.7rem; font-size: 0.95rem; }
+
+  .score-view { --score-scale: 1.15; }
+  .preview .score-view { --score-scale: 1; }
+  .flash-card .score-view { zoom: 1; --score-scale: 2.1; max-width: 520px; padding-top: 0.9rem; }
+  .page:not(.practice) .score-card .score-view { --score-scale: 1.5; }
+  .messages { max-height: none; min-height: 12rem; }
+  .section-head > .badge { white-space: nowrap; }
+}
+@media (min-width: 721px) and (max-width: 900px) {
+  .brand span { display: none; }
+  .topbar nav a { padding: 0.4rem 0.6rem; }
+}
+
+/* ---------- practice page on a tablet (both orientations) */
+@media (min-width: 721px) and (max-width: 1180px) and (min-height: 501px) {
+  .practice { max-width: none; padding: 0.7rem clamp(0.6rem, 1.6vw, 1rem) 3rem; }
+  .practice > * + * { margin-top: 0.7rem; }
+  .practice-head { align-items: center; flex-wrap: nowrap; gap: 0.8rem; }
+  .practice-head > div:first-child { min-width: 0; }
+  .practice-head h1 { font-size: 1.5rem; }
+  .practice-head .crumbs { font-size: 0.8rem; }
+  .practice-status { gap: 0.6rem; flex: none; }
+
+  .practice .score-view { --score-scale: 1.3; }
+  .practice.focus .score-view { --score-scale: 1.45; }
+  .practice .score-card { padding: 0.6rem 0.4rem 0.4rem; }
+  .practice .countin { font-size: 8rem; }
+  .practice .run-info { font-size: 1rem; padding: 0.25rem 0.8rem; font-weight: 600; }
+
+  .practice .controls { gap: 0.6rem 0.8rem; padding: 0.6rem 0.75rem; align-items: center; }
+  .practice .control.actions { margin-left: 0; flex-wrap: wrap; }
+  .practice .control.mode .label { display: none; }
+  .practice .btn.big { min-height: 52px; font-size: 1.1rem; padding: 0.6rem 1.6rem; }
+  .practice .controls-more { display: inline-flex; gap: 0.5rem; justify-content: space-between; min-height: 44px; }
+  .practice .controls-more::after { content: ''; width: 0.5rem; height: 0.5rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform 0.15s; }
+  .practice .controls-more[aria-expanded='true']::after { transform: translateY(2px) rotate(-135deg); }
+  .practice .controls-summary { color: var(--ink-2); font-weight: 500; font-size: 0.88rem; }
+  .practice .controls-summary:empty { display: none; }
+  .practice .controls:not(.more-open) > .control:is(.hands, .tempo, .loop, .toggles) { display: none; }
+  .practice .control.toggles { max-width: none; gap: 0 1.2rem; font-size: 0.95rem; }
+  .practice .control.tempo { min-width: 16rem; }
+
+  /* while a run is on: only stop, focus and the music */
+  .practice:not([data-phase='idle']) .controls > :is(.control.mode, .controls-more) { display: none; }
+  .practice:not([data-phase='idle']) .controls > .control:is(.hands, .tempo, .loop, .toggles) { display: none; }
+
+  .practice .result { scroll-margin-top: calc(var(--topbar-h) + 0.8rem); scroll-margin-bottom: 0.8rem; }
+  html.practice-focus .practice .result { scroll-margin-top: 0.8rem; }
+  .practice .result h2 { font-size: 1.25rem; }
+  .practice .result .facts { gap: 0.5rem 1.4rem; }
+  .practice .history .table td { padding: 0.35rem 0.5rem; }
+}
+
+/* portrait: the music full width, controls as a sticky bar above it */
+@media (min-width: 721px) and (max-width: 1180px) and (orientation: portrait) {
+  .practice .controls { position: sticky; top: var(--topbar-h); z-index: 10; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08); }
+  .practice .score-view { scroll-margin-top: calc(var(--topbar-h) + 90px); }
+  html.practice-focus .practice .score-view { scroll-margin-top: 90px; }
+  html.practice-focus .practice .controls { top: 0; }
+  .practice .result { scroll-margin-top: calc(var(--topbar-h) + 90px); }
+  html.practice-focus .practice .result { scroll-margin-top: 90px; }
+  .practice .controls.more-open { position: static; }
+  .practice .control.actions { order: 0; }
+  .practice .control.mode { order: 1; }
+  .practice .controls-more { order: 2; margin-left: auto; }
+  .practice .controls.more-open > .control:is(.hands, .tempo, .loop, .toggles) { order: 3; }
+  .practice .controls.more-open > .control.hands { flex-basis: auto; }
+  .practice .controls.more-open > .control.toggles { flex-basis: 100%; }
+  .practice .controls { scroll-margin-top: var(--topbar-h); }
+  .practice .control.actions .btn.big { padding: 0.6rem 1.25rem; }
+  .practice .focus-toggle span { display: none; }
+  .practice .controls-summary { display: none; }
+  .practice .focus-toggle { min-width: 48px; padding: 0.5rem 0.7rem; }
+  .practice .controls-more { padding: 0.5rem 0.85rem; }
+  .practice .controls.more-open::after { content: ''; order: 2; flex-basis: 100%; height: 0; border-top: 1px solid var(--border); margin: 0.1rem 0; }
+}
+
+/* landscape: the music left, a side panel with start, options and the result on the right */
+@media (min-width: 721px) and (max-width: 1180px) and (min-height: 501px) and (orientation: landscape) {
+  .practice {
+    display: grid; column-gap: 0.9rem; row-gap: 0.7rem; align-items: start;
+    grid-template-columns: minmax(0, 1fr) clamp(15.5rem, 26vw, 18.5rem);
+    grid-template-rows: auto auto auto auto 1fr auto auto auto;
+  }
+  .practice > * + *, .practice > * { margin-top: 0; }
+  .practice > .practice-head { grid-column: 1 / -1; grid-row: 1; }
+  .practice > .controls { grid-column: 2; grid-row: 2; }
+  .practice > .result { grid-column: 2; grid-row: 3; }
+  .practice > .hint-line { grid-column: 2; grid-row: 4; margin: 0 0.2rem; }
+  .practice > .score-card { grid-column: 1; grid-row: 2 / 6; }
+  .practice > .keyboard-wrap { grid-column: 1; grid-row: 6; }
+  .practice > .quick-guide { grid-column: 1 / -1; grid-row: 7; }
+  .practice > .history { grid-column: 1 / -1; grid-row: 8; }
+  /* during a run the panel follows the music down long pieces */
+  .practice:not([data-phase='idle']) > .controls { grid-row: 2 / 6; position: sticky; top: calc(var(--topbar-h) + 0.7rem); }
+  html.practice-focus .practice:not([data-phase='idle']) > .controls { top: 0.7rem; }
+  html.practice-focus .practice .score-view { scroll-margin-top: 40px; }
+  .practice:not([data-phase='idle']) > .result { display: none; }
+
+  .practice .controls { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 0.7rem; }
+  .practice .control.actions { order: -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  .practice .control.actions > .btn.big { grid-column: 1 / -1; }
+  .practice .control .segmented { display: flex; }
+  .practice .control .segmented button { flex: 1; }
+  .practice .control.mode .label { display: none; }
+  .practice .control.tempo { min-width: 0; }
+  .practice .tempo-row { flex-wrap: wrap; }
+  .practice .control.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.6rem; font-size: 0.9rem; }
+  .practice .controls-more { width: 100%; }
+  .practice .control.loop .range-row { flex-wrap: wrap; }
+
+  .practice .result { padding: 0.9rem 1rem; }
+  .practice .result .chips { gap: 0.3rem; }
+  .practice .result .chip { font-size: 0.8rem; padding: 0.15rem 0.55rem; }
+  .practice .result .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem 0.8rem; }
+  .practice .result .facts div { min-width: 0; }
+  .practice .result .facts dd { font-size: 0.92rem; }
+  .practice .result .facts dt { font-size: 0.64rem; }
+  .practice .result .small, .practice .result .next-step { font-size: 0.82rem; line-height: 1.45; }
+  .practice .result .small { margin-bottom: 0.5rem; }
+  .practice .result .next-step { padding: 0.5rem 0.7rem; }
+  .practice .result .problem-measures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem; }
+  .practice .result .problem-measures .label { grid-column: 1 / -1; margin: 0; }
+  .practice .result .problem-measures .btn.tiny { padding: 0.3rem 0.4rem; font-size: 0.82rem; }
+}

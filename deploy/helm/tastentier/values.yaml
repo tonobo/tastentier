@@ -1,0 +1,75 @@
+image:
+  # The published image. Point this at your own registry when you build the image yourself.
+  repository: ghcr.io/tonobo/tastentier
+  tag: latest
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+replicaCount: 1
+
+# Secret holding the PostgreSQL connection URI (DATABASE_URL).
+# With CloudNativePG a cluster named `tastentier-db` creates `tastentier-db-app` with key `uri`.
+database:
+  secretName: tastentier-db-app
+  secretKey: uri
+
+auth:
+  # oidc | forward | local | dev. Empty: the app decides (oidc when oidcIssuer is set, otherwise local).
+  mode: ""
+
+  # mode oidc: a gateway forwards `Authorization: Bearer <JWT>`; the app verifies it against the issuer.
+  oidcIssuer: ""     # e.g. https://id.example.org/application/o/tastentier/
+  # Expected `aud` claim. "*" disables the audience check. Empty: the app's built-in default.
+  oidcAudience: ""
+
+  # mode forward: a reverse proxy authenticates and sets identity headers.
+  forward:
+    # REQUIRED in this mode: comma-separated IPs/CIDRs of the proxy; headers from other peers are rejected.
+    trustedProxies: ""
+    userHeader: ""   # app default: X-authentik-username
+    nameHeader: ""   # app default: X-authentik-name
+    emailHeader: ""  # app default: X-authentik-email
+    logoutUrl: ""
+
+  # mode local: username + password in the app; the first visitor creates the admin account
+  # unless adminSecretName bootstraps it.
+  local:
+    allowSignup: false
+    # Send the session cookie with `Secure` even though the pod itself is reached via plain http.
+    cookieSecure: false
+    # Optional secret with LOCAL_ADMIN_USER and LOCAL_ADMIN_PASSWORD.
+    adminSecretName: ""
+
+teacher:
+  model: claude-sonnet-5-5
+  # weekly letter + monthly checkpoint (rare, deeper analysis). Empty: same as `model`.
+  modelDeep: ""
+  # Optional secret with CLAUDE_CODE_OAUTH_TOKEN and/or ANTHROPIC_API_KEY.
+  # Missing secret = teacher disabled, the app still runs.
+  secretName: tastentier-teacher
+
+# Optional Ingress. Web MIDI only works in a secure context, so serve the app via HTTPS.
+# Leave disabled when a Gateway/HTTPRoute or another proxy is managed elsewhere.
+ingress:
+  enabled: false
+  className: ""
+  host: ""           # e.g. tastentier.example.org (required when enabled)
+  annotations: {}
+  tls:
+    enabled: true
+    # Secret with the certificate; with cert-manager add the issuer annotation above.
+    secretName: ""   # default: <release>-tls
+
+extraEnv: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    memory: 1536Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

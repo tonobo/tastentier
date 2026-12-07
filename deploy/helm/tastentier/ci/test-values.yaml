@@ -1,0 +1,3 @@
+# Values for `helm lint` / `helm template` with an image from another registry.
+image:
+  repository: registry.example.org/tastentier

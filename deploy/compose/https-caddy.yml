@@ -1,0 +1,34 @@
+# HTTPS with Caddy (automatic certificates from Let's Encrypt), sign-in stays in the app (AUTH_MODE=local).
+#
+# In .env:
+#   COMPOSE_FILE=docker-compose.yml:deploy/compose/https-caddy.yml
+#   TASTENTIER_DOMAIN=tastentier.example.org     # DNS points to this machine, ports 80+443 open
+#
+# Without a public domain (home network only): enable `tls internal` in deploy/compose/Caddyfile.
+services:
+  app:
+    # reachable through Caddy only
+    ports: !reset []
+    environment:
+      # Caddy talks plain http to the app internally; the session cookie should still be "Secure".
+      COOKIE_SECURE: "1"
+
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      TASTENTIER_DOMAIN: ${TASTENTIER_DOMAIN:?set TASTENTIER_DOMAIN in .env, e.g. tastentier.example.org}
+    ports:
+      - "${CADDY_HTTP_BIND:-80}:80"
+      - "${CADDY_HTTPS_BIND:-443}:443"
+    volumes:
+      - ./deploy/compose/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,133 @@
+{{- include "tastentier.validateAuth" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "tastentier.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels: {{- include "tastentier.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "tastentier.labels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: {{ include "tastentier.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: HOME
+              value: /tmp
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.secretName }}
+                  key: {{ .Values.database.secretKey }}
+            {{- with .Values.auth.mode }}
+            - name: AUTH_MODE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.auth.oidcIssuer }}
+            - name: OIDC_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.auth.oidcAudience }}
+            - name: OIDC_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.auth.forward }}
+            {{- with .trustedProxies }}
+            - name: FORWARD_AUTH_TRUSTED_PROXIES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .userHeader }}
+            - name: FORWARD_AUTH_USER_HEADER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .nameHeader }}
+            - name: FORWARD_AUTH_NAME_HEADER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .emailHeader }}
+            - name: FORWARD_AUTH_EMAIL_HEADER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .logoutUrl }}
+            - name: FORWARD_AUTH_LOGOUT_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.auth.local.allowSignup }}
+            - name: ALLOW_SIGNUP
+              value: "1"
+            {{- end }}
+            {{- if .Values.auth.local.cookieSecure }}
+            - name: COOKIE_SECURE
+              value: "1"
+            {{- end }}
+            - name: TEACHER_MODEL
+              value: {{ .Values.teacher.model | quote }}
+            - name: TEACHER_MODEL_DEEP
+              value: {{ .Values.teacher.modelDeep | default .Values.teacher.model | quote }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.teacher.secretName }}
+                optional: true
+            {{- with .Values.auth.local.adminSecretName }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            failureThreshold: 4
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

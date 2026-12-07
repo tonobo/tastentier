@@ -1,0 +1,23 @@
+# Caddy in front of Tastentier with Authentik as the gatekeeper (forward_auth).
+{$TASTENTIER_DOMAIN} {
+	encode zstd gzip
+
+	route {
+		# Pass the outpost endpoints (sign-in callback, sign-out) straight through.
+		reverse_proxy /outpost.goauthentik.io/* {$AUTHENTIK_OUTPOST} {
+			# For an outpost behind https (another host) additionally:
+			# header_up Host {http.reverse_proxy.upstream.hostport}
+		}
+
+		# Never accept identity headers from the client – only the outpost may set them.
+		request_header -X-Authentik-*
+
+		forward_auth {$AUTHENTIK_OUTPOST} {
+			uri /outpost.goauthentik.io/auth/caddy
+			copy_headers X-Authentik-Username X-Authentik-Name X-Authentik-Email
+			# header_up Host {http.reverse_proxy.upstream.hostport}
+		}
+
+		reverse_proxy app:8080
+	}
+}
