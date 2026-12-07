@@ -320,7 +320,7 @@ describe.skipIf(!hasDb)('teacher HTTP routes with a scripted runner', () => {
     await env.app.inject({ method: 'POST', url: '/api/teacher/run', headers: u.headers, payload: { kind: 'weekly' } });
     const state = (await env.app.inject({ method: 'GET', url: '/api/state', headers: u.headers })).json();
     expect(state.stats.lastWeeklyReview).toBe(today());
-    expect((await env.app.inject({ method: 'GET', url: '/api/teacher/status', headers: u.headers })).json()).toEqual({ mode: 'api-key', enabled: true, model: 'fake', auto: { reviewsToday: 0, reviewsPerDay: 3, running: false, last: null } });
+    expect((await env.app.inject({ method: 'GET', url: '/api/teacher/status', headers: u.headers })).json()).toEqual({ mode: 'api-key', enabled: true, model: 'fake', auto: { reviewsToday: 0, reviewsPerDay: 3, running: false, last: null, retry: null } });
   });
 
   it('turns failures into friendly error events and keeps no half answer', async () => {

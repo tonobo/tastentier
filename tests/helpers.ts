@@ -14,7 +14,7 @@ export const hasDb = !!process.env.DATABASE_URL;
 export function testConfig(over: Partial<Config> = {}): Config {
   return {
     port: 0, databaseUrl: process.env.DATABASE_URL ?? '', logLevel: 'silent', devUser: null, oidcIssuer: null, oidcAudience: 'gateway-oidc',
-    authInsecureDev: true, authMode: 'dev', forwardAuth: defaultForwardAuth(), localAuth: defaultLocalAuth(), teacherModel: 'test-model', teacherModelDeep: 'test-model-deep', teacherMode: 'aus', teacherMaxTurns: 12, teacherTimeoutMs: 60_000, teacherJobMaxTurns: 8, teacherReviewsPerDay: 3, sessionIdleMs: 20 * 60_000, sessionMinMs: 5 * 60_000, jobTickMs: 0, teacherStub: false,
+    authInsecureDev: true, authMode: 'dev', forwardAuth: defaultForwardAuth(), localAuth: defaultLocalAuth(), teacherModel: 'test-model', teacherModelDeep: 'test-model-deep', teacherMode: 'aus', teacherMaxTurns: 12, teacherTimeoutMs: 60_000, teacherJobMaxTurns: 8, teacherReviewsPerDay: 3, sessionIdleMs: 20 * 60_000, sessionMinMs: 5 * 60_000, jobTickMs: 0, teacherJobAttempts: 3, teacherJobRetryMs: [2 * 60_000, 15 * 60_000], teacherJobRateLimitRetryMs: 60 * 60_000, teacherStub: false,
     webDir: null, ...over,
   };
 }

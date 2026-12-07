@@ -53,8 +53,14 @@ export interface Config {
   sessionIdleMs: number;
   /** … and is worth a review when it had at least this much active practice */
   sessionMinMs: number;
-  /** how often the in-process scheduler looks for ended sessions (0 = never) */
+  /** how often the in-process scheduler looks for ended sessions and due jobs (0 = never) */
   jobTickMs: number;
+  /** runs of the model per background job before the rules write the feedback (transient failures are retried) */
+  teacherJobAttempts: number;
+  /** wait before the 2nd, 3rd, … run after a transient failure (the last value repeats) */
+  teacherJobRetryMs: number[];
+  /** wait after the usage limit was reached (also keeps other jobs from trying meanwhile) */
+  teacherJobRateLimitRetryMs: number;
   /** deterministic stand-in for the model (end-to-end tests) */
   teacherStub: boolean;
   webDir: string | null;
@@ -81,6 +87,12 @@ export function authModeFromEnv(env: NodeJS.ProcessEnv): AuthMode {
   if (env.OIDC_ISSUER) return 'oidc';
   if (env.DEV_USER || env.AUTH_INSECURE_DEV === '1') return 'dev';
   return 'local';
+}
+
+/** Comma-separated minutes, e.g. "2,15" → milliseconds; invalid or empty → the default. */
+export function minutesList(v: string | undefined, fallback: number[]): number[] {
+  const xs = list(v).map(Number);
+  return xs.length && xs.every((x) => Number.isFinite(x) && x >= 0) ? xs.map((x) => x * 60_000) : fallback.map((x) => x * 60_000);
 }
 
 const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -147,6 +159,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionIdleMs: Number(env.TEACHER_SESSION_IDLE_MIN ?? 20) * 60_000,
     sessionMinMs: Number(env.TEACHER_SESSION_MIN_MIN ?? 5) * 60_000,
     jobTickMs: Number(env.TEACHER_TICK_SEC ?? 60) * 1000,
+    teacherJobAttempts: Math.max(1, Math.floor(Number(env.TEACHER_JOB_ATTEMPTS ?? 3)) || 3),
+    teacherJobRetryMs: minutesList(env.TEACHER_JOB_RETRY_MIN, [2, 15]),
+    teacherJobRateLimitRetryMs: (Number(env.TEACHER_JOB_RATE_LIMIT_RETRY_MIN ?? 60) || 60) * 60_000,
     teacherStub: env.TEACHER_STUB === '1',
     webDir: env.WEB_DIR || null,
   };

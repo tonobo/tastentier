@@ -178,8 +178,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const jobs = new TeacherJobs(sql, teacher, config, app.log);
   app.decorate('jobs', jobs);
   app.addHook('onClose', async () => {
-    jobs.stop();
-    await jobs.idle();
+    await jobs.close();
   });
 
   app.decorateRequest('lang', DEFAULT_LANG);

@@ -113,6 +113,9 @@ export const settingsMsg = defineMessages({
     autoRunning: ' – läuft noch.',
     autoByTeacher: ' – vom Lehrer geschrieben.',
     autoFromData: ' – automatisch aus den Übedaten.',
+    autoWaiting: ' – wartet auf einen neuen Versuch.',
+    autoRetryAt: 'Der Lehrer versucht es noch einmal ({kind}): {date}, Versuch {n} von {max}.',
+    autoInterim: ' Bis dahin gilt die automatische Auswertung.',
     footer: 'Angemeldet als {name} · Tastentier speichert alles auf dem Server – jedes Notebook zeigt denselben Stand.',
   },
   en: {
@@ -220,6 +223,9 @@ export const settingsMsg = defineMessages({
     autoRunning: ' – still running.',
     autoByTeacher: ' – written by the teacher.',
     autoFromData: ' – automatically from the practice data.',
+    autoWaiting: ' – waiting for another try.',
+    autoRetryAt: 'The teacher will try again ({kind}): {date}, attempt {n} of {max}.',
+    autoInterim: ' Until then the automatic review stands.',
     footer: 'Signed in as {name} · Tastentier stores everything on the server – every device shows the same state.',
   },
 });

@@ -13,6 +13,7 @@ import { listDirectives, revokeDirective } from './directives.js';
 import { deleteFeedback, latestUnseen, listFeedback, markSeen } from './feedback.js';
 import type { TeacherJobs } from './jobs.js';
 import { evaluationPrompt, weeklyPrompt } from './prompt.js';
+import type { Release } from './userLock.js';
 
 const HISTORY_MESSAGES = 12;
 
@@ -61,7 +62,6 @@ export async function buildTeacherPrompt(sql: Sql, userId: string, day: string, 
 export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; teacher: TeacherRunner; jobs: TeacherJobs }): void {
   const { sql, jobs } = deps;
   const runner = deps.teacher;
-  const busy = new Set<string>();
   const param = (req: { params: unknown }, name: string) => (req.params as Record<string, string>)[name];
 
   api.get('/teacher/status', async (req) => ({ mode: runner.mode, enabled: runner.mode !== 'aus', model: runner.model, auto: await jobs.status(req.user.id, clientDay(req), req.lang) }));
@@ -145,9 +145,16 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
     const userId = req.user.id;
     const day = clientDay(req);
     if (runner.mode === 'aus') throw httpError(503, 'teacher_disabled', 'teacherDisabled');
-    if (busy.has(userId)) throw httpError(409, 'teacher_busy', 'teacherBusy');
+    // one model run per learner, also across replicas and against the background jobs (see userLock.ts)
+    let release: Release | null;
+    try {
+      release = await jobs.locks.tryAcquire(userId);
+    } catch (err) {
+      req.log.warn({ err: String(err) }, 'teacher user lock unavailable');
+      throw httpError(503, 'teacher_unavailable', 'teacherUnavailable');
+    }
+    if (!release) throw httpError(409, 'teacher_busy', 'teacherBusy');
     const lang = req.lang;
-    busy.add(userId);
 
     const abort = new AbortController();
     reply.hijack();
@@ -184,7 +191,7 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
       send('error', { code: te.code, message: te.localized(lang) });
     } finally {
       clearInterval(ping);
-      busy.delete(userId);
+      await release();
       res.end();
     }
   });

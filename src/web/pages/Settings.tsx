@@ -17,6 +17,8 @@ import { settingsMsg } from './Settings.i18n';
 const CAL_CLICKS = 16;
 const CAL_LEAD = 4;
 const CAL_INTERVAL = 600; // 100 bpm
+const KIND_KEY = { session: 'kindSession', week: 'kindWeek', checkpoint: 'kindCheckpoint' } as const;
+const DATE_TIME = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } as const;
 
 function median(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b);
@@ -355,8 +357,14 @@ export function SettingsPage() {
         {teacher?.auto && (
           <p className="muted small" data-testid="auto-status">
             {t('autoToday', { n: teacher.auto.reviewsToday, max: teacher.auto.reviewsPerDay })}
-            {teacher.auto.last && <>{t('autoLast', { kind: t(({ session: 'kindSession', week: 'kindWeek', checkpoint: 'kindCheckpoint' } as const)[teacher.auto.last.kind]), date: formatDate(lang, new Date(teacher.auto.last.at), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })}
-              {t(teacher.auto.last.status === 'running' ? 'autoRunning' : teacher.auto.last.source === 'teacher' ? 'autoByTeacher' : 'autoFromData')}</>}
+            {teacher.auto.last && <>{t('autoLast', { kind: t(KIND_KEY[teacher.auto.last.kind]), date: formatDate(lang, new Date(teacher.auto.last.at), DATE_TIME) })}
+              {t(teacher.auto.last.status === 'running' || teacher.auto.last.status === 'queued' ? 'autoRunning' : teacher.auto.last.status === 'retry' ? 'autoWaiting' : teacher.auto.last.source === 'teacher' ? 'autoByTeacher' : 'autoFromData')}</>}
+          </p>
+        )}
+        {teacher?.auto?.retry && (
+          <p className="muted small" data-testid="auto-retry">
+            {t('autoRetryAt', { kind: t(KIND_KEY[teacher.auto.retry.kind]), date: formatDate(lang, new Date(teacher.auto.retry.nextRunAt), DATE_TIME), n: teacher.auto.retry.attempts + 1, max: teacher.auto.retry.maxAttempts })}
+            {teacher.auto.retry.interim && t('autoInterim')}
           </p>
         )}
         {teacher?.auto?.last?.message && <p className="notice-box small" data-testid="auto-error">{teacher.auto.last.message}</p>}

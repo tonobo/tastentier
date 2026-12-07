@@ -295,8 +295,12 @@ shows "Teacher runs on: subscription / API key / off".
 
 - If both variables are set, **the API key wins**.
 - The subscription shares its limits with Claude Code. When the limit is reached or the token has expired, the app
-  shows a readable message ("renew the token") and stays fully usable; the model is then not tried again for two
-  hours, and feedback comes from the built-in rules in the meantime.
+  shows a readable message ("renew the token") and stays fully usable. An expired token or a blocked account: the
+  model is not tried again for two hours, feedback comes from the built-in rules in the meantime. The usage limit:
+  automatic reviews wait an hour and are then written by the teacher. A timeout or an unreachable API: the review is
+  tried again after 2 and 15 minutes before the rules write it (an explicit "Done for today" gets the rules' feedback
+  at once, replaced by the teacher's once a later try succeeds). Background jobs live in the database: a restart or
+  a second replica neither loses nor doubles them.
 - Models: `TEACHER_MODEL` (chat, review after practising) and `TEACHER_MODEL_DEEP` (weekly letter, progress
   check). `TEACHER_REVIEWS_PER_DAY` and `TEACHER_MAX_TURNS` bound the cost per user; all knobs are in
   [`.env.example`](../.env.example) and the [configuration reference](#configuration-reference).
@@ -419,6 +423,9 @@ them with comments); the compose-only variables are `POSTGRES_PASSWORD`, `TASTEN
 | `TEACHER_REVIEWS_PER_DAY` | Automatic session reviews per user and day, default `3` |
 | `TEACHER_SESSION_IDLE_MIN`, `TEACHER_SESSION_MIN_MIN` | A session counts as finished after this many minutes without a recording (default `20`) and is reviewed from this many minutes of practice (default `5`) |
 | `TEACHER_TICK_SEC` | Interval of the scheduler that looks for finished sessions, default `60` (`0` = off) |
+| `TEACHER_JOB_ATTEMPTS` | Runs of the model per background job before the rules write the feedback, default `3` |
+| `TEACHER_JOB_RETRY_MIN` | Minutes to wait before the next run after a transient failure (timeout, not reachable), comma-separated, the last value repeats; default `2,15` |
+| `TEACHER_JOB_RATE_LIMIT_RETRY_MIN` | Minutes to wait after the usage limit was reached (other jobs of the learner wait as well), default `60` |
 | `TEACHER_STUB` | `1`: deterministic stand-in for the model (end-to-end tests, trying things out locally) |
 | `TEACHER_LOCAL_AUTH` | `1`: use the sign-in of a locally logged-in Claude CLI (development without a container only) |
 | `APP_TIMEZONE` | Time zone for "usual practice time" in the learner profile, default `Europe/Berlin` |
