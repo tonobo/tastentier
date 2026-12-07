@@ -47,7 +47,7 @@ describe.skipIf(!hasDb)('adaptive layer', () => {
   const later = (minutes: number) => env.app.jobs.setClock(() => new Date(Date.now() + minutes * 60_000));
   /** One scheduler pass; returns how many reviews it ran for this user (other users of the test database may be due as well). */
   const tickFor = async (u: ReturnType<typeof newUser>) => {
-    const count = async () => (await env.sql`SELECT count(*)::int AS n FROM teacher_jobs WHERE user_id = ${u.sub} AND kind = 'session' AND status <> 'running'`)[0].n as number;
+    const count = async () => (await env.sql`SELECT count(*)::int AS n FROM teacher_jobs WHERE user_id = ${u.sub} AND kind = 'session' AND status IN ('done', 'failed')`)[0].n as number;
     const before = await count();
     await env.app.jobs.tick();
     return (await count()) - before;
@@ -385,13 +385,13 @@ describe.skipIf(!hasDb)('adaptive layer', () => {
       expect((await get(u, '/feedback/latest')).feedback).toMatchObject({ source: 'teacher', title: 'Rückblick auf deine Session', body: 'In Takt 3 kam die linke Hand zweimal zu früh. Morgen zuerst diese Stelle.', tips: [] });
     });
 
-    it('falls back to the rule-based feedback when the model fails – and leaves the model alone for a while after a hard failure', async () => {
+    it('falls back to the rule-based feedback after a hard failure – and leaves the model alone for a while', async () => {
       const u = newUser('fehler');
       await completeLessons(u, lessonsUpTo(3));
       await practise(u);
       script = async (_input, ctx) => {
         await callTeacherTool('give_feedback', { title: 'Halb fertig', body: 'Dieser Text stammt aus einem Lauf, der danach abgebrochen ist.' }, ctx);
-        throw teacherError('rate_limit');
+        throw teacherError('auth');
       };
       later(25);
       expect(await tickFor(u)).toBe(1);
@@ -402,8 +402,9 @@ describe.skipIf(!hasDb)('adaptive layer', () => {
       expect(fb[0].body).toMatch(/\*\*Die wichtigste Baustelle:\*\* Takt 3 in „Hänschen klein \(1\. Teil\)“, linke Hand – 4 von 4 Tönen daneben, meist zu früh\./);
       expect(fb[0].body).toMatch(/\*\*Zum Schluss:\*\* /);
       expect(fb[0].tips[0]).toMatchObject({ scoreId: 'u4-haenschen', measures: [3, 3], hands: 'L' });
-      expect((await get(u, '/teacher/status')).auto.last).toMatchObject({ status: 'failed', source: 'auto', errorCode: 'rate_limit', message: expect.stringContaining('Nutzungslimit') });
-      // an hour later the limit is not tried again: the next session gets the rules straight away
+      // an auth failure is not retried
+      expect((await get(u, '/teacher/status')).auto).toMatchObject({ retry: null, last: { status: 'failed', source: 'auto', errorCode: 'auth', attempts: 1, nextRunAt: null, message: expect.stringContaining('nicht anmelden') } });
+      // an hour later the model is not tried again: the next session gets the rules straight away
       const before = runs.filter((r) => r.userId === u.sub).length;
       const res = await post(u, '/attempts', sloppy({ durationMs: 400_000 }));
       await env.sql`UPDATE attempts SET created_at = now() + interval '60 minutes' WHERE id = ${res.json().attemptId}`;
@@ -412,16 +413,65 @@ describe.skipIf(!hasDb)('adaptive layer', () => {
       expect(await tickFor(u)).toBe(1);
       expect(runs.filter((r) => r.userId === u.sub).length).toBe(before);
       expect((await get(u, '/feedback')).feedback.map((f: any) => f.source)).toEqual(['auto', 'auto']);
-      // an unexpected error never leaves the app without an answer either
+    });
+
+    it('waits for the usage limit instead of falling back – and other jobs of the learner wait as well', async () => {
+      const u = newUser('limit');
+      await completeLessons(u, lessonsUpTo(3));
+      await practise(u);
+      script = async () => {
+        throw teacherError('rate_limit');
+      };
+      later(25);
+      expect(await tickFor(u)).toBe(0);
+      // nothing from the rules yet: the teacher will try again in an hour
+      expect((await get(u, '/feedback')).feedback).toEqual([]);
+      const status = (await get(u, '/teacher/status')).auto;
+      expect(status.last).toMatchObject({ kind: 'session', status: 'retry', errorCode: 'rate_limit', attempts: 1, maxAttempts: 3, message: expect.stringContaining('Nutzungslimit') });
+      expect(Date.parse(status.last.nextRunAt) - Date.now()).toBeGreaterThan(84 * 60_000);
+      expect(status.retry).toMatchObject({ kind: 'session', errorCode: 'rate_limit', interim: false });
+      // a second session in the meantime does not hit the limit again either: it waits without a run
+      const res = await post(u, '/attempts', sloppy({ durationMs: 400_000 }));
+      await env.sql`UPDATE attempts SET created_at = now() + interval '30 minutes' WHERE id = ${res.json().attemptId}`;
+      const before = runs.filter((r) => r.userId === u.sub).length;
+      later(55);
+      await env.app.jobs.tick();
+      expect(runs.filter((r) => r.userId === u.sub).length).toBe(before);
+      expect((await env.sql`SELECT status, attempts FROM teacher_jobs WHERE user_id = ${u.sub} ORDER BY id`).map((j) => [j.status, j.attempts])).toEqual([['retry', 1], ['retry', 0]]);
+      // an hour after the limit both are written by the teacher
+      script = async (_input, ctx) => {
+        await callTeacherTool('give_feedback', { title: 'Nach dem Limit', body: 'Takt 3 mit der linken Hand zuerst allein üben, langsam und laut zählen.' }, ctx);
+        return 'ok';
+      };
+      later(25 + 61);
+      await env.app.jobs.tick();
+      expect((await env.sql`SELECT status, source FROM teacher_jobs WHERE user_id = ${u.sub} ORDER BY id`).map((j) => [j.status, j.source])).toEqual([['done', 'teacher'], ['done', 'teacher']]);
+      expect((await get(u, '/feedback')).feedback.map((f: any) => [f.source, f.title])).toEqual([['teacher', 'Nach dem Limit'], ['teacher', 'Nach dem Limit']]);
+      expect((await get(u, '/teacher/status')).auto).toMatchObject({ retry: null, last: { status: 'done', errorCode: null, message: null } });
+    });
+
+    it('an explicit request gets the rules at once when the model fails – and the feedback of the teacher replaces them later', async () => {
       const v = newUser('boom');
       await practise(v, 2);
-      script = async () => {
+      script = async (_input, ctx) => {
+        await callTeacherTool('give_feedback', { title: 'Halb fertig', body: 'Dieser Text stammt aus einem Lauf, der danach abgebrochen ist.' }, ctx);
         throw new Error('boom');
       };
       await post(v, '/session/end');
       await env.app.jobs.idle();
-      expect((await get(v, '/feedback/latest')).feedback).toMatchObject({ source: 'auto' });
-      expect((await get(v, '/teacher/status')).auto.last).toMatchObject({ status: 'failed', errorCode: 'unavailable' });
+      const interim = (await get(v, '/feedback/latest')).feedback;
+      expect(interim).toMatchObject({ source: 'auto', title: 'Rückblick auf deine Session' });
+      expect((await get(v, '/teacher/status')).auto).toMatchObject({ running: false, last: { status: 'retry', source: 'auto', errorCode: 'unavailable', attempts: 1 }, retry: { interim: true } });
+      script = async (_input, ctx) => {
+        await callTeacherTool('give_feedback', { title: 'Takt 3 links', body: 'Jetzt vom Lehrer: Takt 3 mit der linken Hand zuerst allein üben.' }, ctx);
+        return 'ok';
+      };
+      later(3);
+      await env.app.jobs.tick();
+      const fb = (await get(v, '/feedback')).feedback;
+      expect(fb.map((f: any) => [f.source, f.title])).toEqual([['teacher', 'Takt 3 links']]);
+      expect((await get(v, '/feedback/latest')).feedback).toMatchObject({ source: 'teacher', seenAt: null });
+      expect((await get(v, '/teacher/status')).auto).toMatchObject({ retry: null, last: { status: 'done', source: 'teacher', errorCode: null, attempts: 2 } });
     });
   });
 
