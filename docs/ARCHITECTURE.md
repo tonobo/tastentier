@@ -552,10 +552,31 @@ Two layers. Layer 1 needs no token; layer 2 puts the Claude teacher on top. Ever
   profile changes, rules for tomorrow, notes) and lets the teacher write feedback with `give_feedback`
   (`teacher_feedback`: kind `session`/`week`/`checkpoint`, source, title, text, tips, question, `seen_at`), set
   directives and continue its notes. Limits: one review per session, three per day, eight steps per run, can be
-  switched off in the settings. **Without a token** – or when the model fails – the same place writes rule-based
-  feedback from the profile, marked as written automatically from the practice data. After a rate limit, an expired token or a blocked
-  account the model is not tried again for two hours; the state is shown in the settings. Every run leaves a row in
-  `teacher_jobs`; an error there never breaks a request.
+  switched off in the settings. **Without a token** – or when the model fails for good – the same place writes
+  rule-based feedback from the profile, marked as written automatically from the practice data. Every job is a row
+  in `teacher_jobs`; an error there never breaks a request.
+- **Durable jobs and retries** (migration `008_teacher_job_retry.sql`): a job row carries what is needed to run it
+  again (`payload`: the session's attempts and drills, the Monday of the week, the checkpoint and its digest) and
+  goes `queued` → `running` → `done`/`failed`, with `retry` in between. A process runs a job only under a lease
+  (`locked_by`, `locked_until`, renewed every 30 seconds); the scheduler of every process (every minute, and a few
+  seconds after start) claims due jobs atomically (`UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED)`): retries
+  whose `next_run_at` has come, and runs whose lease ran out because their process died (deploy, OOM) – such a
+  takeover counts as a run, and a job that died on every run gets the rules instead of a fourth one. Failures of
+  the model: `timeout`, `unavailable`, `busy` and internal errors are tried again after 2 and 15 minutes, at most
+  three runs (`TEACHER_JOB_ATTEMPTS`, `TEACHER_JOB_RETRY_MIN`); after a **rate limit** the job and every other job of
+  the learner wait an hour (`TEACHER_JOB_RATE_LIMIT_RETRY_MIN`) instead of hitting the limit again; an **expired
+  token or a blocked account** is not retried – the rules answer at once, and the model is not tried again for two
+  hours. Until the last run has failed, the learner gets nothing from the rules (the teacher's feedback is still to
+  come; the settings say when it tries again, and which attempt it is). **Exception: an explicit request** – "Done
+  for today" or finishing a progress check – where the learner waits on the screen: there the rules answer right
+  after the first failure, and a later successful run replaces that feedback with the teacher's (it appears as new,
+  unread feedback on the start page). Exactly one feedback per job, never a fallback next to the teacher's.
+- **One model run per learner**: the chat and the jobs both write notes, directives and feedback. Before a model
+  run both take the learner's lock (`server/teacher/userLock.ts`): within the process a set of user IDs, across
+  replicas a PostgreSQL advisory lock (`pg_try_advisory_lock` on a hash of the user ID), held on one connection per
+  process that is reserved from the pool – a process that dies loses its connection and with it its locks. The chat
+  answers `409 teacher_busy` while the learner is locked; a job that finds the learner busy is postponed by a minute
+  (not counted as a run). The lock is released when the run ends, fails or the client goes away.
 - **Weekly letter**: when the app is first opened in a new week, if there was practice in the week before – what
   has measurably improved, where it sticks, the plan for the week, a question about posture, tension or motivation;
   the teacher also writes one or two short reading pieces within the learner's range.
