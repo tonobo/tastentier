@@ -270,45 +270,69 @@ function std(xs: number[]): number | null {
 
 const round1 = (x: number | null) => (x === null ? null : Math.round(x * 10) / 10);
 
-interface FermataGroup {
+/** A fermata on the written timeline: all notes with a fermata that end together (one hand may start later). */
+export interface FermataStop {
   /** indices into the expected notes */
   notes: number[];
-  /** the latest onset among its notes */
+  /** the latest onset among its notes, ms */
   onset: number;
-  /** written end on the written timeline */
+  /** written end, ms */
   end: number;
+  /** no expected note follows: the fermata simply rings out */
+  final: boolean;
+  maxPauseMs: number;
+}
+
+/** The fermatas of a selection, in time order (times as in `expected`, i.e. on the written timeline). */
+export function fermataStops(expected: Pick<TimedNote, 'timeMs' | 'dur' | 'fermata'>[], beatMs: number): FermataStop[] {
+  const byEnd = new Map<number, FermataStop>();
+  expected.forEach((e, i) => {
+    if (!e.fermata) return;
+    const end = e.timeMs + e.dur * beatMs;
+    const key = Math.round(end);
+    const g = byEnd.get(key) ?? { notes: [], onset: e.timeMs, end, final: false, maxPauseMs: 0 };
+    g.notes.push(i);
+    g.onset = Math.max(g.onset, e.timeMs);
+    byEnd.set(key, g);
+  });
+  const stops = [...byEnd.values()].sort((a, b) => a.end - b.end);
+  for (const g of stops) {
+    g.final = !expected.some((e) => e.timeMs >= g.end - 1e-6);
+    g.maxPauseMs = fermataMaxPause(g.end - g.onset, beatMs);
+  }
+  return stops;
+}
+
+/** From when on (played timeline) a key ends the pause of `stop`, given the shift of earlier fermatas. */
+export function fermataResumeFrom(stop: FermataStop, shiftBefore: number, w: Windows): number {
+  return Math.max(stop.end + shiftBefore - w.match, stop.onset + shiftBefore + w.match);
+}
+
+/** The pause a key at `t` (played timeline) means: time after the written end, bounded. */
+export function fermataPause(stop: FermataStop, shiftBefore: number, t: number): number {
+  return Math.round(Math.min(stop.maxPauseMs, Math.max(0, t - (stop.end + shiftBefore))) * 10) / 10;
+}
+
+interface FermataGroup extends FermataStop {
   pauseMs: number;
 }
 
 /**
  * Fermatas stretch time: the music goes on when the learner plays the next key after the fermata's written end,
  * at most `fermataMaxPause` later. Every expected note (and pedal mark) from that point on moves by the pause, so
- * neither the pause nor the timing after it is punished. Returns the groups and the shift for a written time.
+ * neither the pause nor the timing after it is punished. The practice page runs its metronome by the same rule.
+ * Returns the groups and the shift for a written time.
  */
 function fermataTimeline(expected: TimedNote[], played: PlayedNote[], beatMs: number, w: Windows): { groups: FermataGroup[]; shiftAt: (t: number) => number } {
-  // fermatas that end together are one pause (a half note in one hand over a whole note in the other)
-  const byEnd = new Map<number, FermataGroup>();
-  expected.forEach((e, i) => {
-    if (!e.fermata) return;
-    const end = e.timeMs + e.dur * beatMs;
-    const key = Math.round(end);
-    const g = byEnd.get(key) ?? { notes: [], onset: e.timeMs, end, pauseMs: 0 };
-    g.notes.push(i);
-    g.onset = Math.max(g.onset, e.timeMs);
-    byEnd.set(key, g);
-  });
-  const groups = [...byEnd.values()].sort((a, b) => a.end - b.end);
+  const groups: FermataGroup[] = fermataStops(expected, beatMs).map((g) => ({ ...g, pauseMs: 0 }));
   const shiftAt = (t: number) => groups.reduce((s, g) => (g.end <= t + 1e-6 ? s + g.pauseMs : s), 0);
   const onsets = played.map((p) => p.t).sort((a, b) => a - b);
   for (const g of groups) {
-    // the final fermata of the selection simply rings out
-    if (!expected.some((e) => e.timeMs >= g.end - 1e-6)) continue;
+    if (g.final) continue;
     const before = shiftAt(g.onset);
-    const end = g.end + before;
-    const from = Math.max(end - w.match, g.onset + before + w.match);
+    const from = fermataResumeFrom(g, before, w);
     const next = onsets.find((t) => t >= from);
-    const max = fermataMaxPause(g.end - g.onset, beatMs);
-    if (next !== undefined) g.pauseMs = Math.round(Math.min(max, Math.max(0, next - end)) * 10) / 10;
+    if (next !== undefined) g.pauseMs = fermataPause(g, before, next);
   }
   return { groups, shiftAt };
 }

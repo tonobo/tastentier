@@ -22,7 +22,7 @@ import { closeSync, existsSync, openSync, readFileSync, writeSync } from 'node:f
 import { pathToFileURL } from 'node:url';
 import { CURRICULUM_SCORES } from '../src/shared/curriculum/index.js';
 import { performNotes, type PerfAction, type PerformOptions } from '../src/shared/perform.js';
-import { measureCount, measureStart, selectNotes, type HandSel, type Score } from '../src/shared/score.js';
+import { measureCount, measureLength, measureStart, selectNotes, type HandSel, type Score } from '../src/shared/score.js';
 import { KEYBOARD_SIZES } from '../src/shared/settings.js';
 
 /** Wall-clock time in ms with sub-millisecond resolution; comparable with the browser's performance.timeOrigin + performance.now(). */
@@ -97,7 +97,18 @@ export interface ScorePlayOptions extends SequenceOptions, Omit<PerformOptions, 
   toMeasure?: number;
   /** realistic velocity variation around this value (default 72) */
   baseVelocity?: number;
+  /**
+   * Tread the sustain pedal at the written pedal marks (legato pedal: down `downMs` after a mark begins, at a change
+   * up 40 ms after the new notes and down again; up 60 ms before a mark ends that is not followed by another).
+   * `skipMarks` leaves out the pedal (or the change) at these marks (indices into the marks of the selection).
+   */
+  pedal?: { downMs?: number; skipMarks?: number[] };
+  /** notes with a fermata are held this many times their written value (default: like every other note) */
+  fermataHold?: number;
 }
+
+/** A key action or a pedal action. */
+export type EmulatorAction = PerfAction | { t: number; kind: 'pedal'; down: boolean };
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -237,13 +248,14 @@ export class MidiKeyboardEmulator {
   }
 
   /** Play timed actions with precise scheduling. Resolves when the last action was sent. */
-  async playSequence(actions: PerfAction[], opts: SequenceOptions = {}): Promise<{ startAt: number }> {
+  async playSequence(actions: EmulatorAction[], opts: SequenceOptions = {}): Promise<{ startAt: number }> {
     const startAt = opts.startAt ?? nowEpoch() + 50;
     const jitter = opts.jitterMs ?? 0;
     const timed = actions.map((a) => ({ ...a, at: startAt + a.t + (jitter ? (this.rand() * 2 - 1) * jitter : 0) })).sort((a, b) => a.at - b.at);
     for (const a of timed) {
       await this.waitUntil(a.at);
-      if (a.kind === 'on') this.noteOn(a.pitch, a.vel);
+      if (a.kind === 'pedal') this.sustain(a.down);
+      else if (a.kind === 'on') this.noteOn(a.pitch, a.vel);
       else this.noteOff(a.pitch);
     }
     return { startAt };
@@ -252,24 +264,64 @@ export class MidiKeyboardEmulator {
   /** Timed actions for a score selection (beat 0 of `fromMeasure` is t = 0). */
   scoreActions(score: Score, opts: ScorePlayOptions = {}): PerfAction[] {
     const bpm = opts.bpm ?? score.tempo;
+    const beatMs = 60_000 / bpm;
     const fromMeasure = opts.fromMeasure ?? 0;
     const toMeasure = opts.toMeasure ?? measureCount(score) - 1;
     const notes = selectNotes(score, { hands: opts.hands ?? 'both', fromMeasure, toMeasure });
     const base = opts.baseVelocity ?? 72;
-    return performNotes(notes, {
+    const origin = measureStart(score, fromMeasure);
+    const keys = performNotes(notes, {
       articulation: opts.articulation,
       offsetMs: opts.offsetMs,
       skip: opts.skip,
       replacePitch: opts.replacePitch,
       velocity: opts.velocity ?? (() => this.humanVelocity(base)),
-      beatMs: 60_000 / bpm,
-      originBeat: measureStart(score, fromMeasure),
+      beatMs,
+      originBeat: origin,
     });
+    if (opts.fermataHold) {
+      // hold fermata notes longer: move their release
+      notes.forEach((n, i) => {
+        if (!n.fermata) return;
+        const at = (n.start - origin) * beatMs + (opts.offsetMs?.(n, i) ?? 0);
+        const on = keys.find((a) => a.kind === 'on' && a.pitch === n.pitch && Math.abs(a.t - at) < 1);
+        const off = on && keys.find((a) => a.kind === 'off' && a.pitch === n.pitch && a.t > on.t);
+        if (off) off.t = on.t + n.dur * beatMs * opts.fermataHold!;
+      });
+      keys.sort((a, b) => a.t - b.t);
+    }
+    return keys;
+  }
+
+  /** Pedal actions for the written pedal marks of a selection (see `ScorePlayOptions.pedal`). */
+  pedalActions(score: Score, opts: ScorePlayOptions = {}): EmulatorAction[] {
+    if (!opts.pedal) return [];
+    const beatMs = 60_000 / (opts.bpm ?? score.tempo);
+    const fromMeasure = opts.fromMeasure ?? 0;
+    const toMeasure = opts.toMeasure ?? measureCount(score) - 1;
+    const origin = measureStart(score, fromMeasure);
+    const last = measureStart(score, toMeasure) + measureLength(score, toMeasure);
+    const marks = [...(score.pedals ?? [])].filter((p) => p.start >= origin - 1e-6 && p.start < last - 1e-6).sort((a, b) => a.start - b.start);
+    const downMs = opts.pedal.downMs ?? 150;
+    const skip = new Set(opts.pedal.skipMarks ?? []);
+    const out: EmulatorAction[] = [];
+    marks.forEach((m, i) => {
+      const t = (m.start - origin) * beatMs;
+      const change = i > 0 && Math.abs(marks[i - 1].end - m.start) < 1e-6;
+      // a skipped mark: no pedal at all there, or (at a change) held straight through
+      if (!skip.has(i)) {
+        if (change) out.push({ t: t + 40, kind: 'pedal', down: false });
+        out.push({ t: t + downMs, kind: 'pedal', down: true });
+      }
+      const followed = marks[i + 1] && Math.abs(marks[i + 1].start - m.end) < 1e-6;
+      if (!followed) out.push({ t: (Math.min(m.end, last) - origin) * beatMs - 60, kind: 'pedal', down: false });
+    });
+    return out;
   }
 
   /** Play a score at a given tempo; `offsetMs`, `skip` and `replacePitch` simulate early/late/missing/wrong notes. */
   async playScore(score: Score, opts: ScorePlayOptions = {}): Promise<{ startAt: number }> {
-    return this.playSequence(this.scoreActions(score, opts), opts);
+    return this.playSequence([...this.scoreActions(score, opts), ...this.pedalActions(score, opts)], opts);
   }
 }
 

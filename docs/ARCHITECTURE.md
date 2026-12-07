@@ -149,7 +149,7 @@ is set; otherwise `local`. Never an open instance by accident.
 - **Latency calibration**: the user taps along with 16 metronome clicks; the median offset is stored and subtracted
   when scoring.
 - **Virtual piano**: an on-screen keyboard (mouse/touch) and the computer keyboard (physical key positions: on a US
-  layout A W S E D F T G Y H U J K for C4–C5, Z/X shift the octave) produce the same events as MIDI. Always
+  layout A W S E D F T G Y H U J K for C4–C5, Z/X shift the octave, P held = sustain pedal, sent as CC 64) produce the same events as MIDI. Always
   available, and required for tests without a piano. A hint is shown when Web MIDI is missing (Firefox needs a site
   permission add-on; Chromium is recommended).
 
@@ -168,7 +168,8 @@ interface Score { id: string; title: string; composer?: string; license?: string
 ```
 
 Further fields: `Score.slurs`, `Score.hairpins`, `Score.pedals`, `Score.dynamics`, `Score.repeats`,
-`Score.durationCounts?` (an exercise whose subject is note length – see [Practice engine](#practice-engine)).
+`Score.durationCounts?` (an exercise whose subject is note length – see [Practice engine](#practice-engine)),
+`Score.fermataCounts?` (an exercise whose subject is the fermata).
 
 ### Text format
 
@@ -328,7 +329,38 @@ The core, and thoroughly tested. Two modes per exercise/piece:
    held into a rest together at most `durationErrorLimit(n)` = max(1, 10% of the notes). `scoreAttempt` passes the
    flag to `scorePlay` (`PlayOptions.durationCounts`); the result carries `durationCounts: true` and
    `durationFailed` (notes and timing were right, only the lengths were not – the practice page says so). Everywhere
-   else `shortReleases`/`overHolds` stay pure information.
+   else `shortReleases`/`overHolds` stay pure information. **The pedal decides the sounding length:** a key let go
+   while the sustain pedal is down sounds on (`PlayedNote.soundOff`; `sustained` when the pedal is never lifted), so
+   it is no short release. Sound that a *written* pedal mark carries into a rest is no over-hold; an unwritten pedal
+   is.
+
+   **Sustain pedal** (`engine/pedal.ts`, `PlayResult.pedal`, only for selections with written marks `Score.pedals`):
+   every mark is judged against the CC 64 stretches of the run. A mark that begins where the previous one ends is a
+   *change* (legato pedal: up with or just after the new notes, down right after). Windows from the beat length
+   (`pedalWindowsFor`): down up to max(400 ms, 0.6 beat) after the attack = `ok`, later but within half the mark =
+   `late` (still fine), a change pressed again before the new notes or a pedal let go long before the end of the mark
+   = `early`, no pedal (or no change) = `missing`. A stretch without a mark in which the pedal stayed down for more
+   than half of it is `blurred` – a hint only. Whether the pedal counts towards **clean** is decided by the setting
+   `pedalMode` (instrument profile): `auto` (default) = when the run contains any CC 64 message – a keyboard without a
+   pedal and the on-screen keys never send one, so pedal pieces stay playable without a pedal and the marks are not
+   counted (the result says "no pedal heard"); `on` = a pedal is connected, every run counts; `off` = never
+   evaluated. Counting: `missing + early ≤ pedalErrorLimit(marks)` = max(1, 20 % of the marks); `pedal.failed` = only
+   the pedal kept the run from being clean. Loops judge the marks that begin inside them (the first one as a plain
+   press). Learn mode reports `WaitResult.pedal = { total, ok }` (pedal pressed or changed between the grip that starts
+   a mark and the next one; the last grip is left out) as information.
+
+   **Fermata** (`ScoreNote.fermata`, `PlayResult.fermata`): fermatas that end together form one stop. The music goes
+   on with the first key after the stop's written end (from end − match window, after the stop's onset + match
+   window); that pause, at most `fermataMaxPause` = max(2 × the written value, 2 beats), shifts every later expected
+   note and pedal mark, so neither the pause nor the timing after it is punished (`fermataStops`,
+   `fermataResumeFrom`, `fermataPause` – the practice page runs its metronome and cursor by the same rule: they stop at
+   the written end and go on with the next key or after the longest pause; a fermata at the end of a selection rings
+   out, the recording runs one written value longer). A stop counts as held when its longest note sounds at least
+   `FERMATA_HOLD_MIN` = 1.3 × its value (or still sounds when the recording ends). Too short is a hint, except where
+   the fermata is the topic (`Score.fermataCounts`, in the curriculum `u14-wiederholung`): then it makes the run not
+   clean (`fermata.failed`). Notes ending at a stop may ring into its pause (no over-hold). In learn mode the time
+   until the grip after a fermata is measured from the release of the fermata (no hesitation, no key hint while it
+   is held). The demo playback plays the written values without fermata pauses.
 
 Further functions: loop over a range of bars, tempo control (40–150%), hands separately, demo playback (through
 MIDI out or Web Audio), fading aids (note names at the note heads, keyboard highlight of the next key) – aids are
@@ -349,8 +381,10 @@ metronome), ★★ = 80% step completed, ★★★ = ladder completed and clean 
 **Completing a lesson**: every exercise has ★ and one clean play run from 60%, and the lesson was opened; skipping
 by hand remains possible.
 
-Every attempt is stored (raw events + result, plus per-note details in `attempt_notes`) → history, replay, the
-learner profile and the teacher's analysis.
+Every attempt is stored (raw events + result, plus per-note details in `attempt_notes`, `fermata_held` for fermata
+notes, and one row per judged pedal mark or blurred stretch in `attempt_pedals`, migration 009) → history, replay,
+the learner profile (error classes `pedal-missing`, `pedal-early`, `pedal-blurred`, `fermata-short`) and the
+teacher's analysis (`get_recent_attempts`: `pedal`, `fermatas` per piece; session digest `pedal`, `fermataShort`).
 
 ## Curriculum
 

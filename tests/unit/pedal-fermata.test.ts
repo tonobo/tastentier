@@ -7,6 +7,7 @@ import { parseScoreText } from '../../src/shared/parser';
 import { actionsToRaw, performNotes } from '../../src/shared/perform';
 import { buildEvents, measureCount, selectNotes, type Score } from '../../src/shared/score';
 import { hintedEvents, replayWait, WaitSession } from '../../src/shared/engine/wait';
+import { MidiKeyboardEmulator, type EmulatorAction } from '../../tools/midi-keyboard-emulator';
 
 // four bars, one chord each, a pedal change on every bar line (like u13-pedal); 60 bpm = 1000 ms per beat
 const PEDAL = parseScoreText(`
@@ -282,5 +283,26 @@ describe('learn mode (waiting): fermata and pedal', () => {
     expect(r.lowError).toBe(true);
     // nothing heard: no pedal information
     expect(replayWait(events, raw.filter((e) => e[1] !== 2), { pedals: PEDAL.pedals }).pedal).toBeUndefined();
+  });
+});
+
+describe('MIDI keyboard emulator: pedal and fermata actions (used by the end-to-end tests)', () => {
+  const emu = new MidiKeyboardEmulator({ device: '/dev/null', seed: 3 });
+  const toRaw = (actions: EmulatorAction[]): RawEvent[] =>
+    actions.map((a): RawEvent => (a.kind === 'pedal' ? [a.t, 2, 64, a.down ? 127 : 0] : [a.t, a.kind === 'on' ? 1 : 0, a.pitch, a.vel]));
+
+  it('treads a legato pedal at the written marks; skipped marks are held through', () => {
+    const opts = { bpm: 60, pedal: {} };
+    const good = scoreAttempt(PEDAL, all(PEDAL), toRaw([...emu.scoreActions(PEDAL, opts), ...emu.pedalActions(PEDAL, opts)]));
+    expect(good.pedal).toMatchObject({ ok: 4, missing: 0 });
+    expect(good.clean).toBe(true);
+    const held = { bpm: 60, pedal: { skipMarks: [2, 3] } };
+    const bad = scoreAttempt(PEDAL, all(PEDAL), toRaw([...emu.scoreActions(PEDAL, held), ...emu.pedalActions(PEDAL, held)]));
+    expect(bad.pedal).toMatchObject({ ok: 2, missing: 2, failed: true });
+  });
+
+  it('holds fermata notes longer', () => {
+    const r = scoreAttempt(FERM, all(FERM), toRaw(emu.scoreActions(FERM, { bpm: 60, fermataHold: 1.8 })));
+    expect(r.fermata!.points[0].heldRatio).toBe(1.8);
   });
 });
