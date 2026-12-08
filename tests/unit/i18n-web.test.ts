@@ -14,9 +14,11 @@ import { settingsMsg } from '../../src/web/pages/Settings.i18n';
 import { teacherMsg } from '../../src/web/pages/Teacher.i18n';
 import { todayMsg } from '../../src/web/pages/Today.i18n';
 import { shellMsg } from '../../src/web/shell.i18n';
+import { mascotMoveMsg, mascotSpeechMsg, mascotUiMsg } from '../../src/web/mascot/mascot.i18n';
 
 const BUNDLES: Record<string, Bundle<Messages>> = {
   shellMsg, authMsg, accountMsg, pathMsg, piecesMsg, progressMsg, settingsMsg, teacherMsg, todayMsg, bitsMsg, figureMsg, gateMsg, keyboardMsg, mascotMsg, skillMsg,
+  mascotSpeechMsg, mascotUiMsg, mascotMoveMsg,
 };
 
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
