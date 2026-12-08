@@ -525,6 +525,20 @@ describe.skipIf(!hasDb)('HTTP API against PostgreSQL', () => {
     expect(auto.body.newMilestones.map((m: { id: string }) => m.id)).toContain('dynamik');
   });
 
+  it('stores the mascot animation setting (default full) and rejects unknown values', async () => {
+    const u = newUser();
+    const state = await call('GET', '/api/state', u.headers);
+    expect(state.body.settings.mascotMotion).toBe('full');
+    for (const v of ['reduced', 'off', 'full'] as const) {
+      const saved = await call('PUT', '/api/settings', u.headers, { mascotMotion: v });
+      expect(saved.status).toBe(200);
+      expect(saved.body.settings.mascotMotion).toBe(v);
+    }
+    expect((await call('PUT', '/api/settings', u.headers, { mascotMotion: 'wild' })).status).toBe(400);
+    // the streak tells when the learner last practised (the mascot gets sleepy after a long break)
+    expect(state.body.streak.lastPracticeBefore).toBeNull();
+  });
+
   it('serves statistics', async () => {
     const u = newUser();
     await call('POST', '/api/attempts', u.headers, playPayload('u2-treppauf', { tempoPct: 80 }));

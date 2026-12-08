@@ -36,6 +36,8 @@ export interface StreakInfo {
   practisedYesterday: boolean;
   /** earliest practised day; null before the first one */
   firstPractice: string | null;
+  /** latest practised day before today; null when there is none (the mascot notices long breaks) */
+  lastPracticeBefore: string | null;
   /** the goal of the running week was reached with today's practice */
   goalReachedToday: boolean;
   /** Mon..Sun of the current week */
@@ -105,6 +107,7 @@ export function computeStreak(days: DayRecord[], weeklyGoal: number, today: stri
     practisedToday: practised.has(today),
     practisedYesterday: practised.has(addDays(today, -1)),
     firstPractice: sortedDays[0] ?? null,
+    lastPracticeBefore: sortedDays.filter((d) => d < today).at(-1) ?? null,
     goalReachedToday: practised.has(today) && thisWeek === thisGoal,
     week,
   };

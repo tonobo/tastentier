@@ -33,6 +33,14 @@ describe('weekly streak', () => {
     expect(s.week.map((w) => w.practised)).toEqual([true, false, true, false, false, false, false]);
   });
 
+  it('knows the latest practised day before today (for long breaks)', () => {
+    expect(computeStreak([], 5, '2026-03-04').lastPracticeBefore).toBeNull();
+    expect(computeStreak([d('2026-02-20'), d('2026-02-24'), d('2026-03-04')], 5, '2026-03-04').lastPracticeBefore).toBe('2026-02-24');
+    // today alone does not count, and days below the minimum are no practice days
+    expect(computeStreak([d('2026-03-04')], 5, '2026-03-04').lastPracticeBefore).toBeNull();
+    expect(computeStreak([d('2026-03-01'), d('2026-03-03', 30)], 5, '2026-03-04').lastPracticeBefore).toBe('2026-03-01');
+  });
+
   it('ignores days below the minimum but keeps their minutes', () => {
     const s = computeStreak([d('2026-03-02', 60), d('2026-03-03', 600)], 5, '2026-03-03');
     expect(s.thisWeek).toBe(1);

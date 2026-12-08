@@ -33,12 +33,14 @@ export interface Settings {
   velocityMode: 'auto' | 'on' | 'off';
   /** what the app saw in the played data: null until enough notes arrived */
   velocityDetected: 'sensitive' | 'fixed' | null;
+  /** how lively the mascot is: every move, faces and poses only, or a still picture */
+  mascotMotion: 'full' | 'reduced' | 'off';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   language: null, naming: 'de', dailyMinutes: 20, weeklyGoal: 5, latencyMs: 0, calibratedAt: null, output: 'audio', midiOutChannel: 1,
   metronomeVolume: 0.7, bossId: null, autoWeekly: true, autoReview: true, goals: '', name: '',
-  instrumentLow: 21, instrumentHigh: 108, velocityMode: 'auto', velocityDetected: null,
+  instrumentLow: 21, instrumentHigh: 108, velocityMode: 'auto', velocityDetected: null, mascotMotion: 'full',
 };
 
 export function mergeSettings(stored: unknown): Settings {
