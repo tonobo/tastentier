@@ -5,7 +5,10 @@ import { parseReadingCardId, READING_STAGES, readingStageText } from '../../shar
 import { api, type Statistics } from '../api';
 import { formatDate, formatNumber, formatSeconds } from '../../shared/i18n/core';
 import { formatDay, formatMinutes, Stars } from '../components/bits';
+import { Link } from 'react-router-dom';
 import { Mascot } from '../components/Mascot';
+import { AnimatedMascot } from '../mascot/AnimatedMascot';
+import { mascotUiMsg } from '../mascot/mascot.i18n';
 import { SkillOverview } from '../components/SkillOverview';
 import { useLang, useT } from '../i18n';
 import { useApp, useDataLang } from '../state';
@@ -117,6 +120,7 @@ function LineChart({ points, ariaLabel }: { points: { label: string; value: numb
 export function ProgressPage() {
   const { state, scoreTitle } = useApp();
   const dataLang = useDataLang();
+  const tm = useT(mascotUiMsg);
   const t = useT(progressMsg);
   const lang = useLang();
   const day = (d: string) => formatDay(d, lang);
@@ -239,11 +243,14 @@ export function ProgressPage() {
             <h2>{t('mascotTitle')}</h2>
             <p className="muted small">{t('mascotGrows')} {state.mascot.nextAt !== null ? t('mascotToNext', { n: state.mascot.toNext }) : t('mascotTop')}</p>
           </div>
+          <Link className="btn tiny" to="/maskottchen" data-testid="mascot-gallery-link">{tm('galleryLink')}</Link>
         </div>
         <div className="mascot-stages">
           {mascotStages(lang).map((s) => (
             <div key={s.stage} className={`mascot-stage${s.stage === state.mascot.stage ? ' current' : ''}${s.stage > state.mascot.stage ? ' locked' : ''}`}>
-              <Mascot stage={s.stage} size={84} />
+              {s.stage === state.mascot.stage
+                ? <AnimatedMascot stage={s.stage} size={84} listen="primary" idleLife interactive testId="progress-mascot" />
+                : <Mascot stage={s.stage} size={84} />}
               <strong>{s.name}</strong>
               <span className="muted small">{s.at === 0 ? t('fromStart') : t('fromMilestones', { n: s.at })}</span>
             </div>

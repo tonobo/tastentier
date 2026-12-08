@@ -14,6 +14,7 @@ import { bus } from '../midi/bus';
 import { localized } from '../../shared/curriculum';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { mascotDrillResult } from '../mascot/hooks';
 import { earMsg, trainerMsg } from './trainers.i18n';
 
 const ROUND = 8;
@@ -149,6 +150,7 @@ export function EarTrainer() {
   const next = async () => {
     if (tally.total >= ROUND) {
       setStep('summary');
+      mascotDrillResult(tally.correct / Math.max(1, tally.total));
       try {
         const o = await api.postDrill({ clientId: crypto.randomUUID(), kind: 'gehoer', durationMs: performance.now() - run.current.startedAt, total: tally.total, correct: tally.correct, items: run.current.items });
         celebrate(o.newMilestones);

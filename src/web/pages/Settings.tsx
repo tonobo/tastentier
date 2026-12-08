@@ -12,6 +12,7 @@ import { useLang, useSetLang, useT } from '../i18n';
 import { rich } from '../lib/rich';
 import { useApp } from '../state';
 import { AccountSection } from './Account';
+import { MascotMotionSetting } from '../mascot/MascotSetting';
 import { settingsMsg } from './Settings.i18n';
 
 const CAL_CLICKS = 16;
@@ -340,6 +341,7 @@ export function SettingsPage() {
             <p className="muted small">{t('weeklyGoalHelp')}</p>
           </div>
         </div>
+        <MascotMotionSetting />
       </section>
 
       <section className="card" data-testid="teacher-section">

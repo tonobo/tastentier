@@ -7,6 +7,7 @@ import type { Settings } from '../shared/settings';
 import { useLang, useSetLang, useT } from './i18n';
 import { shellMsg } from './shell.i18n';
 import { api, ApiError, type AppState, type MilestoneRow, type TeacherStatus } from './api';
+import { mascotBus } from './mascot/bus';
 
 export interface Toast {
   id: number;
@@ -102,6 +103,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setState((s) => (s ? { ...s, settings: r.settings } : s));
         if (r.newMilestones.length) {
           for (const m of r.newMilestones) toast({ kind: 'milestone', title: t('milestoneToast', { title: m.title }), text: m.description });
+          mascotBus.emit('milestone');
           void refresh();
         }
       } catch (e) {
@@ -114,6 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const celebrate = useCallback(
     (ms: MilestoneRow[]) => {
       for (const m of ms) toast({ kind: 'milestone', title: t('milestoneToast', { title: m.title }), text: m.description });
+      if (ms.length) mascotBus.emit('milestone');
     },
     [toast, t],
   );

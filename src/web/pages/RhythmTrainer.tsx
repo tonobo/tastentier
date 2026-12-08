@@ -16,6 +16,7 @@ import { usePracticeRun, useWakeLock } from '../practiceFocus';
 import { localized } from '../../shared/curriculum';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { mascotDrillResult } from '../mascot/hooks';
 import { rhythmMsg, trainerMsg } from './trainers.i18n';
 
 const newSeed = () => Math.floor(Math.random() * 1e6) + 1;
@@ -88,6 +89,7 @@ export function RhythmTrainer() {
         }
         const r = scoreAttempt(score, { hands: 'both', fromMeasure: 0, toMeasure: measureCount(score) - 1, bpm }, raw, { ignorePitch: true });
         setResult(r);
+        mascotDrillResult(r.goodShare, { clean: r.clean });
         const m: Record<number, NoteMark> = {};
         for (const n of r.notes) m[n.idx] = n.judgment === 'verpasst' && n.delta !== undefined ? (n.delta < 0 ? 'frueh' : 'spaet') : n.judgment;
         setMarks(m);
@@ -97,6 +99,7 @@ export function RhythmTrainer() {
             celebrate(o.newMilestones);
             setInfo({ firstTry, levelUp: o.rhythmLevelUp ? o.rhythmLevel : null, counted: o.rhythmLevelUp || o.rhythmCleanAtLevel > cleanCount });
             if (o.rhythmLevelUp) {
+              mascotDrillResult(1, { levelUp: true });
               const next = localized(RHYTHM_LEVELS[o.rhythmLevel]!, lang);
               toast({ kind: 'success', title: t('levelDoneToast', { n: o.rhythmLevel + 1, title: next.title }), text: next.news });
             }

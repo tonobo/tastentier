@@ -6,7 +6,8 @@ import { mascotLine, planKindLabel, type PlanItem } from '../../shared/plan';
 import { api, type CheckpointState, type Feedback } from '../api';
 import { Ladder, Stars } from '../components/bits';
 import { FeedbackCard } from '../components/Feedback';
-import { Mascot } from '../components/Mascot';
+import { AnimatedMascot } from '../mascot/AnimatedMascot';
+import { useTodayMascot } from '../mascot/hooks';
 import { useMidi } from '../midi/provider';
 import { useLang, useT } from '../i18n';
 import { rich } from '../lib/rich';
@@ -127,6 +128,10 @@ export function TodayPage() {
   };
   // the mascot passes on the teacher's most important tip while it is unread
   const mascotSays = feedback?.tips[0]?.text ?? line;
+  useTodayMascot({
+    today, lastPracticeBefore: streak.lastPracticeBefore ?? null, practisedToday: streak.practisedToday, planDone, goalReachedToday: streak.goalReachedToday,
+    waiting: review === 'waiting', tip: feedback?.tips[0]?.text ?? null,
+  });
 
   const toggle = async (item: PlanItem) => {
     try {
@@ -146,7 +151,10 @@ export function TodayPage() {
   return (
     <div className="page today" data-testid="today">
       <section className="hero card">
-        <Mascot stage={mascot.stage} size={132} mood={planDone || streak.goalReachedToday ? 'happy' : 'neutral'} title={mascot.name} />
+        <AnimatedMascot
+          stage={mascot.stage} size={132} mood={planDone || streak.goalReachedToday ? 'happy' : 'neutral'} title={mascot.name} testId="today-mascot"
+          listen="primary" idleLife keysFromMidi followPointer interactive bubble quietEvents={['greet']}
+        />
         <div className="hero-text">
           <p className="kicker">{formatDate(lang, new Date(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
           <h1>{state.user.name ? t('helloName', { name: state.user.name.split(/[\s@]/)[0]! }) : t('hello')}</h1>

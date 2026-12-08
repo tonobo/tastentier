@@ -19,6 +19,7 @@ import { bus } from '../midi/bus';
 import { localized } from '../../shared/curriculum';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { mascotDrillResult } from '../mascot/hooks';
 import { readingMsg, trainerMsg } from './trainers.i18n';
 
 const ROUND_SIZES = [10, 20, 40];
@@ -145,6 +146,7 @@ export function ReadingTrainer() {
     });
     setPhase('summary');
     setCard(null);
+    if (reviews.length) mascotDrillResult(ok.length / reviews.length);
     try {
       const o = await api.postDrill({ clientId: crypto.randomUUID(), kind: 'noten', durationMs: performance.now() - s.startedAt, total: reviews.length, correct: ok.length, reviews });
       setOutcome(o);

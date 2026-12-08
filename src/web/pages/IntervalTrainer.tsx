@@ -15,6 +15,7 @@ import { useWakeLock } from '../practiceFocus';
 import { bus } from '../midi/bus';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { mascotDrillResult } from '../mascot/hooks';
 import { intervalMsg, trainerMsg } from './trainers.i18n';
 
 /** Interval sizes with a reading hint (how the two notes sit on lines and spaces). */
@@ -147,6 +148,7 @@ export function IntervalTrainer() {
   const next = async () => {
     if (tally.total >= ROUND) {
       setStep('summary');
+      mascotDrillResult(tally.correct / Math.max(1, tally.total));
       try {
         const o = await api.postDrill({
           clientId: crypto.randomUUID(), kind: 'intervalle', durationMs: performance.now() - run.current.startedAt, total: tally.total, correct: tally.correct,

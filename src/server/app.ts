@@ -163,6 +163,7 @@ const settingsSchema = z
     velocityMode: z.enum(['auto', 'on', 'off']),
     velocityDetected: z.enum(['sensitive', 'fixed']).nullable(),
     pedalMode: z.enum(['auto', 'on', 'off']),
+    mascotMotion: z.enum(['full', 'reduced', 'off']),
   })
   .partial()
   .strict();
