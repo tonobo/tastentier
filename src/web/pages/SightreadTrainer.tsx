@@ -16,6 +16,7 @@ import { startTimedRun, type TimedRun } from '../lib/timedRun';
 import { usePracticeRun, useWakeLock } from '../practiceFocus';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { mascotDrillResult } from '../mascot/hooks';
 import { sightreadMsg, trainerMsg } from './trainers.i18n';
 
 const newSeed = () => Math.floor(Math.random() * 1e6) + 1;
@@ -79,6 +80,7 @@ export function SightreadTrainer() {
         if (!complete) return;
         const r = scoreAttempt(score, { hands: 'both', fromMeasure: 0, toMeasure: measureCount(score) - 1, bpm }, raw);
         setResult(r);
+        mascotDrillResult(r.totalNotes ? (r.totalNotes - r.counts.verpasst) / r.totalNotes : 0, { clean: r.clean });
         setLines((n) => n + 1);
         const m: Record<number, NoteMark> = {};
         for (const n of r.notes) m[n.idx] = n.judgment === 'verpasst' && n.delta !== undefined ? (n.delta < 0 ? 'frueh' : 'spaet') : n.judgment;

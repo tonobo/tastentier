@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePracticeMascot } from '../mascot/hooks';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getCurriculumScore, lessonForScore, localized, scoreKindLabel } from '../../shared/curriculum';
 import { scoreAttempt } from '../../shared/engine/attempt';
@@ -547,6 +548,9 @@ function Practice({ score }: { score: Score }) {
     if (result && !busy) revealTogether(resultRef.current, controlsRef.current);
   }, [result, busy]);
   const measureOptions = Array.from({ length: mCount }, (_, i) => i);
+  // the mascot in the corner reacts to results and keeps time while the piece is played (src/web/mascot)
+  usePracticeMascot({ phase, mode, beatMs, startEpoch, result });
+
   const play = result?.play;
   const learn = result?.learn;
   const outcome = result?.outcome;

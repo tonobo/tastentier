@@ -7,6 +7,8 @@ import { useActiveTime } from './lib/activeTime';
 import { installComputerKeyboard } from './midi/computerKeyboard';
 import { MidiProvider, useMidi } from './midi/provider';
 import { NotationDemoPage } from './pages/NotationDemo';
+import { MascotGalleryPage } from './pages/MascotGallery';
+import { MascotCompanion } from './mascot/MascotCompanion';
 import { LessonPage, PathPage } from './pages/Path';
 import { IntervalTrainer } from './pages/IntervalTrainer';
 import { PiecesPage } from './pages/Pieces';
@@ -125,10 +127,12 @@ function Shell() {
             <Route path="/fortschritt" element={<ProgressPage />} />
             <Route path="/einstellungen" element={<SettingsPage />} />
             <Route path="/notation" element={<NotationDemoPage />} />
+            <Route path="/maskottchen" element={<MascotGalleryPage />} />
             <Route path="*" element={<div className="page narrow"><h1>{t('notFound')}</h1><NavLink className="btn" to="/">{t('toHome')}</NavLink></div>} />
           </Routes>
           </ErrorBoundary>
         </main>
+        <MascotCompanion />
       </div>
     </MidiProvider>
   );

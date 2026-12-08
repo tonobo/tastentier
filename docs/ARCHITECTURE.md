@@ -458,6 +458,23 @@ Gamification (motto "clean rather than a lot"):
 - **The Tastentier**: a small mascot (the project's own SVG, friendly, simple) that grows with progress and gets
   new accessories (stages are tied to milestones, NOT to minutes). It shows up on Today with one sentence (from the
   teacher or from templates).
+- **The Tastentier is alive** (`src/web/mascot/`): the SVG is split into animatable groups (rig, ears, arms, tail,
+  feet, face, eyes, key teeth, accessories, effects) and moved by CSS keyframes (`mascot.css`, transform and opacity
+  only). `moves.ts` is the pure, unit-tested core: a registry of 50+ moves (name, length, kind, category, face,
+  props, stage gate, "calm enough while playing"), the reactions (event → 2–10 variant sequences, priority,
+  cooldown, speech lines), `MascotDirector` (signature variant first, then random without immediate repeats;
+  whole-body moves rate-limited; milestones always) and `MascotPlayer` (steps, priorities, ambient loops). Pages
+  only say what happened through `mascotBus.emit(event)`; the big mascot on Today/Progress takes the events while it
+  is mounted, otherwise the small companion in the corner (bottom left; on phones below the header) pops up, says a
+  short line (`mascot.i18n.ts`) and slips away. Where it reacts: Today (greeting once a day, sleepy and waking up
+  after ≥ 3 days without practice, plan done, weekly goal, drum roll while a review is written, a look at the
+  watch after 90 s without input, petting by click), practice results (clean run, good, almost, mistakes, rough,
+  star), every new milestone (`celebrate()` in `state.tsx`), a new stage (remembered in localStorage), all trainers
+  (share of right answers). While a play-mode attempt runs only the tail keeps time (full motion, not on phones);
+  during the demo it dances in tempo (beat moves use `--beat`/`--beat-delay`, in phase with the metronome). Its key
+  teeth light up with the played notes on Today. Setting `mascotMotion` full / reduced / off; the system's
+  "reduce motion" turns full into reduced (faces and poses only). All moves: `/maskottchen` (linked from Progress
+  and Settings); `npm run screenshots:mascot` renders contact sheets.
 - **Challenge piece** (chosen by the learner, the "boss"), which only gets a small part of the plan.
 - No leaderboards, no loss-aversion texts, skipping is allowed.
 
@@ -588,7 +605,7 @@ Two layers. Layer 1 needs no token; layer 2 puts the Claude teacher on top. Ever
 | **Pieces** (`/stuecke`) | Library; create your own pieces in the text format with a live preview; choose the challenge piece |
 | **Teacher** (`/lehrer`) | Chat, view/lift directives, feedback history, view/delete the teacher's notes |
 | **Progress** (`/fortschritt`) | "Your skills" from the learner profile; statistics: practice time, hit rate, reading-speed trend, stars, milestones, Tastentier stage |
-| **Settings** (`/einstellungen`) | MIDI device, instrument profile, output, latency calibration, language, note names, daily and weekly goal, teacher status, account |
+| **Settings** (`/einstellungen`) | MIDI device, instrument profile, output, latency calibration, language, note names, daily and weekly goal, mascot animations, teacher status, account |
 
 ## Testing
 
