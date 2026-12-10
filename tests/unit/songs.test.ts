@@ -1,6 +1,6 @@
 // "Your next songs" on the start page (src/web/lib/songs.ts).
 import { describe, expect, it } from 'vitest';
-import { CURRICULUM_SCORES, lessonForScore } from '../../src/shared/curriculum';
+import { CURRICULUM_SCORES, lessonForScore, songRoad } from '../../src/shared/curriculum';
 import { CLEAN_RUNS_PER_STEP, LADDER, type PieceProgress } from '../../src/shared/progress';
 import { nextSongs, PATH_SONGS } from '../../src/web/lib/songs';
 
@@ -47,5 +47,14 @@ describe('next songs on the start page', () => {
     expect(s).toHaveLength(4);
     expect(s.slice(0, 3).every((x) => x.status === 'done')).toBe(true);
     expect(s[3]!.scoreId).toBe(PATH_SONGS.at(-1));
+  });
+});
+
+describe('one song road for the start page and the path page', () => {
+  it('lists the same songs with the same lessons as the curriculum road', () => {
+    expect(PATH_SONGS).toEqual(songRoad().map((s) => s.scoreId));
+    for (const s of songRoad()) expect(lessonForScore(s.scoreId)?.id).toBe(s.lessonId);
+    const all = nextSongs({}, [], PATH_SONGS.length);
+    expect(all.map((s) => [s.scoreId, s.lessonId])).toEqual(songRoad().map((s) => [s.scoreId, s.lessonId]));
   });
 });

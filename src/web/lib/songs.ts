@@ -1,6 +1,7 @@
-// "Your next songs" on the start page: the real pieces (kind `stueck`) of the learning path in path order,
-// so a beginner sees which songs are coming and when. Pure – unit-tested in tests/unit/songs.test.ts.
-import { CURRICULUM_SCORES, getUnit, lessonForScore, SCORE_ORDER } from '../../shared/curriculum';
+// "Your next songs" on the start page: the songs of the learning path with what the learner has done with them,
+// so a beginner sees which songs are coming and when. The list itself is the song road of the curriculum
+// (src/shared/curriculum/songs.ts) – the same one the path page shows. Pure – unit-tested in tests/unit/songs.test.ts.
+import { getUnit, songRoad } from '../../shared/curriculum';
 import { currentLessonId, pieceGoalMet } from '../../shared/plan';
 import type { PieceProgress } from '../../shared/progress';
 
@@ -13,11 +14,8 @@ export interface SongEntry {
   status: SongStatus;
 }
 
-/** The pieces of the path, without transposed variants (they repeat a song the learner already knows). */
-export const PATH_SONGS: string[] = SCORE_ORDER.filter((id) => {
-  const c = CURRICULUM_SCORES.get(id);
-  return c?.kind === 'stueck' && !c.variantOf;
-});
+/** The songs of the path in order (ids of the song road). */
+export const PATH_SONGS: string[] = songRoad().map((s) => s.scoreId);
 
 /**
  * The next `count` songs from where the learner stands: songs open now first ("now": started, their lesson is
@@ -29,10 +27,9 @@ export function nextSongs(pieces: Record<string, PieceProgress | undefined>, com
   const done = new Set(completedLessons);
   const today = new Set(todayRefs);
   const current = currentLessonId(completedLessons);
-  const all = PATH_SONGS.map((id): SongEntry => {
-    const lesson = lessonForScore(id)!;
-    const status: SongStatus = pieceGoalMet(id, pieces[id]) ? 'done' : done.has(lesson.id) || lesson.id === current || !!pieces[id] || today.has(lesson.id) || today.has(id) ? 'now' : 'soon';
-    return { scoreId: id, lessonId: lesson.id, unitN: getUnit(lesson.unitId)?.n ?? 0, status };
+  const all = songRoad().map(({ scoreId: id, lessonId, unitId }): SongEntry => {
+    const status: SongStatus = pieceGoalMet(id, pieces[id]) ? 'done' : done.has(lessonId) || lessonId === current || !!pieces[id] || today.has(lessonId) || today.has(id) ? 'now' : 'soon';
+    return { scoreId: id, lessonId, unitN: getUnit(unitId)?.n ?? 0, status };
   });
   const open = all.filter((s) => s.status !== 'done');
   const head = open.slice(0, count);
