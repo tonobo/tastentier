@@ -187,6 +187,8 @@ export interface ReadingCard {
   clef: Clef;
   pitch: number;
   stage: number;
+  /** spelling of a black key (1 = sharp, -1 = flat); only cards of the accidentals set carry it */
+  acc?: 1 | -1;
 }
 
 export interface ReadingStage extends StageGate {
@@ -246,9 +248,55 @@ export function getReadingCard(id: string): ReadingCard | undefined {
   return deckById.get(id);
 }
 
-export function parseReadingCardId(id: string): { clef: Clef; pitch: number } | null {
-  const m = /^r:([tb]):(\d+)$/.exec(id);
-  return m ? { clef: m[1] === 't' ? 'treble' : 'bass', pitch: Number(m[2]) } : null;
+export function parseReadingCardId(id: string): { clef: Clef; pitch: number; acc?: 1 | -1 } | null {
+  const m = /^r:([tb]):(\d+)([#b])?$/.exec(id);
+  if (!m) return null;
+  const card = { clef: (m[1] === 't' ? 'treble' : 'bass') as Clef, pitch: Number(m[2]) };
+  return m[3] ? { ...card, acc: m[3] === '#' ? 1 : -1 } : card;
+}
+
+// ---------------------------------------------------------------- accidentals set
+
+/**
+ * A focused set for the step that trips beginners up most: from a ♯ or ♭ in the score to the right
+ * black key. Every black key comes in both spellings (fis¹ and ges¹ are the same key), so the card id
+ * carries the spelling: `r:t:66#`, `r:t:66b`. The set lives next to the staged deck – it never counts
+ * for the reading stages, the due count or the "notes learned" milestones, so stored progress keeps
+ * its meaning.
+ */
+export const ACCIDENTAL_SETS: { id: string; requires: string; clef: Clef; cards: [number, 1 | -1][] }[] = [
+  {
+    id: 'vorzeichen-violin', requires: 'u2-violinschluessel', clef: 'treble',
+    cards: [[66, 1], [70, -1], [61, 1], [63, -1], [68, 1], [66, -1], [63, 1], [68, -1], [61, -1], [70, 1]],
+  },
+  { id: 'vorzeichen-bass', requires: 'u3-bassschluessel', clef: 'bass', cards: [[54, 1], [58, -1], [49, 1], [51, -1], [56, 1], [56, -1]] },
+];
+
+export function accidentalCardId(clef: Clef, pitch: number, acc: 1 | -1): string {
+  return `${readingCardId(clef, pitch)}${acc === 1 ? '#' : 'b'}`;
+}
+
+export const ACCIDENTAL_DECK: ReadingCard[] = ACCIDENTAL_SETS.flatMap((s) =>
+  s.cards.map(([pitch, acc]) => ({ id: accidentalCardId(s.clef, pitch, acc), clef: s.clef, pitch, stage: 0, acc })),
+);
+
+/** The cards of the accidentals set the completed lessons allow (all of them with `all`). */
+export function accidentalDeck(completed: Set<string>, all = false): ReadingCard[] {
+  const open = new Set(ACCIDENTAL_SETS.filter((s) => all || completed.has(s.requires)).map((s) => s.clef));
+  return ACCIDENTAL_DECK.filter((c) => open.has(c.clef));
+}
+
+const BLACK_PCS = new Set([1, 3, 6, 8, 10]);
+
+/**
+ * How a ♯/♭ note maps onto the keyboard: the white key the letter names, the direction and the group
+ * of black keys the target key belongs to. Null for white keys.
+ */
+export function accidentalWay(pitch: number, acc?: 1 | -1): { base: number; acc: 1 | -1; group: 'twins' | 'triplets' } | null {
+  const pc = ((pitch % 12) + 12) % 12;
+  if (!BLACK_PCS.has(pc)) return null;
+  const a = acc ?? (spell(pitch).acc as 1 | -1);
+  return { base: pitch - a, acc: a, group: pc <= 3 ? 'twins' : 'triplets' };
 }
 
 /**
@@ -293,11 +341,17 @@ export interface PickOptions {
   contrast?: string[];
   /** cards the learner model wants to see more often (weak notes) */
   focus?: string[];
+  /** draw from this set instead of the staged reading deck (accidentals set); `stage` is ignored then */
+  deck?: ReadingCard[];
   rng?: () => number;
 }
 
-/** Card ids that stand for "what was played instead": same clef first, then the other clef. */
-export function contrastCards(card: Pick<ReadingCard, 'clef' | 'pitch'>, answered: number): string[] {
+/**
+ * Card ids that stand for "what was played instead": same clef first, then the other clef. With a
+ * `deck` (accidentals set): the cards of that set on the played key, in either spelling.
+ */
+export function contrastCards(card: Pick<ReadingCard, 'clef' | 'pitch'>, answered: number, deck?: ReadingCard[]): string[] {
+  if (deck) return deck.filter((c) => c.clef === card.clef && c.pitch === answered).map((c) => c.id);
   const other: Clef = card.clef === 'treble' ? 'bass' : 'treble';
   return [readingCardId(card.clef, answered), readingCardId(other, answered)].filter((id) => deckById.has(id));
 }
@@ -309,8 +363,8 @@ export function contrastCards(card: Pick<ReadingCard, 'clef' | 'pitch'>, answere
  */
 export function pickReadingCard(cards: Map<string, CardState>, opts: PickOptions): ReadingCard {
   const rng = opts.rng ?? Math.random;
-  const stage = opts.stage ?? unlockedStage(cards);
-  const pool = READING_DECK.filter((c) => c.stage <= stage && c.id !== opts.lastId);
+  const stage = opts.deck ? 0 : opts.stage ?? unlockedStage(cards);
+  const pool = (opts.deck ?? READING_DECK).filter((c) => c.stage <= stage && c.id !== opts.lastId);
   const contrast = (opts.contrast ?? []).map((id) => pool.find((c) => c.id === id)).find((c) => c);
   if (contrast && rng() < 0.5) return contrast;
   const acc = opts.sessionAccuracy ?? 0.85;
@@ -322,7 +376,7 @@ export function pickReadingCard(cards: Map<string, CardState>, opts: PickOptions
   for (const c of pool) {
     const st = cards.get(c.id);
     if (!st) continue;
-    for (const [p, n] of Object.entries(st.confusions)) for (const id of contrastCards(c, Number(p)).slice(0, 1)) partner.set(id, (partner.get(id) ?? 0) + n);
+    for (const [p, n] of Object.entries(st.confusions)) for (const id of contrastCards(c, Number(p), opts.deck).slice(0, 1)) partner.set(id, (partner.get(id) ?? 0) + n);
   }
   const focus = new Set(opts.focus ?? []);
   const weights = pool.map((c) => {

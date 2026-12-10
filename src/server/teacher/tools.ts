@@ -312,7 +312,7 @@ const getReadingStats = def({
     const cards = await store.getCards(ctx.sql, ctx.userId);
     const name = (id: string) => {
       const c = parseReadingCardId(id);
-      return c ? `${noteName(c.pitch, naming)} in the ${c.clef} clef` : id;
+      return c ? `${noteName(c.pitch, naming, 0, c.acc)} in the ${c.clef} clef` : id;
     };
     const rhythm = await ctx.sql`SELECT day, total, correct, detail FROM drill_sessions WHERE user_id = ${ctx.userId} AND kind = 'rhythmus' ORDER BY created_at DESC LIMIT 5`;
     const insights = await store.getTrainerInsights(ctx.sql, ctx.userId, { sinceDay: addDays(ctx.today, -27), limit: 8 });
