@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { germanWords } from '../support/german';
 import { expectEnglishPage } from './english';
-import { openNotebook, sleep, startServer, type Notebook, type ServerHandle } from './harness';
+import { openNotebook, openSettingsGroup, sleep, startServer, type Notebook, type ServerHandle } from './harness';
 
 
 const text = (page: Page, selector: string) => page.locator(selector).first().innerText();
@@ -83,20 +83,24 @@ describe('app shell and learner pages in English', () => {
 
   it('settings: every section is English', async () => {
     const { page } = nb;
-    expect(await page.locator('[data-testid="settings"] h2').allTextContents()).toEqual(['Instrument (MIDI input)', 'Latency calibration', 'Sound (metronome and playback)', 'Practice', 'Teacher', 'Account']);
+    expect(await page.locator('[data-testid="settings"] h2').allTextContents()).toEqual(['Connect your instrument', 'You and your practice', 'Sound', 'Language and display', 'Teacher', 'Account']);
+    // the folded cards name their state in the title
+    expect(await page.getByTestId('settings-instrument').locator('summary').innerText()).toMatch(/Fine-tune your instrument\s+88 keys · touch response: Detect automatically · pedal: When one is heard/);
+    expect(await page.getByTestId('settings-timing').locator('summary').innerText()).toMatch(/Match the timing \(latency\)\s+Not measured yet – takes half a minute/);
+    await openSettingsGroup(page, 'settings-instrument');
+    await openSettingsGroup(page, 'settings-timing');
     const all = await text(page, '[data-testid="settings"]');
     expect(all).toContain('Play a key – what arrives shows up here.');
-    expect(all).toContain('Your instrument');
     expect(all).toContain('88 keys (A0 to C8) – full piano keyboard');
     expect(all).toContain('Range: A0 to C8.');
     expect(all.toLowerCase()).toContain('touch response (loud and soft depending on how hard you play)');
-    expect(all).toContain('Current: 0 ms (not calibrated)');
-    expect(all).toContain('Start calibration');
+    expect(all).toContain('Current: 0 ms (not measured yet)');
+    expect(all).toContain('Start measuring');
     expect(all.toLowerCase()).toContain('daily goal: 20 minutes');
     expect(all.toLowerCase()).toContain('weekly goal: 5 of 7 days');
     expect(all).toContain('German (C D E F G A H)');
     expect(all).toContain('Teacher runs on: off');
-    expect(all).toContain('Review every session automatically');
+    expect(all).toContain('Review every practice session by itself');
     expect(all).toContain('Development mode: this server runs without sign-in.');
     expect(all).toContain('Signed in as English Tester · Tastentier stores everything on the server');
     expect(await page.getByTestId('name').getAttribute('placeholder')).toBe('Your first name');
@@ -239,7 +243,8 @@ describe('app shell and learner pages in English', () => {
   it('teacher: the page without a configured teacher is English', async () => {
     const { page } = nb;
     await page.goto(`${server.url}/lehrer`);
-    await page.getByTestId('teacher-mode').waitFor();
+    // the technical line is only shown with a running teacher; without one the notice card explains it
+    await page.getByTestId('teacher-mode').waitFor({ state: 'attached' });
     expect(await page.getByRole('heading', { level: 1 }).textContent()).toBe('Teacher');
     expect(await page.getByTestId('teacher-mode').textContent()).toBe('Teacher runs on: off');
     expect(await page.locator('[data-testid="teacher"] h2').allTextContents()).toEqual(['The teacher is not set up', 'Your teacher’s directives', 'The teacher’s notes', 'Feedback']);
