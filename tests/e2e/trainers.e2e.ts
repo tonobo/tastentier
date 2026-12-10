@@ -343,6 +343,9 @@ describe('trainers follow the curriculum', () => {
     await waitAttr(page, 'intervals', 'data-step', (v) => v === 'summary');
     await waitAttr(page, 'intervals', 'data-saved', (v) => v === 'true');
     expect(await page.getByTestId('intervals-summary').textContent()).toContain('9 von 10 auf Anhieb');
+    // the summary leads back to today's plan, like a practice result
+    expect(await page.getByTestId('trainer-to-plan').getAttribute('href')).toBe('/');
+    expect(await page.getByTestId('trainer-to-plan').textContent()).toBe('Zurück zum Tagesplan');
     const wrong = asked[1];
     const line = await page.getByTestId('intervals-groups').locator(`[data-group="int:${wrong}"]`).textContent();
     const n = asked.filter((a) => a === wrong).length;

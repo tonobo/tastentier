@@ -235,6 +235,7 @@ export function EarTrainer() {
             <button type="button" className="btn primary" onClick={startRound}>{tt('anotherRound')}</button>
             <Link className="btn" to="/trainer/noten">{tt('toReading')}</Link>
             <Link className="btn" to="/trainer">{tt('toTrainers')}</Link>
+            <Link className="btn" to="/" data-testid="trainer-to-plan">{tt('toPlan')}</Link>
           </div>
         </section>
       )}

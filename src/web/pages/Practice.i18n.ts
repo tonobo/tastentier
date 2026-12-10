@@ -28,7 +28,7 @@ export const practiceMsg = defineMessages({
     // page frame
     notFoundTitle: 'Stück nicht gefunden',
     notFoundText: 'Dieses Stück gibt es nicht (mehr).',
-    toLibrary: 'Zur Bibliothek',
+    toLibrary: 'Zu den Stücken',
     crumbPieces: 'Stücke',
     headMeta: '{beats}/{unit}-Takt · Zieltempo ♩ = {tempo}',
     tipFromTeacher: 'Tipp deines Lehrers',
@@ -114,10 +114,10 @@ export const practiceMsg = defineMessages({
 
     // played from memory: a gentle push towards reading
     memoTitle: 'Das Stück kannst du wohl auswendig.',
-    memoText: 'Prima! Damit das Notenlesen mitwächst: spiel es einmal ohne Hilfen und schau dabei bewusst in die Noten – oder lies neue Noten im Notentrainer und beim Vom-Blatt-Spielen.',
+    memoText: 'Prima! Damit das Notenlesen mitwächst: spiel es einmal ohne Hilfen und schau dabei bewusst in die Noten – oder lies neue Noten im Notenlese-Trainer und beim Blattspiel.',
     memoAidsOff: 'Hilfen ausschalten',
-    memoReading: 'Notentrainer',
-    memoSightread: 'Vom Blatt spielen',
+    memoReading: 'Notenlese-Trainer',
+    memoSightread: 'Blattspiel',
     memoHide: 'Nicht mehr zeigen',
 
     // bar labels (written bar numbers; repeats are played more than once)
@@ -269,7 +269,7 @@ export const practiceMsg = defineMessages({
 
     notFoundTitle: 'Piece not found',
     notFoundText: 'This piece does not exist (any more).',
-    toLibrary: 'To the library',
+    toLibrary: 'To the pieces',
     crumbPieces: 'Pieces',
     headMeta: '{beats}/{unit} time · target tempo ♩ = {tempo}',
     tipFromTeacher: 'Tip from your teacher',
@@ -350,9 +350,9 @@ export const practiceMsg = defineMessages({
     detailsSummary: 'More numbers for this run',
 
     memoTitle: 'You probably know this piece by heart.',
-    memoText: 'Great! To let your reading grow with it: play it once without aids and look at the music on purpose – or read new music in the reading trainer and in sight-reading.',
+    memoText: 'Great! To let your reading grow with it: play it once without aids and look at the music on purpose – or read new music in the note-reading trainer and in sight-reading.',
     memoAidsOff: 'Switch aids off',
-    memoReading: 'Reading trainer',
+    memoReading: 'Note-reading trainer',
     memoSightread: 'Sight-reading',
     memoHide: 'Don’t show again',
 

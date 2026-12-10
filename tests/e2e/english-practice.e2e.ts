@@ -282,7 +282,7 @@ describe('practice page and trainers in English', () => {
     expect(facts[2]).toMatch(/^Streak\d+ \(best \d+\)$/);
     expect(await page.getByTestId('reading-pairs').textContent()).toMatch(/Mixed up \(wanted ↔ played\).*\(treble\) ↔ /);
     expect(await page.getByTestId('reading-again').textContent()).toBe('Another round');
-    expect(await summary.getByRole('link', { name: 'To today’s plan' }).count()).toBe(1);
+    expect(await summary.getByRole('link', { name: 'Back to today’s plan' }).count()).toBe(1);
     // 90 % right: the next step is reading a new line
     expect(await page.getByTestId('reading-next').textContent()).toBe('Well read! Now put it to use: play a new line at sight.');
     expect(await page.getByTestId('reading-to-sightread').textContent()).toBe('To sight-reading');

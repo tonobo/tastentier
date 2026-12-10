@@ -262,6 +262,7 @@ export function IntervalTrainer() {
             <button type="button" className="btn primary" onClick={() => startRound()}>{tt('anotherRound')}</button>
             {!groups.some((g) => g.correct < g.seen) && <Link className="btn" to="/trainer/blattspiel">{t('toSightread')}</Link>}
             <Link className="btn" to="/trainer">{tt('toTrainers')}</Link>
+            <Link className="btn" to="/" data-testid="trainer-to-plan">{tt('toPlan')}</Link>
           </div>
         </section>
       )}
