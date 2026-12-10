@@ -1,0 +1,76 @@
+/* Learning path, lesson page and pieces library (Path.tsx, Pieces.tsx). Every rule is scoped to these pages. */
+.path-page .sr-only, .lesson .sr-only, .pieces-page .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* keep the screen-reader-only text inside its row: an absolute box without a positioned parent would grow the document */
+.path-page .lesson-list li a { position: relative; }
+
+/* the next step: one clear primary action */
+.path-page .path-next { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 70%); display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; }
+.path-page .path-next h2 { margin: 0; }
+.path-page .path-next .kicker { margin: 0; color: var(--accent-strong); }
+.path-page .path-next-goal { margin: 0; color: var(--ink-2); }
+.path-page .path-next-song { margin: 0; color: var(--ink-2); }
+.path-page .path-next .btn.primary { margin-top: 0.45rem; min-height: 44px; padding-inline: 1.3rem; }
+
+/* the road to the songs */
+.path-page .song-road .section-head { margin-bottom: 0.4rem; align-items: flex-start; }
+.path-page .song-road h2 { margin: 0; }
+.path-page .song-stops { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.path-page .song-stops li a { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0.35rem 0.8rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.path-page .song-stops li a:hover { border-color: var(--accent); }
+.path-page .song-stops li a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.path-page .song-stops li.next a { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.path-page .song-note { color: var(--accent-strong); }
+.path-page .song-when { font-weight: 400; }
+.path-page .song-hint { margin: 0.5rem 0 0; }
+
+/* units: collapsible, with a progress bar */
+.path-page .unit > details > summary { list-style: none; cursor: pointer; border-radius: 8px; }
+.path-page .unit > details > summary::-webkit-details-marker { display: none; }
+.path-page .unit > details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.path-page .unit > details > summary .section-head { margin-bottom: 0; }
+.path-page .unit > details > summary h2 { margin: 0.1rem 0 0.2rem; }
+.path-page .unit > details > summary h2::after { content: '▾'; display: inline-block; margin-left: 0.5rem; font-size: 0.8em; color: var(--ink-3); transition: transform 0.15s; transform: rotate(-90deg); }
+.path-page .unit > details[open] > summary h2::after { transform: none; }
+.path-page .unit-summary { margin: 0; }
+.path-page .unit-songs { margin: 0.3rem 0 0; color: var(--ink-2); }
+.path-page .unit-side { display: flex; flex-direction: column; align-items: flex-end; gap: 0.3rem; flex: none; }
+.path-page .unit-bar { height: 5px; border-radius: 999px; background: var(--surface-2); margin: 0.6rem 0 0.2rem; overflow: hidden; }
+.path-page .unit-bar span { display: block; height: 100%; background: var(--good); border-radius: inherit; }
+.path-page .unit > details[open] > .lesson-list { margin-top: 0.5rem; }
+.path-page .unit-later, .path-page .unit-done { padding-block: 0.8rem; }
+.path-page .unit-later .unit-summary { display: none; }
+.path-page .unit-current { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+.path-page .lesson-list li.current a { background: var(--accent-soft); }
+.path-page .stars-count { white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .path-page .unit-side { flex-direction: row; align-items: center; }
+  .path-page .unit > details > summary .section-head { flex-direction: column; gap: 0.4rem; }
+  .path-page .song-stops li a { width: 100%; box-sizing: border-box; border-radius: 12px; }
+  .path-page .song-stops li { flex: 1 1 100%; }
+  .path-page .song-stops li:nth-child(n + 4) { display: none; }
+  .path-page .song-title { flex: 1; }
+  .path-page .song-when { white-space: nowrap; }
+}
+
+/* lesson page */
+.lesson .lesson-start { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--border); }
+.lesson .lesson-start p { margin: 0; flex: 1 1 16rem; color: var(--ink-2); }
+.lesson .lesson-start .btn.primary { min-height: 44px; }
+.lesson .piece-list li.piece-done strong::before { content: '✓ '; color: var(--good); }
+.lesson .lesson-where { color: var(--ink-3); }
+
+/* pieces library */
+.pieces-page .unit-pieces > details > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; border-radius: 8px; }
+.pieces-page .unit-pieces > details > summary::-webkit-details-marker { display: none; }
+.pieces-page .unit-pieces > details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.pieces-page .unit-pieces > details > summary h2 { margin: 0.1rem 0 0; }
+.pieces-page .unit-pieces > details > summary h2::after { content: '▾'; display: inline-block; margin-left: 0.5rem; font-size: 0.8em; color: var(--ink-3); transition: transform 0.15s; transform: rotate(-90deg); }
+.pieces-page .unit-pieces > details[open] > summary h2::after { transform: none; }
+.pieces-page .unit-pieces > details[open] > summary { margin-bottom: 0.4rem; }
+.pieces-page .unit-meta { white-space: nowrap; }
+.pieces-page .unit-pieces:not(.has-open) { padding-block: 0.8rem; }
+.pieces-page .piece-list .btn-goal { background: transparent; border-color: transparent; color: var(--ink-2); }
+.pieces-page .piece-list .btn-goal:hover { border-color: var(--border); color: var(--ink); }
+.pieces-page .piece-list .btn-goal[aria-pressed='true'] { border-color: var(--star); color: var(--ink); }
+.path-page .unit-later .unit-bar { display: none; }

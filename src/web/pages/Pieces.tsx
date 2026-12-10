@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CURRICULUM_SCORES, localized, scoreKindLabel, STRANDS, UNITS, type Strand } from '../../shared/curriculum';
+import { Link, useSearchParams } from 'react-router-dom';
+import { CURRICULUM_SCORES, getLesson, localized, scoreKindLabel, STRANDS, UNITS, type Strand } from '../../shared/curriculum';
 import type { Lang } from '../../shared/i18n/core';
 import { parseScoreText, ScoreParseError } from '../../shared/parser';
 import type { Score } from '../../shared/score';
@@ -10,9 +10,12 @@ import { ScoreView } from '../components/ScoreView';
 import { useLang, useT } from '../i18n';
 import { rich } from '../lib/rich';
 import { useApp } from '../state';
+import { currentLessonId } from '../../shared/plan';
 import { piecesMsg } from './Pieces.i18n';
+import './path.css';
 
 type Filter = 'alle' | 'stueck' | 'uebung' | 'technik' | 'eigene';
+const FILTERS: Filter[] = ['alle', 'stueck', 'uebung', 'technik', 'eigene'];
 const strandLabel = (id: Strand, lang: Lang) => localized(STRANDS.find((s) => s.id === id)!, lang).title;
 
 const EXAMPLE = `takt: 4/4
@@ -24,7 +27,13 @@ export function PiecesPage() {
   const { state, refresh, saveSettings, toast, celebrate, scoreTitle } = useApp();
   const t = useT(piecesMsg);
   const lang = useLang();
-  const [filter, setFilter] = useState<Filter>('alle');
+  const [params] = useSearchParams();
+  const asked = params.get('filter') as Filter | null;
+  const [filter, setFilter] = useState<Filter>(asked && FILTERS.includes(asked) ? asked : 'alle');
+  // the unit of the next lesson and the one after it are open; so is every unit with practised pieces
+  const done = Object.entries(state.lessons).filter(([, l]) => l.completedAt).map(([id]) => id);
+  const current = currentLessonId(done);
+  const currentUnitIdx = current ? UNITS.findIndex((u) => u.id === getLesson(current)!.unitId) : -1;
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [source, setSource] = useState(EXAMPLE);
@@ -82,7 +91,7 @@ export function PiecesPage() {
         <Ladder progress={p} compact />
         <div className="row tight">
           {extra}
-          <button type="button" className="btn tiny" onClick={() => setBoss(boss === id ? null : id)} title={t('bossTitle')}>
+          <button type="button" className="btn tiny btn-goal" aria-pressed={boss === id} onClick={() => setBoss(boss === id ? null : id)} title={t('bossTitle')}>
             {t(boss === id ? 'bossUnset' : 'bossSet')}
           </button>
           <Link className="btn tiny primary" to={`/ueben/${id}`}>{t('practise')}</Link>
@@ -91,14 +100,29 @@ export function PiecesPage() {
     );
   };
 
+  const ownSection = (
+    <section className="card" data-testid="own-pieces">
+      <h2>{t('ownTitle')}</h2>
+      {state.customScores.length === 0 ? (
+        <p className="muted">{t('ownEmpty')}</p>
+      ) : (
+        <ul className="piece-list wide">
+          {state.customScores.map((c) =>
+            row(c.id, c.title, ` · ${t(c.origin === 'teacher' ? 'byTeacher' : 'ownPiece')}${c.note ? ` · ${c.note}` : ''}`, <button type="button" className="btn tiny" onClick={() => void remove(c.id, c.title)}>{t('delete')}</button>),
+          )}
+        </ul>
+      )}
+    </section>
+  );
+
   return (
-    <div className="page" data-testid="pieces">
+    <div className="page pieces-page" data-testid="pieces">
       <div className="section-head">
         <div>
           <h1>{t('title')}</h1>
           <p className="lead">{t('lead')}</p>
         </div>
-        <button type="button" className="btn primary" onClick={() => setEditing((e) => !e)} data-testid="new-piece">{t(editing ? 'close' : 'newPiece')}</button>
+        <button type="button" className="btn" aria-expanded={editing} onClick={() => setEditing((e) => !e)} data-testid="new-piece">{t(editing ? 'close' : 'newPiece')}</button>
       </div>
 
       {editing && (
@@ -135,20 +159,7 @@ export function PiecesPage() {
         options={[{ value: 'alle', label: t('filterAll') }, { value: 'stueck', label: t('filterPieces') }, { value: 'uebung', label: t('filterExercises') }, { value: 'technik', label: t('filterTechnique') }, { value: 'eigene', label: t('filterOwn', { n: state.customScores.length }) }]}
       />
 
-      {(filter === 'alle' || filter === 'eigene') && (
-        <section className="card">
-          <h2>{t('ownTitle')}</h2>
-          {state.customScores.length === 0 ? (
-            <p className="muted">{t('ownEmpty')}</p>
-          ) : (
-            <ul className="piece-list wide">
-              {state.customScores.map((c) =>
-                row(c.id, c.title, ` · ${t(c.origin === 'teacher' ? 'byTeacher' : 'ownPiece')}${c.note ? ` · ${c.note}` : ''}`, <button type="button" className="btn tiny" onClick={() => void remove(c.id, c.title)}>{t('delete')}</button>),
-              )}
-            </ul>
-          )}
-        </section>
-      )}
+      {(filter === 'eigene' || (filter === 'alle' && state.customScores.length > 0)) && ownSection}
 
       {filter !== 'eigene' &&
         UNITS.map((u) => {
@@ -158,19 +169,32 @@ export function PiecesPage() {
             return filter === 'alle' || kind === filter || (filter === 'uebung' && kind === 'lesestueck');
           });
           if (!ids.length) return null;
+          const ui = UNITS.indexOf(u);
+          const practised = ids.some(({ id }) => state.pieces[id]);
+          const open = filter === 'stueck' || ui === currentUnitIdx || ui === currentUnitIdx + 1 || practised;
+          const stars = ids.reduce((n, { id }) => n + (state.pieces[id]?.stars ?? 0), 0);
           return (
-            <section key={u.id} className={`card${u.scaffold ? ' scaffold' : ''}`}>
-              <p className="kicker">{t('unit', { n: u.n })}{u.scaffold ? ` · ${t('outlook')}` : ''}</p>
-              <h2>{localized(u, lang).title}</h2>
-              <ul className="piece-list wide">
-                {ids.map(({ id, strand }) => {
-                  const c = CURRICULUM_SCORES.get(id)!;
-                  return row(id, scoreTitle(id), ` · ${strandLabel(strand, lang)}${c.kind === 'technik' ? (strand === 'technik' ? '' : ` · ${t('technique')}`) : ` · ${scoreKindLabel(c.kind, lang)}`}${c.score.composer ? ` · ${c.score.composer}` : ''}`);
-                })}
-              </ul>
+            <section key={u.id} className={`card unit-pieces${open ? ' has-open' : ''}${u.scaffold ? ' scaffold' : ''}`} data-unit={u.id}>
+              <details open={open}>
+                <summary>
+                  <div>
+                    <p className="kicker">{t('unit', { n: u.n })}{u.scaffold ? ` · ${t('outlook')}` : ''}{ui === currentUnitIdx ? ` · ${t('nowLabel')}` : ''}</p>
+                    <h2>{localized(u, lang).title}</h2>
+                  </div>
+                  <span className="muted small unit-meta">{t('unitMeta', { n: ids.length, stars, max: ids.length * 3 })}</span>
+                </summary>
+                <ul className="piece-list wide">
+                  {ids.map(({ id, strand }) => {
+                    const c = CURRICULUM_SCORES.get(id)!;
+                    return row(id, scoreTitle(id), ` · ${strandLabel(strand, lang)}${c.kind === 'technik' ? (strand === 'technik' ? '' : ` · ${t('technique')}`) : ` · ${scoreKindLabel(c.kind, lang)}`}${c.score.composer ? ` · ${c.score.composer}` : ''}`);
+                  })}
+                </ul>
+              </details>
             </section>
           );
         })}
+
+      {filter === 'alle' && state.customScores.length === 0 && ownSection}
     </div>
   );
 }

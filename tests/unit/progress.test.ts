@@ -269,6 +269,8 @@ describe('guidance fading (C6)', () => {
 
   it('keeps the marking on without delay in unit 1, where nothing is read yet', () => {
     expect(guidanceFor(undefined, { guided: true })).toEqual({ noteNames: true, keyHighlight: true, keyHintDelayMs: 0 });
+    // it does not fade with progress there either (only the note names do)
+    expect(guidanceFor({ ...emptyProgress(), learnDone: true, stars: 3, plays: 20, ladderIdx: 4 }, { guided: true })).toEqual({ noteNames: false, keyHighlight: true, keyHintDelayMs: 0 });
     expect(isGuidedScore('u1-finger-rechts')).toBe(true);
     expect(isGuidedScore('u2-treppauf')).toBe(false);
     expect(isGuidedScore('eigen-irgendwas')).toBe(false);

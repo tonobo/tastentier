@@ -10,6 +10,7 @@
 //   bis: c''
 //   tasten: c'=1 e'=3 g'=5
 //   tasten2: cis' dis'
+//   links: c=5 d=4
 //   namen: markiert
 //   text: Die C-Lage
 //   ```
@@ -28,9 +29,9 @@ const msg = defineMessages({
     badFlag: 'Option „{name}“: „{value}“ verstehe ich nicht (ja/nein).',
     unknownOption: 'Unbekannte Option „{opt}“ (erlaubt: namen, namen=oktave, zaehlen, ohne-finger, ohne-takt).',
     notAPitch: '{what}: „{tok}“ ist kein Ton (Beispiele: c, c\', fis\', b).',
-    badLine: 'Zeile „{line}“: erwartet wird „schlüssel: wert“ (von, bis, tasten, tasten2, namen, text).',
+    badLine: 'Zeile „{line}“: erwartet wird „schlüssel: wert“ (von, bis, tasten, tasten2, rechts, links, namen, text).',
     badNames: 'namen: „{value}“ verstehe ich nicht (keine, markiert, oktave, alle).',
-    unknownKey: 'Unbekannte Angabe „{key}“ (erlaubt: von, bis, tasten, tasten2, namen, text).',
+    unknownKey: 'Unbekannte Angabe „{key}“ (erlaubt: von, bis, tasten, tasten2, rechts, links, namen, text).',
     toBelowFrom: '„bis“ muss höher liegen als „von“.',
     rangeTooLarge: 'Der Bereich ist größer als die Klaviatur.',
     keyOutside: 'Eine markierte Taste liegt außerhalb von „von“–„bis“.',
@@ -42,9 +43,9 @@ const msg = defineMessages({
     badFlag: 'Option “{name}”: I do not understand “{value}” (ja/nein).',
     unknownOption: 'Unknown option “{opt}” (allowed: namen, namen=oktave, zaehlen, ohne-finger, ohne-takt).',
     notAPitch: '{what}: “{tok}” is not a note (examples: c, c\', fis\', b).',
-    badLine: 'Line “{line}”: expected “key: value” (von, bis, tasten, tasten2, namen, text).',
+    badLine: 'Line “{line}”: expected “key: value” (von, bis, tasten, tasten2, rechts, links, namen, text).',
     badNames: 'namen: I do not understand “{value}” (keine, markiert, oktave, alle).',
-    unknownKey: 'Unknown entry “{key}” (allowed: von, bis, tasten, tasten2, namen, text).',
+    unknownKey: 'Unknown entry “{key}” (allowed: von, bis, tasten, tasten2, rechts, links, namen, text).',
     toBelowFrom: '“bis” must be higher than “von”.',
     rangeTooLarge: 'The range is larger than the keyboard.',
     keyOutside: 'A marked key lies outside “von”–“bis”.',
@@ -72,6 +73,8 @@ export interface KeyMark {
   label?: string;
   /** 1 = main colour, 2 = second colour */
   group: 1 | 2;
+  /** set by the `rechts:` / `links:` lines: the key belongs to this hand (right = main colour, left = second colour) */
+  hand?: 'R' | 'L';
 }
 
 export interface KeyboardFigure {
@@ -156,11 +159,13 @@ export function parseTastaturBlock(body: string, lang: Lang = 'de'): KeyboardFig
     switch (key) {
       case 'von': from = pitch(val, 'von').pitch; break;
       case 'bis': to = pitch(val, 'bis').pitch; break;
-      case 'tasten': case 'tasten2':
+      case 'tasten': case 'tasten2': case 'rechts': case 'links':
         for (const tok of val.split(/\s+/).filter(Boolean)) {
           const eq = tok.indexOf('=');
           const p = pitch(eq < 0 ? tok : tok.slice(0, eq), key);
-          const mark: KeyMark = { ...p, group: key === 'tasten' ? 1 : 2 };
+          const mark: KeyMark = { ...p, group: key === 'tasten' || key === 'rechts' ? 1 : 2 };
+          if (key === 'rechts') mark.hand = 'R';
+          if (key === 'links') mark.hand = 'L';
           if (eq >= 0 && tok.slice(eq + 1)) mark.label = tok.slice(eq + 1).replace(/_/g, ' ');
           keys.push(mark);
         }

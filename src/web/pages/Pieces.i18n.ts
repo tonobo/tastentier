@@ -1,4 +1,4 @@
-import { defineMessages } from '../../shared/i18n/core';
+import { defineMessages, plural } from '../../shared/i18n/core';
 
 export const piecesMsg = defineMessages({
   de: {
@@ -14,7 +14,9 @@ export const piecesMsg = defineMessages({
     bossSet: 'Als Ziel',
     practise: 'Üben',
     title: 'Stücke',
-    lead: 'Alle Übungen und Stücke des Lehrplans, dazu deine eigenen. Ein Stück kannst du als Herausforderung markieren – es bekommt dann einen kleinen festen Platz im Tagesplan.',
+    lead: 'Alle Lieder und Übungen aus dem Lernpfad, nach Einheiten sortiert, dazu deine eigenen. Aufgeklappt ist, woran du gerade arbeitest. Mit „Als Ziel“ bekommt ein Stück einen festen kleinen Platz im Tagesplan.',
+    nowLabel: 'jetzt dran',
+    unitMeta: (p) => `${plural('de', Number(p.n), { one: '1 Stück', other: '{n} Stücke' }, p)} · ★ ${p.stars}/${p.max}`,
     close: 'Schließen',
     newPiece: 'Eigenes Stück anlegen',
     editorTitle: 'Eigenes Stück im Textformat',
@@ -33,7 +35,7 @@ export const piecesMsg = defineMessages({
     preview: 'Vorschau',
     filter: 'Filter',
     filterAll: 'Alle',
-    filterPieces: 'Stücke',
+    filterPieces: 'Lieder',
     filterExercises: 'Übungen',
     filterTechnique: 'Technik',
     filterOwn: 'Eigene ({n})',
@@ -59,7 +61,9 @@ export const piecesMsg = defineMessages({
     bossSet: 'Set as goal',
     practise: 'Practise',
     title: 'Pieces',
-    lead: 'All exercises and pieces of the curriculum, plus your own. You can mark one piece as your challenge – it then gets a small fixed slot in the daily plan.',
+    lead: 'All songs and exercises of the learning path, sorted by unit, plus your own. What you are working on right now is open. “Set as goal” gives a piece a small fixed slot in the daily plan.',
+    nowLabel: 'up next',
+    unitMeta: (p) => `${plural('en', Number(p.n), { one: '1 piece', other: '{n} pieces' }, p)} · ★ ${p.stars}/${p.max}`,
     close: 'Close',
     newPiece: 'Add your own piece',
     editorTitle: 'Your own piece in text format',
@@ -78,7 +82,7 @@ export const piecesMsg = defineMessages({
     preview: 'Preview',
     filter: 'Filter',
     filterAll: 'All',
-    filterPieces: 'Pieces',
+    filterPieces: 'Songs',
     filterExercises: 'Exercises',
     filterTechnique: 'Technique',
     filterOwn: 'Own ({n})',
