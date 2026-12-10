@@ -142,7 +142,10 @@ describe('app shell and learner pages in English', () => {
     await page.locator('.topnav a', { hasText: 'Path' }).click();
     await page.getByTestId('path').waitFor();
     expect(await page.getByRole('heading', { level: 1 }).textContent()).toBe('Learning path');
-    expect(await text(page, '[data-testid="path"] .lead')).toContain('Five strands run side by side');
+    expect(await text(page, '[data-testid="path"] .lead')).toContain('Your way through the first year');
+    // one primary action: the next lesson
+    expect(await page.getByTestId('path-continue').textContent()).toMatch(/^(Start|Continue) lesson$/);
+    expect(await text(page, '[data-testid="song-road"] h2')).toBe('Your songs along the way');
     expect(await lower(page, '[data-unit] .kicker')).toMatch(/^unit 1 · /);
     await expectEnglishPage(page, 'Path');
 
@@ -168,8 +171,8 @@ describe('app shell and learner pages in English', () => {
     await page.goto(`${server.url}/stuecke`);
     await page.getByTestId('pieces').waitFor();
     expect(await page.getByRole('heading', { level: 1 }).textContent()).toBe('Pieces');
-    expect(await page.locator('[data-testid="pieces"] .segmented button').allTextContents()).toEqual(['All', 'Pieces', 'Exercises', 'Technique', 'Own (0)']);
-    expect(await text(page, '[data-testid="pieces"] > section.card')).toContain('None yet. Add a piece of your own');
+    expect(await page.locator('[data-testid="pieces"] .segmented button').allTextContents()).toEqual(['All', 'Songs', 'Exercises', 'Technique', 'Own (0)']);
+    expect(await text(page, '[data-testid="own-pieces"]')).toContain('None yet. Add a piece of your own');
     expect(await page.locator('[data-score] .btn.primary').first().textContent()).toBe('Practise');
     expect(await page.locator('[data-score] button').first().textContent()).toBe('Set as goal');
     expect(await page.locator('[data-score] .stars').first().getAttribute('aria-label')).toBe('0 of 3 stars');

@@ -52,7 +52,9 @@ describe('notation and lesson figures', () => {
       expect(await page.getByTestId('lesson-block-error').first().textContent()).toContain('3 statt 4 Viertel');
       // marked keys with finger numbers and with note names in the spelling of the block (Dis, not Es)
       const kb = page.getByTestId('static-keyboard');
-      expect(await kb.first().locator('.k.marked').allTextContents()).toEqual(['1', '2', '3', '4', '5']);
+      expect(await kb.first().locator('.k.marked b').allTextContents()).toEqual(['1', '2', '3', '4', '5']);
+      // the thumb on middle C carries its name as a small second line
+      expect(await kb.first().locator('.k.marked i.sub').allTextContents()).toEqual(['c¹']);
       expect(await kb.nth(1).locator('.k.marked.g1').allTextContents()).toEqual(['Cis', 'Dis']);
       expect(await kb.nth(1).locator('.k.marked.g2').allTextContents()).toEqual(['Fis', 'Gis', 'Ais']);
       expect(await labels(nb, 'notename')).toEqual(['c¹', 'g¹']);

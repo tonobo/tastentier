@@ -138,11 +138,11 @@ T: Viertel:1 | Halbe:1 | Ganze:1 |
 
 **Lernmodus und Spielmodus:** Im Lernmodus wartet die App auf dich. Im Spielmodus läuft das Metronom, ein Takt wird vorgezählt, und die App misst, ob du mit dem Schlag triffst. Auch das **Loslassen** gehört dazu: Eine Halbe, die nur einen Schlag klingt, ist keine Halbe.
 
-**Die Tempo-Leiter:** Jede Übung hat ein Zieltempo. Du beginnst bei 60 % davon. Nach **drei sauberen Durchläufen** hintereinander geht es eine Stufe schneller (70, 80, 90, 100 %). „Sauber“ heißt: keine falschen oder fehlenden Töne und fast alles gut im Takt. Was man über das Üben weiß, deutet klar in eine Richtung: Wer langsam und fehlerarm übt, kommt schneller ans Ziel als jemand, der sich im Endtempo durchkämpft.
+**Die Tempo-Leiter:** Jede Übung hat ein Zieltempo. Du beginnst langsam, bei 60 % davon. Nach **drei sauberen Durchläufen** hintereinander geht es eine Stufe schneller: 70, 80, 90, 100 %. „Sauber“ heißt: keine falschen oder fehlenden Töne, fast alles im Takt. Langsam und fehlerarm üben bringt dich schneller ans Ziel, als dich im vollen Tempo durchzukämpfen.
 
 Zu früh ist bei Anfängern häufiger als zu spät. Wenn die Auswertung „eilt“ meldet: bewusst auf den Klick warten.
 
-Die linke Hand übt den Puls auf dem C links von der Mitte. Ihr Notenbild hat einen eigenen Schlüssel am Zeilenanfang. Die Schlüssel und die Höhe der Noten musst du noch nicht lesen – das beginnt in Einheit 2 für die rechte und in Einheit 3 für die linke Hand. Bis dahin zeigt dir die markierte Taste den Ton.`,
+Die linke Hand übt den Puls auf dem nächsten C links vom mittleren C (sieben weiße Tasten tiefer), mit Finger 2. Ihr Notenbild hat einen eigenen Schlüssel am Zeilenanfang. Die Schlüssel und die Höhe der Noten musst du noch nicht lesen – das beginnt in Einheit 2 für die rechte und in Einheit 3 für die linke Hand. Bis dahin zeigt dir die markierte Taste den Ton.`,
       ['u1-puls-viertel', 'u1-puls-links'],
       {
         drills: ['rhythmus'],
@@ -201,7 +201,7 @@ Alle anderen Noten liest du als *Abstand* zu einer Leitnote. Das ist am Anfang e
 **Neu ab dieser Einheit:** Die Tasten leuchten nicht mehr sofort. Die Markierung erscheint erst, wenn du zögerst oder danebengreifst – als Hilfe, nicht als Vorgabe. Den ersten Stern gibt es, wenn du sie nur selten brauchst.`,
       ['u2-leitnoten'], { drills: ['noten'], introduces: ['system:violin', 'hl:violin:unten:1'] }),
     lesson('u2-schritte', 'lesen', 'Schritte: die Sekunde', ['Linie → Zwischenraum als Schritt zur Nachbartaste lesen', 'Richtung erkennen: aufwärts, abwärts, gleich', 'Töne aneinander binden (legato)'], `
-Geht eine Note von einer Linie in den nächsten Zwischenraum (oder umgekehrt), ist das ein **Schritt** – das Intervall heißt **Sekunde**. Auf der Tastatur: die Nachbartaste, mit dem Nachbarfinger.
+Geht eine Note von einer Linie in den nächsten Zwischenraum (oder umgekehrt), ist das ein **Schritt**. Den Abstand zwischen zwei Tönen nennt man **Intervall**; dieser kleinste heißt **Sekunde**. Auf der Tastatur: die Nachbartaste, mit dem Nachbarfinger.
 
 ${noten('namen ohne-takt', `
 titel: Schritte von c¹ bis g¹: abwechselnd Linie und Zwischenraum
@@ -236,7 +236,9 @@ An einer Stelle macht die Melodie einen kleinen **Sprung**: vom e¹ zum g¹ wird
 
 **Sterne** gibt es für musikalische Meilensteine: ★ = Töne gelernt, ★★ = sauber bei 80 % Tempo, ★★★ = sauber im Zieltempo, und zwar an zwei verschiedenen Tagen.
 
-**Zwei Sorten Stücke:** Lieder wie dieses begleiten dich länger und gehen die ganze Tempo-Leiter hoch. Dazu kommen ab jetzt **Lesestücke** – kurze Melodien, die du nicht kennst. Dein Ohr kann dir dort nicht vorsagen, du musst wirklich lesen. Ein Lesestück ist geschafft, sobald ein Durchlauf mit Metronom bei 60 % sauber gelingt. Dann legst du es weg.`,
+**Zwei Sorten Stücke:** Lieder wie dieses begleiten dich länger und gehen die ganze Tempo-Leiter hoch. Dazu kommen ab jetzt **Lesestücke** – kurze Melodien, die du nicht kennst. Dein Ohr kann dir dort nicht vorsagen, du musst wirklich lesen. Ein Lesestück ist geschafft, sobald ein Durchlauf mit Metronom bei 60 % sauber gelingt. Dann legst du es weg.
+
+**Kannst du ein Stück schon auswendig?** Schön – dann üben die Finger, aber nicht mehr die Augen. Fürs Lesen nimm dann ein Lesestück, den Blattspiel- oder den Notenlese-Trainer.`,
       ['u2-lamm', 'u2-lese-1']),
     lesson('u2-terzen', 'lesen', 'Sprünge: die Terz', ['Linie → Linie und Zwischenraum → Zwischenraum als Terz lesen', 'Terzen mit Finger 1–3, 2–4, 3–5 greifen'], `
 Von Linie zu nächster Linie oder von Zwischenraum zu nächstem Zwischenraum wird eine Taste übersprungen: Das ist eine **Terz**. In der Hand: ein Finger bleibt aus.

@@ -296,6 +296,7 @@ text: The C position of the right hand
 | `von`, `bis` | First and last note in the text format (`c`, `c''`); default: whole octaves around the marked keys, at least C4–C5 |
 | `tasten` | Marked keys (main colour), separated by spaces; `note=label` writes e.g. a finger number on the key (`_` = space) |
 | `tasten2` | Second colour, same syntax |
+| `rechts`, `links` | Hand diagram: keys of the right hand (main colour) and the left hand (second colour), labels must be finger numbers. The figure gets a colour legend and an accessible description per hand ("right hand: finger 1 on C4 …"). With `namen` the note name appears under the finger number; without, middle C carries `c¹` under its finger |
 | `namen` | `keine` (default; only middle C is labelled), `markiert` (name of the marked keys in the written spelling: `dis'` → D♯), `oktave` (with octave), `alle` (all white keys) |
 | `text` | Caption |
 

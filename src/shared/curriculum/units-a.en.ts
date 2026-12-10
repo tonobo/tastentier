@@ -95,11 +95,11 @@ ${f('Four quarter notes, two half notes, one whole note – every bar lasts four
 
 **Learn mode and play mode:** In learn mode the app waits for you. In play mode the metronome runs, one bar is counted in, and the app measures whether you hit the beat. **Letting go** is part of it too: a half note that only sounds for one beat is not a half note.
 
-**The tempo ladder:** Every exercise has a target tempo. You start at 60 % of it. After **three clean runs** in a row you move one step faster (70, 80, 90, 100 %). “Clean” means: no wrong or missing notes and almost everything well in time. What is known about practising points clearly in one direction: if you practise slowly and with few mistakes, you reach the goal sooner than someone who fights their way through at full speed.
+**The tempo ladder:** Every exercise has a target tempo. You start slowly, at 60 % of it. After **three clean runs** in a row you move one step faster: 70, 80, 90, 100 %. “Clean” means: no wrong or missing notes, almost everything in time. Practising slowly and with few mistakes gets you to the goal sooner than fighting your way through at full speed.
 
 Beginners are early more often than late. If the feedback says “rushing”: wait for the click on purpose.
 
-The left hand practises the pulse on the C to the left of the middle. Its notation has a clef of its own at the start of the line. You do not have to read the clefs or the height of the notes yet – that begins in unit 2 for the right hand and in unit 3 for the left. Until then the marked key shows you the note.`,
+The left hand practises the pulse on the next C to the left of middle C (seven white keys lower), with finger 2. Its notation has a clef of its own at the start of the line. You do not have to read the clefs or the height of the notes yet – that begins in unit 2 for the right hand and in unit 3 for the left. Until then the marked key shows you the note.`,
     ['Clapped the rhythm first and counted out loud', 'Counted “1 – 2 – 3 – 4” out loud while playing']),
 
   // ------------------------------------------------------------------ unit 2: C position, right hand
@@ -137,7 +137,7 @@ You read every other note as a *distance* from a landmark note. At first this is
 **New from this unit on:** The keys no longer light up straight away. The marking only appears when you hesitate or miss – as a help, not as an instruction. You earn the first star when you need it only rarely.`),
 
   'u2-schritte': en('Steps: the second', ['Read line → space as a step to the neighbouring key', 'See the direction: up, down, the same', 'Join notes together (legato)'], (f) => `
-When a note moves from a line to the next space (or the other way round), that is a **step** – the interval is called a **second**. On the keyboard: the neighbouring key, with the neighbouring finger.
+When a note moves from a line to the next space (or the other way round), that is a **step**. The distance between two notes is called an **interval**; this smallest one is called a **second**. On the keyboard: the neighbouring key, with the neighbouring finger.
 
 ${f('Steps from middle C up to G: line and space take turns')}
 
@@ -166,7 +166,9 @@ In one place the melody makes a small **skip**: from E4 to G4 one key is left ou
 
 **Stars** are awarded for musical milestones: ★ = notes learnt, ★★ = clean at 80 % tempo, ★★★ = clean at the target tempo, on two different days.
 
-**Two kinds of pieces:** Songs like this one stay with you for longer and climb the whole tempo ladder. From now on there are also **reading pieces** – short melodies you do not know. Your ear cannot prompt you there; you really have to read. A reading piece is done as soon as one run with the metronome at 60 % is clean. Then you put it away.`),
+**Two kinds of pieces:** Songs like this one stay with you for longer and climb the whole tempo ladder. From now on there are also **reading pieces** – short melodies you do not know. Your ear cannot prompt you there; you really have to read. A reading piece is done as soon as one run with the metronome at 60 % is clean. Then you put it away.
+
+**Do you already know a piece by heart?** Good – then it trains your fingers, but no longer your eyes. For reading, take a reading piece, the sight-reading trainer or the note reading trainer.`),
 
   'u2-terzen': en('Skips: the third', ['Read line → line and space → space as a third', 'Play thirds with fingers 1–3, 2–4, 3–5'], (f) => `
 From a line to the next line, or from a space to the next space, one key is skipped: that is a **third**. In your hand: one finger is left out.
