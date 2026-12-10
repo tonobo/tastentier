@@ -8,6 +8,7 @@ import type { Score } from '../../src/shared/score';
 import { generateSightread } from '../../src/shared/sightread';
 import { nowEpoch, MidiKeyboardEmulator } from '../../tools/midi-keyboard-emulator';
 import { openNotebook, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
+import { localDay } from '../../src/shared/dates';
 
 const SUB = `e2e-trainer-${randomUUID()}`;
 let server: ServerHandle;
@@ -15,7 +16,8 @@ let emu: MidiKeyboardEmulator;
 let nb: Notebook;
 
 const api = async <T = any>(path: string, init?: { method?: string; data?: unknown }): Promise<T> => {
-  const res = await nb.page.request.fetch(`${server.url}/api${path}`, { method: init?.method ?? 'GET', data: init?.data as never });
+  // like the page, the helper names the learner's local day (it differs from the UTC day around midnight)
+  const res = await nb.page.request.fetch(`${server.url}/api${path}`, { method: init?.method ?? 'GET', data: init?.data as never, headers: { 'x-local-day': localDay() } });
   if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()} ${await res.text()}`);
   return (await res.json()) as T;
 };
