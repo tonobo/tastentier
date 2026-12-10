@@ -1,0 +1,64 @@
+/* Teacher page (scoped to .teacher): readable long answers, clear quick actions, suggestions, composer within reach. */
+.teacher .quick-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
+.teacher .quick-actions .quick-help { flex: 1 1 16rem; margin: 0 0 0 0.3rem; }
+
+.teacher .messages { gap: 0.9rem; scroll-padding-top: 0.5rem; }
+.teacher .msg { line-height: 1.55; }
+.teacher .msg.user { max-width: min(80%, 34rem); white-space: pre-wrap; }
+.teacher .msg.assistant { max-width: min(100%, 44rem); padding: 0.8rem 1.05rem; }
+.teacher .msg .prose { max-width: none; }
+.teacher .msg .prose p, .teacher .msg .prose ul, .teacher .msg .prose ol { margin-bottom: 0.65em; }
+.teacher .msg .prose li { margin-bottom: 0.25em; }
+.teacher .msg .prose li > p { margin: 0; }
+.teacher .msg .prose h1, .teacher .msg .prose h2, .teacher .msg .prose h3, .teacher .msg .prose h4 { font-family: var(--font); font-size: 1rem; font-weight: 700; margin: 0.4em 0 0.3em; }
+.teacher .msg .prose strong { font-weight: 650; }
+.teacher .msg .prose code { font-size: 0.88em; }
+.teacher .msg .msg-meta a { color: var(--accent-strong); }
+.teacher .msg.pending .activity { margin: 0; color: var(--ink-2); }
+.teacher .msg.pending .prose + .activity { margin-top: 0.5rem; }
+
+.teacher .teacher-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin: 0; }
+.teacher .teacher-problem > span { flex: 1 1 14rem; }
+
+.teacher .suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.teacher .suggestions > span { margin-right: 0.2rem; }
+.teacher .suggestion {
+  font: inherit; font-size: 0.86rem; line-height: 1.25; text-align: left; cursor: pointer;
+  padding: 0.38rem 0.8rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+}
+.teacher .suggestion:hover { border-color: var(--accent); color: var(--accent-strong); }
+.teacher .suggestion:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.teacher .composer textarea { min-height: 2.9rem; max-height: 40vh; field-sizing: content; }
+.teacher .chat-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1rem; margin-top: -0.3rem; }
+.teacher .link-btn { background: none; border: 0; padding: 0; font: inherit; font-size: 0.85rem; color: var(--ink-3); text-decoration: underline; cursor: pointer; }
+.teacher .link-btn:hover { color: var(--bad); }
+.teacher .link-btn:disabled { opacity: 0.5; cursor: default; }
+
+.teacher .feedback-history > .btn { margin-top: 0.8rem; }
+.teacher .teacher-tech { margin-top: 1rem; text-align: center; }
+.teacher .teacher-tech.off { display: none; }
+
+/* touch devices: no "Enter sends" hint, the send button is the way */
+@media (pointer: coarse) {
+  .teacher .chat-foot > span { display: none; }
+  .teacher .suggestion { min-height: 44px; }
+  .teacher .link-btn { min-height: 44px; }
+}
+
+/* phone: the composer stays above the tab bar while the page scrolls; 16 px text so the browser does not zoom */
+@media (max-width: 720px) {
+  .teacher .quick-actions .btn { flex: 1 1 auto; }
+  .teacher .quick-actions .quick-help { flex-basis: 100%; margin: 0; }
+  .teacher .msg.user { max-width: 88%; }
+  .teacher .msg.assistant { max-width: 100%; }
+  /* suggestions in one row that scrolls sideways instead of four lines of buttons */
+  .teacher .suggestions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -0.5rem; padding: 0 0.5rem 0.1rem; }
+  .teacher .suggestions > span { display: none; }
+  .teacher .suggestion { flex: none; white-space: nowrap; }
+  .teacher .composer {
+    position: sticky; bottom: calc(var(--tabbar-h, 0px) + 0.4rem); z-index: 5;
+    background: var(--surface); padding: 0.5rem; margin: 0 -0.5rem; border-radius: 14px; box-shadow: 0 -6px 16px -10px rgba(0, 0, 0, 0.25);
+  }
+  .teacher .composer textarea { font-size: 16px; }
+}

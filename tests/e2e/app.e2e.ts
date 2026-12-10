@@ -8,7 +8,7 @@ import { addDays, localDay } from '../../src/shared/dates';
 import { buildEvents, type Score } from '../../src/shared/score';
 import { playPayload } from '../helpers';
 import { nowEpoch, MidiKeyboardEmulator } from '../../tools/midi-keyboard-emulator';
-import { openNotebook, openPracticeOptions, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
+import { openNotebook, openPracticeOptions, openSettingsGroup, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
 
 const SUB = `e2e-${randomUUID()}`;
 let server: ServerHandle;
@@ -157,6 +157,8 @@ describe('Tastentier with the MIDI keyboard emulator', () => {
   it('calibrates latency from 16 taps and subtracts it when scoring', async () => {
     const page = nb.page;
     const OFFSET = 48;
+    // the timing card is folded until the learner opens it
+    await openSettingsGroup(page, 'settings-timing');
     await page.getByTestId('calibrate').click();
     const epoch = Number(await waitAttr(page, 'calibration', 'data-start-epoch', (v) => v !== ''));
     const interval = Number(await page.getByTestId('calibration').getAttribute('data-interval-ms'));

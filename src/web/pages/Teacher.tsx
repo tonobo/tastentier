@@ -7,6 +7,7 @@ import { formatDate, type Translate } from '../../shared/i18n/core';
 import { useLang, useT } from '../i18n';
 import { useApp, useDataLang } from '../state';
 import { teacherMsg } from './Teacher.i18n';
+import './teacher.css';
 
 type T = Translate<typeof teacherMsg.de>;
 type Key = keyof typeof teacherMsg.de;
@@ -52,6 +53,9 @@ function directiveSummary(d: Directive, t: T): string {
 }
 const MODE_LABEL = { 'api-key': 'modeApiKey', abo: 'modeSubscription', lokal: 'modeLocal', aus: 'modeOff' } as const;
 
+const SUGGESTIONS = ['suggestToday', 'suggestSpot', 'suggestReading', 'suggestSongs'] as const;
+const FEEDBACK_SHOWN = 3;
+
 export function TeacherPage() {
   const { teacher, refresh, refreshPlan, toast } = useApp();
   const t = useT(teacherMsg);
@@ -68,8 +72,14 @@ export function TeacherPage() {
   const [draft, setDraft] = useState('');
   const [activity, setActivity] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const [stopped, setStopped] = useState(false);
+  const [allFeedback, setAllFeedback] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const lastRequest = useRef<{ kind: TeacherKind; message?: string } | null>(null);
+  // follow the stream only while the learner is at the bottom of the list – reading further up is never interrupted
+  const atBottom = useRef(true);
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
 
   const loadNotes = useCallback(() => {
     api.teacherNotes().then((r) => setNotes(r.notes), () => {});
@@ -84,18 +94,32 @@ export function TeacherPage() {
     return () => abortRef.current?.abort();
   }, [loadNotes]);
   useEffect(() => {
-    // scroll only the message list, never the page
-    const list = endRef.current?.parentElement;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, draft, activity]);
+    // scroll only the message list, never the page (on phones the list is not a scroll box: nothing to do)
+    const list = listRef.current;
+    if (list && atBottom.current) list.scrollTop = list.scrollHeight;
+  }, [messages, draft, activity, error]);
+  useEffect(() => {
+    // a new request: show its message at the top, so a long answer is read from its beginning
+    if (!jumpTo) return;
+    const list = listRef.current;
+    const el = list?.querySelector<HTMLElement>(`[data-id="${jumpTo}"]`);
+    if (list && el) {
+      if (list.scrollHeight > list.clientHeight + 2) list.scrollTop = list.scrollHeight;
+      else el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+    setJumpTo(null);
+  }, [jumpTo]);
 
   const run = useCallback(
     async (kind: TeacherKind, message?: string) => {
       if (busy) return;
+      lastRequest.current = { kind, message };
       setBusy(true);
       setError(null);
+      setStopped(false);
       setDraft('');
       setActivity(t('thinking'));
+      atBottom.current = true;
       const abort = new AbortController();
       abortRef.current = abort;
       let text = '';
@@ -104,8 +128,10 @@ export function TeacherPage() {
           kind,
           message,
           (e) => {
-            if (e.event === 'start') setMessages((m) => [...m, e.data.userMessage]);
-            else if (e.event === 'delta') {
+            if (e.event === 'start') {
+              setMessages((m) => [...m, e.data.userMessage]);
+              setJumpTo(e.data.userMessage.id);
+            } else if (e.event === 'delta') {
               text += e.data.text;
               setDraft(text);
               setActivity(null);
@@ -113,12 +139,14 @@ export function TeacherPage() {
             else if (e.event === 'done') {
               setMessages((m) => [...m, e.data.message]);
               setDraft('');
+              lastRequest.current = null;
             } else if (e.event === 'error') setError(e.data.message);
           },
           abort.signal,
         );
       } catch (e) {
-        if (!abort.signal.aborted) setError(e instanceof ApiError ? e.message : t('unreachable'));
+        if (abort.signal.aborted) setStopped(true);
+        else setError(e instanceof ApiError ? e.message : t('unreachable'));
       } finally {
         setBusy(false);
         setActivity(null);
@@ -138,11 +166,15 @@ export function TeacherPage() {
     if (search.get('antwort')) inputRef.current?.focus();
   }, [search]);
 
-  const send = () => {
-    const msg = input.trim();
+  const send = (text = input) => {
+    const msg = text.trim();
     if (!msg) return;
     setInput('');
     void run('chat', msg);
+  };
+  const retry = () => {
+    const last = lastRequest.current;
+    if (last) void run(last.kind, last.message);
   };
   const removeNote = async (id: string) => {
     try {
@@ -170,19 +202,17 @@ export function TeacherPage() {
     if (!window.confirm(t('confirmClear'))) return;
     await api.clearTeacherMessages().catch(() => {});
     setMessages([]);
+    setError(null);
+    setStopped(false);
   };
 
   const enabled = !!teacher?.enabled;
+  const shownFeedback = allFeedback ? feedback : feedback.slice(0, FEEDBACK_SHOWN);
 
   return (
     <div className="page teacher" data-testid="teacher" data-busy={String(busy)} data-enabled={String(enabled)}>
-      <div className="section-head">
-        <div>
-          <h1>{t('title')}</h1>
-          <p className="lead">{t('lead')}</p>
-        </div>
-        {teacher && <span className={`badge ${enabled ? 'good' : ''}`} data-testid="teacher-mode">{t('runsOn', { mode: t(MODE_LABEL[teacher.mode]) })}</span>}
-      </div>
+      <h1>{t('title')}</h1>
+      <p className="lead">{t('lead')}</p>
 
       {!enabled && (
         <section className="card notice">
@@ -193,22 +223,23 @@ export function TeacherPage() {
       )}
 
       <div className="teacher-layout">
-        <section className="card chat">
-          <div className="row between">
-            <div className="row">
-              <button type="button" className="btn primary" disabled={!enabled || busy} onClick={() => void run('evaluation')} data-testid="evaluate">{t('evaluate')}</button>
-              <button type="button" className="btn" disabled={!enabled || busy} onClick={() => void run('weekly')} data-testid="weekly">{t('weekly')}</button>
-            </div>
-            {messages.length > 0 && <button type="button" className="btn tiny" disabled={busy} onClick={() => void clearChat()}>{t('clearChat')}</button>}
+        <section className="card chat" aria-label={t('chatAria')}>
+          <div className="quick-actions">
+            <button type="button" className="btn primary" disabled={!enabled || busy} onClick={() => void run('evaluation')} data-testid="evaluate">{t('evaluate')}</button>
+            <button type="button" className="btn" disabled={!enabled || busy} onClick={() => void run('weekly')} data-testid="weekly">{t('weekly')}</button>
+            <p className="muted small quick-help">{t('quickHelp')}</p>
           </div>
-          <div className="messages" data-testid="messages">
+          <div
+            className="messages" data-testid="messages" ref={listRef} aria-live="polite" aria-busy={busy}
+            onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}
+          >
             {messages.length === 0 && !busy && (
               <p className="muted empty">
                 {t(enabled ? 'emptyEnabled' : 'emptyDisabled')}
               </p>
             )}
             {messages.map((m) => (
-              <div key={m.id} className={`msg ${m.role}`} data-role={m.role} data-kind={m.kind} data-tools={m.tools.join(',')}>
+              <div key={m.id} className={`msg ${m.role}`} data-id={m.id} data-role={m.role} data-kind={m.kind} data-tools={m.tools.join(',')}>
                 {m.role === 'assistant' ? <SafeMarkdown text={m.content} /> : <p>{m.content}</p>}
                 {m.role === 'assistant' && m.tools.length > 0 && (
                   <p className="msg-meta">
@@ -222,27 +253,50 @@ export function TeacherPage() {
               </div>
             ))}
             {busy && (
-              <div className="msg assistant pending">
+              <div className="msg assistant pending" data-testid="teacher-pending">
                 {draft && <SafeMarkdown text={draft} />}
                 {activity && <p className="activity"><i className="pulse" /> {t('teacherActivity', { activity })}</p>}
               </div>
             )}
-            {error && <div className="error-box" role="alert" data-testid="teacher-error">{error}</div>}
-            <div ref={endRef} />
+            {error && (
+              <div className="error-box teacher-problem" role="alert" data-testid="teacher-error">
+                <span>{error}</span>
+                {lastRequest.current && <button type="button" className="btn tiny" onClick={retry} data-testid="teacher-retry">{t('retry')}</button>}
+              </div>
+            )}
+            {stopped && !error && (
+              <p className="muted small teacher-problem" data-testid="teacher-stopped">
+                <span>{t('stopped')}</span>
+                {lastRequest.current && <button type="button" className="btn tiny" onClick={retry} data-testid="teacher-retry">{t('retry')}</button>}
+              </p>
+            )}
           </div>
+          {enabled && !busy && (
+            <div className="suggestions" data-testid="suggestions">
+              <span className="muted small">{t(messages.length ? 'suggestMore' : 'suggestTitle')}</span>
+              {SUGGESTIONS.map((k) => (
+                <button key={k} type="button" className="suggestion" onClick={() => send(t(k))} data-suggestion={k}>{t(k)}</button>
+              ))}
+            </div>
+          )}
           <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
             <textarea
               ref={inputRef} value={input} rows={2} placeholder={!enabled ? t('placeholderDisabled') : answering?.question ? t('placeholderAnswer', { question: answering.question }) : t('placeholder')} disabled={!enabled || busy} maxLength={4000}
+              aria-label={t('inputAria')} enterKeyHint="send"
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
               data-testid="chat-input"
             />
             {busy ? (
-              <button type="button" className="btn" onClick={() => abortRef.current?.abort()}>{t('cancel')}</button>
+              <button type="button" className="btn" onClick={() => abortRef.current?.abort()} data-testid="chat-stop">{t('cancel')}</button>
             ) : (
               <button type="submit" className="btn primary" disabled={!enabled || !input.trim()} data-testid="chat-send">{t('send')}</button>
             )}
           </form>
+          <div className="chat-foot">
+            <span className="muted small">{t('enterHint')}</span>
+            {messages.length > 0 && <button type="button" className="link-btn small" disabled={busy} onClick={() => void clearChat()} data-testid="clear-chat">{t('clearChat')}</button>}
+          </div>
         </section>
 
         <aside className="teacher-side">
@@ -290,10 +344,17 @@ export function TeacherPage() {
         <p className="muted small">{t('feedbackIntro', { source: t(enabled ? 'feedbackSourceTeacher' : 'feedbackSourceAuto') })}</p>
         {feedback.length === 0 ? <p className="muted small">{t('feedbackEmpty')}</p> : (
           <div className="feedback-list">
-            {feedback.map((f) => <FeedbackCard key={f.id} feedback={f} teacherEnabled={enabled} onSeen={() => void markSeen(f)} compact />)}
+            {shownFeedback.map((f) => <FeedbackCard key={f.id} feedback={f} teacherEnabled={enabled} onSeen={() => void markSeen(f)} compact />)}
           </div>
         )}
+        {feedback.length > FEEDBACK_SHOWN && (
+          <button type="button" className="btn tiny" onClick={() => setAllFeedback((v) => !v)} data-testid="feedback-more">
+            {allFeedback ? t('feedbackLess') : t('feedbackAll', { n: feedback.length })}
+          </button>
+        )}
       </section>
+
+      {teacher && <p className={`muted small teacher-tech${enabled ? '' : ' off'}`} data-testid="teacher-mode">{t('runsOn', { mode: t(MODE_LABEL[teacher.mode]) })}</p>}
     </div>
   );
 }

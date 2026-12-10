@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getScore } from '../../src/shared/curriculum';
 import { MidiKeyboardEmulator } from '../../tools/midi-keyboard-emulator';
-import { openNotebook, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
+import { openNotebook, openSettingsGroup, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
 
 const SUB = `e2e-pedal-${randomUUID()}`;
 let server: ServerHandle;
@@ -126,6 +126,7 @@ describe('sustain pedal and fermata with the MIDI keyboard emulator', () => {
     expect(await mon.getAttribute('data-pedal')).toBe('false');
     // the instrument profile explains it and offers the switch
     expect(await page.getByTestId('pedal-status').textContent()).toContain('P');
+    await openSettingsGroup(page, 'settings-instrument');
     await page.locator('[data-testid="pedal-mode"] [data-value="on"]').click();
     await expect.poll(async () => (await api('/state')).settings.pedalMode).toBe('on');
   });

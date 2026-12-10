@@ -518,13 +518,22 @@
 
 /* ---------------------------------------------------------------- gallery */
 .mascot-gallery .stage-box { display: grid; place-items: center; min-height: 270px; background: var(--accent-soft); border-radius: 18px; padding: 2.5rem 1rem 1rem; }
-.mascot-gallery .move-groups { display: grid; gap: 0.9rem; }
-.mascot-gallery .move-groups h3 { margin: 0 0 0.35rem; font-size: 0.95rem; }
+.mascot-gallery .move-groups { display: grid; gap: 1.1rem; }
+.mascot-gallery .move-groups section + section { border-top: 1px solid var(--border); padding-top: 0.9rem; }
+.mascot-gallery .move-groups h3 { margin: 0 0 0.45rem; font-size: 0.95rem; }
 .mascot-gallery .move-buttons { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .mascot-gallery .move-buttons .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .mascot-gallery .gallery-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 1.2rem; align-items: start; }
-.mascot-gallery .sticky-stage { position: sticky; top: 4.5rem; }
+.mascot-gallery .gallery-side { position: sticky; top: 4.5rem; display: grid; gap: 1rem; }
+.mascot-gallery .sticky-stage { padding: 0.8rem; }
+.mascot-gallery .sticky-stage .stage-box { margin: 0; }
+.mascot-gallery .gallery-controls .field:last-of-type { margin-bottom: 0.6rem; }
+.mascot-gallery .crumbs { margin: 0 0 0.3rem; font-size: 0.9rem; }
 @media (max-width: 760px) {
   .mascot-gallery .gallery-grid { grid-template-columns: 1fr; }
-  .mascot-gallery .sticky-stage { position: static; }
+  .mascot-gallery .gallery-side { display: contents; }
+  /* the mascot stays in view while the moves are tried further down */
+  .mascot-gallery .sticky-stage { position: sticky; top: 0.4rem; z-index: 4; padding: 0.4rem; }
+  .mascot-gallery .stage-box { min-height: 150px; padding: 1.4rem 0.5rem 0.4rem; }
+  .mascot-gallery .stage-box .mascot { width: 130px; height: 130px; }
 }

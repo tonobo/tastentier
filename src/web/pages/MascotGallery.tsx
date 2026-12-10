@@ -2,6 +2,7 @@
 // tests and for screenshots.
 
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Segmented } from '../components/bits';
 import { useT } from '../i18n';
 import { bus as inputBus } from '../midi/bus';
@@ -39,10 +40,12 @@ export function MascotGalleryPage() {
 
   return (
     <div className="page mascot-gallery" data-testid="mascot-gallery" data-move-count={MOVE_NAMES.length}>
+      <p className="crumbs"><Link to="/fortschritt">{t('backToProgress')}</Link></p>
       <h1>{t('galleryTitle')}</h1>
       <p className="muted">{t('galleryIntro')}</p>
       {setting === 'off' && <p className="notice-box small">{t('motionOffHint')}</p>}
       <div className="gallery-grid">
+        <div className="gallery-side">
         <section className="card sticky-stage">
           <div className="stage-box">
             <AnimatedMascot
@@ -50,6 +53,8 @@ export function MascotGalleryPage() {
               season={winter ? 'winter' : null} testId="gallery-mascot"
             />
           </div>
+        </section>
+        <section className="card gallery-controls">
           <div className="field">
             <span className="label">{t('stage')}</span>
             <Segmented label={t('stage')} testId="gallery-stage" value={String(stage)} onChange={(v) => setStage(Number(v))} options={[0, 1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n + 1) }))} />
@@ -68,9 +73,10 @@ export function MascotGalleryPage() {
             <button type="button" className="btn tiny" onClick={melody} data-testid="gallery-melody">{t('playNotes')}</button>
           </div>
         </section>
-        <div className="move-groups">
+        </div>
+        <div className="card move-groups">
           {CATEGORIES.map((c) => (
-            <section key={c} className="card" data-category={c}>
+            <section key={c} data-category={c}>
               <h3>{t(`cat${c}` as const)}</h3>
               <div className="move-buttons">
                 {MOVE_NAMES.filter((m) => MOVES[m].category === c).map((m) => {
@@ -87,7 +93,7 @@ export function MascotGalleryPage() {
               </div>
             </section>
           ))}
-          <section className="card">
+          <section data-category="reactions">
             <h3>{t('reactions')}</h3>
             <div className="move-buttons">
               {EVENT_NAMES.map((e) => (

@@ -57,7 +57,7 @@ describe.each(Object.entries(BUNDLES))('bundle %s', (_name, bundle) => {
     for (const lang of ['de', 'en'] as const) {
       for (const [key, m] of Object.entries(bundle[lang] as Record<string, Msg>)) {
         if (typeof m !== 'function') continue;
-        const params = { n: 1, day: 'x', min: 5, perWeek: '2' };
+        const params = { n: 1, day: 'x', min: 5, perWeek: '2', name: 'x' };
         const one = m(params);
         const many = m({ ...params, n: 3 });
         expect(one, key).not.toMatch(/\{\w+\}/);

@@ -95,14 +95,30 @@ export function SkillOverview() {
         </div>
       </div>
       {measured === 0 ? <p className="muted">{t('empty')}</p> : (
-        <div className="skill-groups">
-          {GROUPS.map((g) => (
-            <div key={g} className="skill-group">
-              <span className="label">{skillGroupLabel(g, lang)}</span>
-              <ul>{profile.skills.filter((s) => s.group === g).map((s) => <SkillRow key={s.id} skill={s} history={history} />)}</ul>
-            </div>
-          ))}
-        </div>
+        <>
+          {/* what is measured stays in view; skills without data yet are folded away, so the card shows what is there */}
+          <div className="skill-groups">
+            {GROUPS.filter((g) => profile.skills.some((s) => s.group === g && s.score !== null)).map((g) => (
+              <div key={g} className="skill-group">
+                <span className="label">{skillGroupLabel(g, lang)}</span>
+                <ul>{profile.skills.filter((s) => s.group === g && s.score !== null).map((s) => <SkillRow key={s.id} skill={s} history={history} />)}</ul>
+              </div>
+            ))}
+          </div>
+          {measured < profile.skills.length && (
+            <details className="skills-pending" data-testid="skills-pending">
+              <summary>{t('pendingSkills', { n: profile.skills.length - measured })}</summary>
+              <div className="skill-groups">
+                {GROUPS.filter((g) => profile.skills.some((s) => s.group === g && s.score === null)).map((g) => (
+                  <div key={g} className="skill-group">
+                    <span className="label">{skillGroupLabel(g, lang)}</span>
+                    <ul>{profile.skills.filter((s) => s.group === g && s.score === null).map((s) => <SkillRow key={s.id} skill={s} history={history} />)}</ul>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </>
       )}
       {profile.weakSpots.measures.length > 0 && (
         <div className="weak-spots" data-testid="weak-spots">

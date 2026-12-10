@@ -137,3 +137,9 @@ export async function openPracticeOptions(page: Page): Promise<void> {
   const more = page.getByTestId('controls-more');
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
 }
+
+/** Unfold a folded settings card (Settings: "settings-instrument", "settings-timing") – like a learner clicking its title. */
+export async function openSettingsGroup(page: Page, testId: string): Promise<void> {
+  const group = page.getByTestId(testId);
+  if ((await group.getAttribute('open')) === null) await group.locator('summary').click();
+}

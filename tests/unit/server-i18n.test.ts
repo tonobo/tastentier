@@ -98,6 +98,24 @@ describe('teacher prompts', () => {
     expect(teacherSystemPrompt('en')).toMatch(/bar \(not measure\)/);
     expect(teacherSystemPrompt()).toBe(teacherSystemPrompt(DEFAULT_LANG));
   });
+
+  it('asks for short, practical chat answers that name the places of the app in the learner language', () => {
+    for (const lang of ['de', 'en'] as const) {
+      const p = teacherSystemPrompt(lang);
+      expect(p).toMatch(/# Chat answers/);
+      expect(p).toMatch(/Start with the answer itself/);
+      expect(p).toMatch(/at most 3–5 numbered steps/);
+      expect(p).toMatch(/Usually 40–120 words/);
+    }
+    expect(teacherSystemPrompt('de')).toMatch(/Heute, Lernpfad, Trainer, Stücke, Lehrer/);
+    expect(teacherSystemPrompt('en')).toMatch(/Today, Path, Trainers, Pieces, Teacher/);
+    // the session review in the chat is short and in three parts; the stored feedback is still written
+    for (const lang of ['de', 'en'] as const) {
+      expect(evaluationPrompt(lang)).toMatch(/give_feedback/);
+      expect(evaluationPrompt(lang)).toMatch(/what went well.*the one thing to work on.*what is up tomorrow/s);
+      expect(evaluationPrompt(lang)).toMatch(/About 150 words at most/);
+    }
+  });
   it('job and chat prompts name the language to write in', () => {
     expect(sessionReviewPrompt({ a: 1 }, 'de')).toMatch(/Write everything the learner will read in German/);
     expect(sessionReviewPrompt({ a: 1 }, 'en')).toMatch(/Write everything the learner will read in English/);

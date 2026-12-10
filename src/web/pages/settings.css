@@ -1,0 +1,44 @@
+/* Settings page (scoped to .settings): connection checklist first, rarely needed sections folded. */
+.settings > .card, .settings > .account { margin-bottom: 1rem; }
+.settings h2 { margin-bottom: 0.7rem; }
+
+/* MIDI: three steps, ticked off as they happen */
+.settings .setup-steps { list-style: none; margin: 0 0 0.6rem; padding: 0; display: grid; gap: 0.55rem; }
+.settings .setup-steps li { display: flex; gap: 0.7rem; align-items: flex-start; }
+.settings .setup-steps .step-mark {
+  flex: none; display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 999px;
+  border: 1.5px solid var(--border); color: var(--ink-3); font-size: 0.85rem; font-weight: 650;
+}
+.settings .setup-steps li.done .step-mark { background: var(--good-soft); border-color: var(--good); color: var(--good); }
+.settings .setup-steps .step-title { line-height: 1.7rem; }
+.settings .setup-steps li.done .step-title { color: var(--ink-2); }
+.settings .setup-steps p { margin: 0.15rem 0 0; }
+.settings .midi-summary { color: var(--ink-2); margin: 0 0 0.4rem; }
+.settings .midi-summary .ready-text { color: var(--good); }
+.settings .device-field { margin: 0.6rem 0 0; }
+
+/* small inline help that opens on demand */
+.settings .inline-help > summary { cursor: pointer; color: var(--accent-strong); font-size: 0.9rem; font-weight: 560; padding: 0.2rem 0; }
+.settings .inline-help[open] > summary { margin-bottom: 0.3rem; }
+
+/* folded cards: title + current state while closed */
+.settings .settings-group { padding-block: 0; }
+.settings .settings-group > summary {
+  cursor: pointer; list-style: none; display: grid; grid-template-columns: 1fr auto; column-gap: 0.8rem; align-items: center;
+  padding: 0.95rem 0; min-height: 44px;
+}
+.settings .settings-group > summary::-webkit-details-marker { display: none; }
+.settings .settings-group > summary::after {
+  content: ''; grid-column: 2; grid-row: 1 / span 2; width: 0.55rem; height: 0.55rem; margin-right: 0.2rem;
+  border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); transform: rotate(45deg); transition: transform 0.15s;
+}
+.settings .settings-group[open] > summary::after { transform: rotate(-135deg); }
+.settings .settings-group .group-title { font-family: var(--font-display); font-size: 1.2rem; font-weight: 650; color: var(--ink); }
+.settings .settings-group .group-state { grid-column: 1; }
+.settings .settings-group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.settings .settings-group .group-body { padding-bottom: 1.1rem; }
+.settings .settings-group .instrument-profile { border-top: 0; margin-top: 0; padding-top: 0; }
+
+.settings .teacher-tech { margin-top: 0.8rem; padding-top: 0.6rem; border-top: 1px solid var(--border); }
+.settings .check-row { display: flex; gap: 0.55rem; align-items: flex-start; margin-bottom: 0.45rem; }
+.settings .check-row input { margin-top: 0.2rem; flex: none; }

@@ -424,10 +424,10 @@ describe('switching the language at runtime', () => {
     await nav('Einstellungen', 'settings');
     const de = await readableText(page, '[data-testid="settings"]');
     await choose('en');
-    await page.waitForFunction(() => document.querySelector('[data-testid="settings"] h2')?.textContent === 'Instrument (MIDI input)');
+    await page.waitForFunction(() => document.querySelector('[data-testid="settings"] h2')?.textContent === 'Connect your instrument');
     await expectEnglishPage(page, 'Settings switched in place');
     await choose('de');
-    await page.waitForFunction(() => document.querySelector('[data-testid="settings"] h2')?.textContent !== 'Instrument (MIDI input)');
+    await page.waitForFunction(() => document.querySelector('[data-testid="settings"] h2')?.textContent !== 'Connect your instrument');
     expect(await readableText(page, '[data-testid="settings"]')).toBe(de);
   });
 });
