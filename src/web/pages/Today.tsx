@@ -13,6 +13,7 @@ import { useLang, useT } from '../i18n';
 import { rich } from '../lib/rich';
 import { useApp, useDataLang } from '../state';
 import { todayMsg } from './Today.i18n';
+import { NextSongs, Welcome } from './TodayParts';
 
 /**
  * Where a plan block leads. The block says how the practice page should open, so plan and page agree:
@@ -133,6 +134,15 @@ export function TodayPage() {
     waiting: review === 'waiting', tip: feedback?.tips[0]?.text ?? null,
   });
 
+  // first visit: a short welcome instead of the instrument tile, until it is finished or practice has begun
+  const showWelcome = state.firstVisit && !state.settings.welcomeDone;
+  const linkFor = (item: PlanItem) => planLink(item, !!(item.ref.type === 'score' && state.pieces[item.ref.id]?.learnDone));
+  // two "new" blocks of the same lesson carry the same title: then the piece names tell them apart
+  const titleCount = new Map<string, number>();
+  for (const i of items) titleCount.set(i.title, (titleCount.get(i.title) ?? 0) + 1);
+  const connected = midi.activeInputs.length > 0;
+  const showInstrument = !showWelcome && !(connected && state.settings.calibratedAt);
+
   const toggle = async (item: PlanItem) => {
     try {
       setPlan(await api.setPlanItem(item.id, !item.done));
@@ -160,7 +170,7 @@ export function TodayPage() {
           <h1>{state.user.name ? t('helloName', { name: state.user.name.split(/[\s@]/)[0]! }) : t('hello')}</h1>
           {!state.user.name && <p className="muted small"><Link to="/einstellungen">{t('askName')}</Link></p>}
           <p className="mascot-line" data-testid="mascot-line" data-from={feedback?.tips[0] ? 'feedback' : 'template'}>{t('quoted', { text: mascotSays })}</p>
-          <p className="muted small">{mascot.name} · {mascot.accessory}{mascot.nextAt !== null ? ` · ${t('toNextStage', { n: mascot.toNext })}` : ''}</p>
+          <p className="muted small mascot-meta">{mascot.name}{mascot.nextAt !== null ? ` · ${t('toNextStage', { n: mascot.toNext })}` : ''}</p>
         </div>
         <div className="hero-streak" data-testid="streak" data-week-days={streak.thisWeek} data-total-days={streak.totalDays} data-total-minutes={streak.totalMinutes} data-practised-today={String(streak.practisedToday)} data-goal-today={String(streak.goalReachedToday)}>
           <div className="week">
@@ -176,9 +186,11 @@ export function TodayPage() {
             {streak.weekStreak > 0 && <> · {t('weeksInRow', { n: streak.weekStreak })}</>}
           </p>
           {streak.goalReachedToday && <p className="small week-goal-banner good" data-testid="week-goal">{t('weekGoalBanner', { n: streak.weeklyGoal })}</p>}
-          <p className="muted small">{t('practiceDays', { n: streak.totalDays })} · {t('activeMinutes', { n: streak.totalMinutes })}</p>
+          {streak.totalDays > 0 && <p className="muted small">{t('practiceDays', { n: streak.totalDays })} · {t('activeMinutes', { n: streak.totalMinutes })}</p>}
         </div>
       </section>
+
+      {showWelcome && <Welcome firstLink={next ? linkFor(next) : '/lernpfad'} />}
 
       {(feedback || review !== 'idle') && (
         <section className="card feedback-card" data-testid="today-feedback" data-review={review} aria-live="polite">
@@ -227,18 +239,17 @@ export function TodayPage() {
               {plan ? <>{t('planMinutes', { n: totalMin })} · {t(plan.source === 'teacher' ? 'planByTeacher' : 'planAuto')}</> : t('planLoading')}
             </p>
           </div>
-          <div className="row">
-            {next && <Link className="btn primary" to={planLink(next, !!(next.ref.type === 'score' && state.pieces[next.ref.id]?.learnDone))} data-testid="continue">{t(doneCount ? 'continuePractice' : 'letsGo')}</Link>}
-            <button type="button" className="btn tiny" onClick={() => void regenerate()} title={t('regenerateTitle')}>{t('regenerate')}</button>
-          </div>
+          {next && <Link className={`btn${showWelcome ? '' : ' primary'}`} to={linkFor(next)} data-testid="continue">{t(doneCount ? 'continuePractice' : 'letsGo')}</Link>}
         </div>
         {plan?.message && <p className="plan-message">{plan.message}</p>}
         {plan?.notes && plan.notes.length > 0 && (
           <ul className="plan-notes small" data-testid="plan-notes">{plan.notes.map((n) => <li key={n}>{n}</li>)}</ul>
         )}
         <ol className="plan-items">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const p = item.ref.type === 'score' ? state.pieces[item.ref.id] : undefined;
+            const byPiece = item.targetScoreId && (titleCount.get(item.title) ?? 0) > 1;
+            const sameReason = idx > 0 && item.reason === items[idx - 1]!.reason;
             return (
               <li key={item.id} className={item.done ? 'done' : ''} data-testid="plan-item" data-kind={item.kind} data-done={String(item.done)} data-ref={`${item.ref.type}:${item.ref.id}`} data-minutes={item.minutes} data-link={planLink(item, !!p?.learnDone)}>
                 <label className="check">
@@ -247,14 +258,15 @@ export function TodayPage() {
                 <div className="plan-body">
                   <div className="plan-title">
                     <span className={`tag kind-${item.kind}`}>{planKindLabel(item.kind, lang)}</span>
-                    <strong>{item.title}</strong>
+                    <strong>{byPiece ? scoreTitle(item.targetScoreId!) : item.title}</strong>
                     {p && <Stars n={p.stars} size={14} />}
                     <span className="muted small">{item.minutes} min{item.tempoPct ? ` · ${item.tempoPct} %` : ''}</span>
                   </div>
+                  {byPiece && <p className="small muted plan-from">{t('pieceFromLesson', { lesson: item.title })}</p>}
                   <p className="small">{item.instruction}</p>
-                  {item.reason && <p className="small muted plan-reason" data-testid="plan-reason" data-why={t('why')}>{item.reason}</p>}
+                  {item.reason && !sameReason && <p className="small muted plan-reason" data-testid="plan-reason" data-why={t('why')}>{item.reason}</p>}
                 </div>
-                <Link className="btn tiny" to={planLink(item, !!p?.learnDone)}>{t(item.done ? 'again' : 'start')}</Link>
+                <Link className={`btn tiny${item === next ? ' primary-soft' : ''}`} to={planLink(item, !!p?.learnDone)}>{t(item.done ? 'again' : 'start')}</Link>
               </li>
             );
           })}
@@ -267,7 +279,15 @@ export function TodayPage() {
           </div>
         )}
         {!planDone && items.length > 3 && doneCount === 3 && <p className="muted small">{t('threeDone')}</p>}
+        {plan && (
+          <p className="plan-foot muted small">
+            {t('planRegenerateHint')}
+            <button type="button" className="btn tiny ghost" onClick={() => void regenerate()} title={t('regenerateTitle')} data-testid="plan-regenerate">{t('regenerate')}</button>
+          </p>
+        )}
       </section>
+
+      <NextSongs />
 
       <div className="grid two">
         {boss && (
@@ -282,9 +302,9 @@ export function TodayPage() {
             <Link className="btn tiny" to={`/ueben/${boss}`}>{t('open')}</Link>
           </section>
         )}
-        <section className="card">
+        {showInstrument && <section className="card" data-testid="today-instrument">
           <span className="tile-kicker">{t('instrument')}</span>
-          {midi.activeInputs.length > 0 ? (
+          {connected ? (
             <>
               <h2>{midi.activeInputs.map((p) => p.name).join(', ')}</h2>
               <p className="small muted">{state.settings.calibratedAt ? t('connectedCalibrated', { ms: Math.round(state.settings.latencyMs) }) : t('connectedUncalibrated')}</p>
@@ -299,7 +319,7 @@ export function TodayPage() {
               <Link className="btn tiny" to="/einstellungen">{t('settings')}</Link>
             </>
           )}
-        </section>
+        </section>}
         {teacher && (
           <section className="card">
             <span className="tile-kicker">{t('teacher')}</span>

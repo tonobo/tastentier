@@ -117,19 +117,30 @@ describe('app shell and learner pages in English', () => {
     expect(await page.locator('.hero-streak .day span').allTextContents()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
     const streak = await text(page, '[data-testid="streak"]');
     expect(streak).toContain('0 of 5 days this week');
-    expect(streak).toContain('0 practice days · 0 minutes of active practice');
+    // no "0 practice days" on the first day: the totals appear once there is something to count
+    expect(streak).not.toContain('practice days');
     expect(german(streak)).toEqual([]);
     const head = await text(page, '[data-testid="plan"] .section-head');
     expect(head).toContain('Today’s plan');
     expect(head).toMatch(/\d+ minutes · put together automatically/);
     expect(head).toContain('Let’s go');
-    expect(head).toContain('Regenerate');
     expect(german(head)).toEqual([]);
+    expect(await text(page, '[data-testid="plan"] .plan-foot')).toMatch(/^Plan does not suit you\?\s+Regenerate$/);
     expect(await page.getByTestId('plan-item').first().locator('a.btn').textContent()).toBe('Start');
     expect(await page.getByTestId('plan-item').first().locator('input').getAttribute('aria-label')).toMatch(/ done$/);
+    // first visit: the welcome takes the place of the instrument tile
+    const welcome = await text(page, '[data-testid="welcome"]');
+    expect(welcome).toContain('Welcome to Tastentier!');
+    expect(welcome).toContain('What should we call you?');
+    expect(welcome).toContain('The on-screen keyboard and the computer keyboard work too.');
+    expect(welcome).toContain('Start the first lesson');
+    expect(german(welcome)).toEqual([]);
+    const songs = await text(page, '[data-testid="today-songs"]');
+    expect(songs).toContain('These songs are coming next');
+    expect(songs).toMatch(/Unit 2 · lesson “/);
+    expect(german(songs.replace(/Zwillinge und Drillinge|Kleines Lamm|Freude, schöner Götterfunken/g, ''))).toEqual([]);
     const tiles = await page.locator('.today .grid.two').innerText();
-    expect(tiles).toContain('No instrument connected');
-    expect(tiles).toContain('Until then everything works with the on-screen keyboard and the computer keyboard');
+    expect(tiles).not.toContain('No instrument connected');
     expect(tiles).toContain('Automatic guidance');
     expect(tiles).toContain('View feedback');
     expect(german(tiles)).toEqual([]);
@@ -363,6 +374,7 @@ describe('login, setup and account pages in English', () => {
     await page.goto(`${server.url}/einstellungen`);
     await page.getByTestId('user-admin').waitFor();
     await page.getByTestId('user-row-chef').waitFor();
+    await page.getByTestId('password-details').locator('summary').click();
     const account = await text(page, '[data-testid="account-section"]');
     expect(account).toContain('Account');
     expect(account).toContain('Signed in as chef · admin account');

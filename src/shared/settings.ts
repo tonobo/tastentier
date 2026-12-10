@@ -40,12 +40,14 @@ export interface Settings {
   pedalMode: 'auto' | 'on' | 'off';
   /** how lively the mascot is: every move, faces and poses only, or a still picture */
   mascotMotion: 'full' | 'reduced' | 'off';
+  /** the first-run welcome on the start page was finished or put aside */
+  welcomeDone: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   language: null, naming: 'de', dailyMinutes: 20, weeklyGoal: 5, latencyMs: 0, calibratedAt: null, output: 'audio', midiOutChannel: 1,
   metronomeVolume: 0.7, bossId: null, autoWeekly: true, autoReview: true, goals: '', name: '',
-  instrumentLow: 21, instrumentHigh: 108, velocityMode: 'auto', velocityDetected: null, pedalMode: 'auto', mascotMotion: 'full',
+  instrumentLow: 21, instrumentHigh: 108, velocityMode: 'auto', velocityDetected: null, pedalMode: 'auto', mascotMotion: 'full', welcomeDone: false,
 };
 
 export function mergeSettings(stored: unknown): Settings {

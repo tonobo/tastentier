@@ -525,6 +525,18 @@ describe.skipIf(!hasDb)('HTTP API against PostgreSQL', () => {
     expect(auto.body.newMilestones.map((m: { id: string }) => m.id)).toContain('dynamik');
   });
 
+  it('remembers that the first-run welcome is done (default: not yet) and rejects non-booleans', async () => {
+    const u = newUser();
+    const state = await call('GET', '/api/state', u.headers);
+    expect(state.body.settings.welcomeDone).toBe(false);
+    expect(state.body.firstVisit).toBe(true);
+    const saved = await call('PUT', '/api/settings', u.headers, { welcomeDone: true, name: 'Kim' });
+    expect(saved.status).toBe(200);
+    expect(saved.body.settings).toMatchObject({ welcomeDone: true, name: 'Kim' });
+    expect((await call('GET', '/api/state', u.headers)).body.user.name).toBe('Kim');
+    expect((await call('PUT', '/api/settings', u.headers, { welcomeDone: 'yes' })).status).toBe(400);
+  });
+
   it('stores the mascot animation setting (default full) and rejects unknown values', async () => {
     const u = newUser();
     const state = await call('GET', '/api/state', u.headers);

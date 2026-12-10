@@ -5,7 +5,12 @@
 .auth-brand .b-fill { fill: var(--accent); }
 .auth-brand .b-ink { fill: var(--accent-ink); }
 .auth-brand .b-keys { fill: #fff; stroke: var(--accent-ink); stroke-width: 1.2; }
-.auth-card h1 { font-size: 1.2rem; margin: 0 0 0.4rem; text-align: center; }
+.auth-head { display: grid; justify-items: center; gap: 0.2rem; margin-bottom: 0.6rem; }
+.auth-head .auth-brand { margin-bottom: 0; }
+.auth-tagline { text-align: center; margin: 0; }
+.auth-show { display: inline-flex; align-items: center; gap: 0.45rem; margin: -0.3rem 0 0.9rem; color: var(--ink-2); cursor: pointer; }
+.auth-card .error-box { margin-top: 0; }
+.auth-card h1 { font-size: 1.3rem; margin: 0.9rem 0 0.4rem; text-align: center; }
 .auth-card .btn.primary { width: 100%; justify-content: center; }
 .auth-switch { text-align: center; margin: 0.9rem 0 0; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent-strong); text-decoration: underline; cursor: pointer; font: inherit; }
@@ -21,6 +26,11 @@ input[type='password'] {
 .account-users .btn + .btn { margin-left: 0.35rem; }
 .account-form { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-items: end; margin-top: 0.8rem; }
 .account-form .field { margin-bottom: 0; }
+/* rarely needed forms stay folded */
+.account-details { border-top: 1px solid var(--border); padding-top: 0.6rem; margin: 0.8rem 0; }
+.account-details > summary { cursor: pointer; font-weight: 600; min-height: 2.2rem; display: flex; align-items: center; }
+.account-details[open] > summary { margin-bottom: 0.2rem; }
+@media (max-width: 720px), (pointer: coarse) { .account-details > summary { min-height: 44px; } }
 
 @media (max-width: 640px) {
   /* 16px keeps iOS from zooming into the focused field */

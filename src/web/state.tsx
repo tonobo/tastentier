@@ -45,7 +45,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const toast = useCallback((t: Omit<Toast, 'id'>) => {
     const id = nextId.current++;
     setToasts((ts) => [...ts, { ...t, id }]);
-    window.setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), t.kind === 'milestone' ? 7000 : 4500);
+    window.setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), t.kind === 'milestone' || t.kind === 'error' ? 7000 : 4500);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -134,6 +134,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [state, plan, teacher, refresh, refreshPlan, saveSettings, toast, celebrate, lang]);
 
+  const dismiss = (id: number) => setToasts((ts) => ts.filter((x) => x.id !== id));
+  const closeLabel = t('close');
   if (!value) {
     return (
       <div className="boot">
@@ -154,9 +156,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`} data-testid={`toast-${t.kind}`}>
+          <div key={t.id} className={`toast ${t.kind}`} data-testid={`toast-${t.kind}`} role={t.kind === 'error' ? 'alert' : undefined}>
             <strong>{t.title}</strong>
             {t.text && <span>{t.text}</span>}
+            <button type="button" className="toast-close" aria-label={closeLabel} onClick={() => dismiss(t.id)} data-testid="toast-close" />
           </div>
         ))}
       </div>
