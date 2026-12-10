@@ -18,7 +18,7 @@ import {
 } from '../../shared/score';
 import { api, type AttemptListItem, type AttemptOutcome, type LearnResult } from '../api';
 import { out, resumeAudio, Scheduler } from '../audio/output';
-import { Ladder, Segmented, Stars } from '../components/bits';
+import { Ladder, noteText, Segmented, Stars } from '../components/bits';
 import { instrumentRange } from '../../shared/settings';
 import { Keyboard, RangeHint, keyboardRange, type KeyHint } from '../components/Keyboard';
 import { ScoreLegend, ScoreView, type ExtraMark, type NoteMark, type ScoreViewHandle } from '../components/ScoreView';
@@ -99,7 +99,7 @@ function QuickGuide({ guided }: { guided: boolean }) {
         <div><dt>{t('guideLearnTerm')}</dt><dd>{t('guideLearnText')} {guided ? t('guideLearnGuided') : t('guideLearnUnguided')}</dd></div>
         <div><dt>{t('guidePlayTerm')}</dt><dd>{t('guidePlayText')}</dd></div>
         <div><dt>{t('guideDigitsTerm')}</dt><dd>{t('guideDigitsText')}</dd></div>
-        <div><dt>♩ = 60</dt><dd>{t('guideTempoText')}</dd></div>
+        <div><dt>{noteText('♩ = 60')}</dt><dd>{t('guideTempoText')}</dd></div>
         <div><dt>{t('guideLadderTerm')}</dt><dd>{t('guideLadderText')}</dd></div>
         <div><dt>{t('guideLoopTerm')}</dt><dd>{t('guideLoopText')}</dd></div>
         <div><dt>{t('guideDemoTerm')}</dt><dd>{t('guideDemoText')}</dd></div>
@@ -784,7 +784,7 @@ function Practice({ score }: { score: Score }) {
           <h1>{score.title}</h1>
           <p className="muted small">
             {score.composer ? `${score.composer} · ` : ''}
-            {t('headMeta', { beats: score.timeSig[0], unit: score.timeSig[1], tempo: score.tempo })}
+            {noteText(t('headMeta', { beats: score.timeSig[0], unit: score.timeSig[1], tempo: score.tempo }))}
             {info ? ` · ${scoreKindLabel(info.kind, lang)}` : ''}
           </p>
         </div>
@@ -823,7 +823,7 @@ function Practice({ score }: { score: Score }) {
         )}
         <div className="control grow tempo">
           <label className="label" htmlFor="tempo">
-            {t('tempo')} <strong data-testid="tempo-value">{t('pct', { n: tempoPct })}</strong> <span className="muted">(♩ = {Math.round(bpm)})</span>
+            {t('tempo')} <strong data-testid="tempo-value">{t('pct', { n: tempoPct })}</strong> <span className="muted">({noteText(`♩ = ${Math.round(bpm)}`)})</span>
           </label>
           <div className="tempo-row">
             <input id="tempo" type="range" min={40} max={150} step={5} value={tempoPct} disabled={busy || mode === 'learn'} onChange={(e) => setTempoPct(Number(e.target.value))} data-testid="tempo" />

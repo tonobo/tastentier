@@ -1,9 +1,30 @@
 import { marked } from 'marked';
-import { useMemo } from 'react';
+import { Fragment, useMemo, type ReactNode } from 'react';
 import { formatDate, type Lang } from '../../shared/i18n/core';
 import { CLEAN_RUNS_PER_STEP, LADDER, type PieceProgress } from '../../shared/progress';
 import { currentLang, useT } from '../i18n';
 import { bitsMsg } from './components.i18n';
+
+/**
+ * A text with the quarter-note sign of tempo marks ("♩ = 92"): the sign is drawn, because the character comes
+ * from whatever fallback font has it – often a wide one that leaves a gap before the "=". The character stays in
+ * the text for screen readers and copying.
+ */
+export function noteText(text: string): ReactNode {
+  const parts = text.split('♩');
+  if (parts.length === 1) return text;
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && (
+        <span className="note-glyph">
+          <span className="visually-hidden">♩</span>
+          <svg viewBox="0 0 8 16" aria-hidden="true"><ellipse cx="3.3" cy="12.9" rx="3.1" ry="2.2" transform="rotate(-22 3.3 12.9)" /><rect x="5.5" y="1.2" width="1.1" height="11.6" rx="0.5" /></svg>
+        </span>
+      )}
+      {part}
+    </Fragment>
+  ));
+}
 
 export function Stars({ n, size = 18 }: { n: number; size?: number }) {
   const t = useT(bitsMsg);
