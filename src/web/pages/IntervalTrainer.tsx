@@ -17,6 +17,7 @@ import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { mascotDrillResult } from '../mascot/hooks';
 import { intervalMsg, trainerMsg } from './trainers.i18n';
+import { HowTo, markHowToSeen, RoundProgress, TrainerHead } from './trainerParts';
 
 /** Interval sizes with a reading hint (how the two notes sit on lines and spaces). */
 const INTERVAL_HINT = { 2: 'hint2', 3: 'hint3', 4: 'hint4', 5: 'hint5', 6: 'hint6', 8: 'hint8' } as const;
@@ -74,6 +75,7 @@ export function IntervalTrainer() {
   );
 
   const startRound = (m: IntervalMode = mode) => {
+    markHowToSeen(`intervalle-${m}`);
     run.current.startedAt = performance.now();
     run.current.items = [];
     // what went wrong in the last round stays a little more frequent
@@ -190,10 +192,9 @@ export function IntervalTrainer() {
       data-answer={answer ?? ''} data-pitches={q ? q.pitches.join(',') : ''} data-melodic={q ? String(q.melodic) : ''} data-total={tally.total} data-correct={tally.correct} data-saved={String(saved)}
       data-options={q ? q.options.join(',') : ''}
     >
-      <div className="crumbs"><Link to="/trainer">{tt('crumb')}</Link></div>
-      <h1>{t('title')}</h1>
+      <TrainerHead title={t('title')} lead={q ? undefined : t(mode === 'akkorde' ? 'leadChords' : 'lead')} />
       {bias?.reason && <p className="small coach-note" data-testid="coach-bias">{bias.reason}</p>}
-      <div className="row">
+      <div className="row mode-switch">
         <Segmented
           label={t('modeAria')} value={mode} testId="intervals-mode"
           onChange={(k) => { setMode(k); setQ(null); setStep('name'); }}
@@ -206,9 +207,6 @@ export function IntervalTrainer() {
 
       {!q && available && (
         <section className="card">
-          <p>
-            {t(mode === 'akkorde' ? 'introChords' : 'introIntervals')}
-          </p>
           <p className="muted small" data-testid="intervals-scope">
             {tt('included', {
               list: mode === 'intervalle'
@@ -216,16 +214,22 @@ export function IntervalTrainer() {
                 : [...new Set(chordPool(gate.unlocked).map((c) => chordSymbolName(c.symbol, naming)))].join(', '),
             })}
           </p>
+          <div className="intro-actions">
+            <button type="button" className="btn primary big" onClick={() => startRound()} data-testid="intervals-start">{t('startRound', { n: ROUND })}</button>
+          </div>
+          <HowTo
+            key={mode} kind={`intervalle-${mode}`} answer="buttons-keys"
+            steps={mode === 'akkorde' ? [t('chordStep1'), t('chordStep2'), t('chordStep3')] : [t('step1'), t('step2'), t('step3')]}
+          />
           <LockedStages stages={lockedHere} onOpen={gate.open} />
-          <button type="button" className="btn primary big" onClick={() => startRound()} data-testid="intervals-start">{t('startRound', { n: ROUND })}</button>
         </section>
       )}
 
       {q && step !== 'summary' && mini && (
         <>
-          <div className="progress-bar"><i style={{ width: `${(tally.total / ROUND) * 100}%` }} /></div>
+          <RoundProgress done={tally.total} total={ROUND} />
           <section className={`card flash-card ${step === 'done' ? (run.current.flawless ? 'correct' : 'wrong') : ''}`}>
-            <ScoreView score={mini} compact hideTime showFingering={false} maxWidth={q.melodic ? 300 : 230} />
+            <ScoreView score={mini} naming={naming} compact hideTime showFingering={false} maxWidth={q.melodic ? 300 : 230} showNoteNames={step === 'done'} nameStyle="octave" />
             <div className="options" role="group" aria-label={tt('answerAria')}>
               {q.options.map((o) => (
                 <button
@@ -253,9 +257,11 @@ export function IntervalTrainer() {
           <ul className="pairs" data-testid="intervals-groups">
             {groups.map((g) => <li key={g.group} data-group={g.group}>{t('groupResult', { label: groupLabel(g.group), correct: g.correct, seen: g.seen })}{g.correct < g.seen ? t('comesMoreOften') : ''}</li>)}
           </ul>
-          <div className="row">
+          <p className="next-step" data-testid="intervals-next-step">{t(groups.some((g) => g.correct < g.seen) ? 'nextWeak' : 'nextGood')}</p>
+          <div className="next-actions">
             <button type="button" className="btn primary" onClick={() => startRound()}>{tt('anotherRound')}</button>
-            <Link className="btn" to="/trainer">{tt('back')}</Link>
+            {!groups.some((g) => g.correct < g.seen) && <Link className="btn" to="/trainer/blattspiel">{t('toSightread')}</Link>}
+            <Link className="btn" to="/trainer">{tt('toTrainers')}</Link>
           </div>
         </section>
       )}

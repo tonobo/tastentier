@@ -202,7 +202,11 @@ describe('practice page and trainers in English', () => {
     expect(await page.locator('.crumbs').textContent()).toBe('Trainers');
     expect(await page.getByTestId('rhythm-count-hint').textContent()).toMatch(/^♩ = 60 · count out loud “.+”$/);
     expect(await page.getByTestId('rhythm-stage').locator('.label').textContent()).toBe('Stage 1 of 7 · 0/3 patterns clean at the first attempt');
-    expect(await page.getByTestId('rhythm-levels').locator('button').first().textContent()).toBe('Stage 1');
+    // only one stage is open: no stage picker, the stage box says where you are
+    expect(await page.getByTestId('rhythm-levels').count()).toBe(0);
+    expect(await page.getByTestId('trainer-lead').textContent()).toContain('Reading rhythm');
+    expect(await page.getByTestId('trainer-howto').locator('summary').textContent()).toBe('How it works');
+    expect(await page.getByTestId('answer-with').textContent()).toBe('Tap on any key of your piano.');
     expect(await page.getByTestId('rhythm-start').textContent()).toBe('Start');
     expect(await page.getByTestId('rhythm-stage').innerText()).toContain('Quarter and half notes');
     await expectEnglishPage(page, 'Rhythm trainer');
@@ -232,7 +236,10 @@ describe('practice page and trainers in English', () => {
     await waitAttr(page, 'reading', 'data-locked', (v) => v === 'false');
     expect(await page.getByRole('heading', { level: 1 }).textContent()).toBe('Note-reading trainer');
     const intro = (await page.locator('.trainer .card').first().textContent())!;
-    expect(intro).toContain('A note appears – play the matching key, in the right octave.');
+    expect(intro).toContain('A note appears on the staff.');
+    expect(intro).toContain('Play the matching key – in the right octave.');
+    expect(await page.getByTestId('trainer-lead').textContent()).toContain('Read instead of playing from memory');
+    expect((await page.getByTestId('reading-mode').locator('button').allTextContents())).toEqual(['Notes', '♯ ♭ Black keys']);
     expect(intro).toContain('Stage 1 of 7');
     expect(intro).toMatch(/\d+ cards? due/);
     expect(intro).toContain('best streak: 0 right in a row');
@@ -248,7 +255,8 @@ describe('practice page and trainers in English', () => {
       const pitch = Number(await el.getAttribute('data-pitch'));
       if (i === 0) {
         expect(await page.locator('.flash-msg').textContent()).toBe('Which key?');
-        expect(await page.locator('.progress-bar').getAttribute('aria-label')).toBe('Note 1 of 10');
+        expect(await page.locator('.progress-bar').getAttribute('aria-label')).toBe('1 of 10');
+        expect(await page.getByTestId('round-progress').textContent()).toBe('1 of 10');
       }
       await sleep(150);
       if (i === 2) {
@@ -272,7 +280,10 @@ describe('practice page and trainers in English', () => {
     expect(facts[2]).toMatch(/^Streak\d+ \(best \d+\)$/);
     expect(await page.getByTestId('reading-pairs').textContent()).toMatch(/Mixed up \(wanted ↔ played\).*\(treble\) ↔ /);
     expect(await page.getByTestId('reading-again').textContent()).toBe('Another round');
-    expect(await summary.getByRole('link').textContent()).toBe('To today’s plan');
+    expect(await summary.getByRole('link', { name: 'To today’s plan' }).count()).toBe(1);
+    // 90 % right: the next step is reading a new line
+    expect(await page.getByTestId('reading-next').textContent()).toBe('Well read! Now put it to use: play a new line at sight.');
+    expect(await page.getByTestId('reading-to-sightread').textContent()).toBe('To sight-reading');
     await expectEnglishPage(page, 'Reading trainer summary');
   });
 

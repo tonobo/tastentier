@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { scoreAttempt } from '../../shared/engine/attempt';
 import type { PlayResult } from '../../shared/engine/play';
 import { drillStages, stageStatus } from '../../shared/gating';
@@ -18,6 +17,7 @@ import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { mascotDrillResult } from '../mascot/hooks';
 import { sightreadMsg, trainerMsg } from './trainers.i18n';
+import { HowTo, markHowToSeen, TrainerHead } from './trainerParts';
 
 const newSeed = () => Math.floor(Math.random() * 1e6) + 1;
 const HANDS_KEY = { R: 'handsR', L: 'handsL', both: 'handsBoth' } as const;
@@ -61,6 +61,7 @@ export function SightreadTrainer() {
 
   const start = () => {
     if (runRef.current || !score || !params || result) return;
+    markHowToSeen('blattspiel');
     const bpm = score.tempo;
     const beatMs = 60_000 / bpm;
     const beats = measureLen(score);
@@ -116,13 +117,9 @@ export function SightreadTrainer() {
       className="page narrow trainer" data-testid="sightread" data-phase={phase} data-locked={String(!params)} data-start-epoch={startEpoch ?? ''} data-beat-ms={score ? 60_000 / score.tempo : ''}
       data-seed={seed} data-params={params ? JSON.stringify(params) : ''} data-saved={String(saved)} data-lines={lines}
     >
-      <div className="crumbs"><Link to="/trainer">{tt('crumb')}</Link></div>
-      <h1>{t('title')}</h1>
+      <TrainerHead title={t('title')} lead={t('lead')} />
       {!params || !score ? <GateCard name={t('gateName')} stage={stages[0]} onOpen={gate.open} /> : (
         <>
-          <p className="muted">
-            {t('intro')}
-          </p>
           <section className="card score-card">
             {count && <div className="countin" aria-live="assertive">{count}</div>}
             <ScoreView ref={viewRef} score={score} naming={naming} showFingering={false} marks={marks} compact />
@@ -145,12 +142,14 @@ export function SightreadTrainer() {
                 <span className={`chip ${result.wrongNotes ? 'verpasst' : ''}`}>{ts('countWrongNotes', { n: result.wrongNotes })}</span>
               </div>
               <p className="small">{tendencyText(result, lang)}</p>
+              <p className="next-step" data-testid="sightread-next-step">{t(result.clean ? 'nextClean' : 'nextMissed')}</p>
               <p className="muted small">{t('lineGone')}</p>
             </section>
           )}
-          <LockedStages stages={gate.locked} />
+          <HowTo kind="blattspiel" steps={[t('step1'), t('step2'), t('step3')]} />
           <RangeHint pitches={pitches} what="line" />
           <Keyboard from={Math.min(...pitches) - 2} to={Math.max(...pitches) + 2} naming={naming} />
+          <LockedStages stages={gate.locked} />
         </>
       )}
     </div>

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { scoreAttempt } from '../../shared/engine/attempt';
 import type { PlayResult } from '../../shared/engine/play';
 import { drillStages, gateText, stageStatus } from '../../shared/gating';
@@ -18,6 +17,7 @@ import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { mascotDrillResult } from '../mascot/hooks';
 import { rhythmMsg, trainerMsg } from './trainers.i18n';
+import { HowTo, markHowToSeen, TrainerHead } from './trainerParts';
 
 const newSeed = () => Math.floor(Math.random() * 1e6) + 1;
 
@@ -63,6 +63,7 @@ export function RhythmTrainer() {
 
   const start = () => {
     if (runRef.current) return;
+    markHowToSeen('rhythmus');
     setResult(null);
     setMarks({});
     setInfo(null);
@@ -136,19 +137,18 @@ export function RhythmTrainer() {
       className="page narrow trainer" data-testid="rhythm" data-phase={phase} data-start-epoch={startEpoch ?? ''} data-beat-ms={beatMs} data-seed={seed} data-level={level}
       data-locked={String(status.locked)} data-clean-count={cleanCount} data-reached={reached} data-saved={String(saved)}
     >
-      <div className="crumbs"><Link to="/trainer">{tt('crumb')}</Link></div>
-      <h1>{t('title')}</h1>
+      <TrainerHead title={t('title')} lead={t('lead')} />
       {status.locked ? <GateCard name={t('gateName')} stage={stages[0]} onOpen={gate.open} /> : (
         <>
-          <p className="muted">
-            {t('intro')}
-          </p>
-          <div className="row">
-            <Segmented
-              label={t('levelAria')} value={String(level)} onChange={(v) => { setLevel(Number(v)); next(); }} testId="rhythm-levels"
-              options={RHYTHM_LEVELS.map((_, i) => ({ value: String(i), label: tt('stageN', { n: i + 1 }), disabled: i > unlocked || phase !== 'idle' }))}
-            />
-          </div>
+          {/* earlier stages stay selectable for review; the locked ones are only counted, not listed */}
+          {unlocked > 0 && (
+            <div className="row">
+              <Segmented
+                label={t('levelAria')} value={String(level)} onChange={(v) => { setLevel(Number(v)); next(); }} testId="rhythm-levels"
+                options={RHYTHM_LEVELS.slice(0, unlocked + 1).map((_, i) => ({ value: String(i), label: tt('stageN', { n: i + 1 }), disabled: phase !== 'idle' }))}
+              />
+            </div>
+          )}
           <div className="stage-box" data-testid="rhythm-stage">
             <span className="label">
               {tt('stageOf', { n: level + 1, total: RHYTHM_LEVELS.length })}
@@ -191,6 +191,7 @@ export function RhythmTrainer() {
                 <span className={`chip ${result.wrongNotes ? 'verpasst' : ''}`}>{t('nExtra', { n: result.wrongNotes })}</span>
               </div>
               <p className="small" data-testid="rhythm-tendency">{tendencyText(result, lang)}</p>
+              {!upLevel && <p className="next-step" data-testid="rhythm-next-step">{t(result.clean ? 'nextClean' : 'nextAgain')}</p>}
               {info && result.clean && !info.firstTry && <p className="small">{t('onlyFirstTry')}</p>}
               {info && result.clean && info.firstTry && !info.counted && !upLevel && atTop && <p className="small">{t('alreadyCounted')}</p>}
               {upLevel && upStatus && (
@@ -202,6 +203,7 @@ export function RhythmTrainer() {
               )}
             </section>
           )}
+          <HowTo kind="rhythmus" answer="tap" steps={[t('step1'), t('step2'), t('step3')]} note={t('stageNext')} />
           <Keyboard from={55} to={79} />
         </>
       )}
