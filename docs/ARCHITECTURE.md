@@ -480,12 +480,16 @@ The start page is **Today**: a plan of 15–30 minutes (a setting), put together
 note-reading drill (due cards), the current piece (tempo ladder), a review of an older piece (spaced review) and
 something new from the next lesson. It comes from the Claude teacher when there is one; otherwise from a
 deterministic algorithm with the same structure. Progress in the plan is ticked off (automatically when an exercise
-is done).
+is done). Below the plan, "These songs are coming next" lists the next real pieces of the path (kind `stueck`, no
+transposed variants; `src/web/lib/songs.ts`): up now (started, its lesson completed/current or in today's plan) or
+coming, with unit and lesson. A brand-new learner (`firstVisit` and not `settings.welcomeDone`) first sees a short
+welcome in place of the instrument tile: name and language, the piano (or the on-screen keyboard), how a practice
+day works, and one button into the first lesson; "Later" or that button sets `welcomeDone`.
 
 Gamification (motto "clean rather than a lot"):
 
 - **Weekly streak** instead of a daily streak: a goal of e.g. 5 of 7 days; rest days are fine; total practice days
-  and total minutes always stay visible (they never drop to 0).
+  and total minutes always stay visible once there are any (they never drop to 0).
 - **Stars** per piece, **tempo ladder** progress, **milestones** (musical ones: "first piece with both hands",
   "C major scale over two octaves, clean", "100 notes in a row read correctly" …).
 - **Personal bests** and a comparison with yourself four weeks ago (e.g. reading speed).
@@ -653,7 +657,7 @@ Two layers. Layer 1 needs no token; layer 2 puts the Claude teacher on top. Ever
 
 | Page (route) | Content |
 |---|---|
-| **Today** (`/`) | Daily plan with "Why?", the teacher's feedback, "Done for today", the Tastentier, streak |
+| **Today** (`/`) | First-run welcome, daily plan with "Why?", the teacher's feedback, "Done for today", the next songs of the path, the Tastentier, streak |
 | **Path** (`/lernpfad`) | Strands and units, a lesson with text, figures and exercises, status |
 | **Practice** (`/ueben/<id>`) | Piece or exercise: score, modes, tempo ladder, loop, result view with markings, history of attempts, replay |
 | **Trainers** (`/trainer`) | Note reading, rhythm, intervals/chords, sight-reading, listening and playing back |

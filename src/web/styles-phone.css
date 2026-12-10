@@ -42,6 +42,10 @@
 
   .top-settings, .midi-pill { width: 2.75rem; height: 2.75rem; justify-content: center; }
   .midi-pill { padding: 0; }
+  /* phone: the keyboard icon carries the status dot as a badge */
+  .midi-pill i { position: absolute; right: 0.45rem; top: 0.5rem; width: 9px; height: 9px; border: 2px solid var(--bg); box-sizing: content-box; }
+  .midi-pill.on i { box-shadow: none; }
+  .midi-pill span { display: none; }
   /* above the tab bar, never on top of it */
   .toasts { left: 0.75rem; right: 0.75rem; max-width: none; bottom: calc(var(--tabbar-h) + 0.6rem); }
 
@@ -50,6 +54,22 @@
   .hero > .mascot { width: 76px; height: auto; }
   .hero h1 { font-size: 1.45rem; }
   .hero-streak { grid-column: 1 / -1; }
+  /* the mascot sits at the left edge: its speech bubble opens to the right instead of off-screen */
+  .hero .mascot-hero .mascot-bubble { left: 0; translate: 0 0; max-width: calc(100vw - 3rem); }
+  /* the mascot's stage is on the progress page; here the plan should start early */
+  .hero .mascot-meta { display: none; }
+  .hero .kicker { font-size: 0.7rem; }
+  .hero-streak { padding-top: 0.7rem; }
+  .week { gap: 0.35rem; }
+  .week .day i { width: 1.35rem; height: 1.35rem; }
+  /* plan blocks: the text gets the full width, the start button sits under it */
+  .plan-items li { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0.2rem 0.5rem; }
+  .plan-items .plan-body { padding-top: 0.6rem; }
+  .plan-items li > .btn { grid-column: 2; justify-self: start; margin-top: 0.3rem; }
+  .songs .section-head { flex-direction: row; align-items: flex-start; }
+  .welcome-steps li { grid-template-columns: 1.8rem 1fr; gap: 0.6rem; }
+  .welcome-actions .btn.primary { flex: 1 1 100%; }
+  .song-list li a { min-height: 48px; }
 
   /* tables and wide content scroll inside their card, never the page */
   .prose table, .history .table { display: block; overflow-x: auto; }

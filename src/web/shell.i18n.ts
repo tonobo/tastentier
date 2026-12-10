@@ -26,6 +26,11 @@ export const shellMsg = defineMessages({
     httpError: 'Fehler {status}',
     pageErrorTitle: 'Diese Seite hat einen Fehler',
     pageErrorText: 'Der Fehler wurde gemeldet. Die anderen Seiten funktionieren weiter.',
+    close: 'Schließen',
+    skipToContent: 'Zum Inhalt springen',
+    noPiano: 'Kein Klavier',
+    pianoConnected: 'Klavier verbunden: {name}',
+    noPianoTitle: 'Kein Klavier verbunden – du spielst mit der Bildschirmtastatur. Tippen zum Verbinden.',
   },
   en: {
     navToday: 'Today',
@@ -51,5 +56,10 @@ export const shellMsg = defineMessages({
     httpError: 'Error {status}',
     pageErrorTitle: 'This page has run into an error',
     pageErrorText: 'The error has been reported. The other pages still work.',
+    close: 'Close',
+    skipToContent: 'Skip to content',
+    noPiano: 'No piano',
+    pianoConnected: 'Piano connected: {name}',
+    noPianoTitle: 'No piano connected – you are playing with the on-screen keyboard. Tap to connect one.',
   },
 });

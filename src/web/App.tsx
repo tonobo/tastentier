@@ -43,10 +43,16 @@ function MidiPill() {
   const midi = useMidi();
   const t = useT(shellMsg);
   const connected = midi.activeInputs.length > 0;
+  const label = connected ? midi.activeInputs[0].name : midi.status === 'pending' ? 'MIDI …' : t('noPiano');
   return (
-    <NavLink to="/einstellungen" className={`midi-pill${connected ? ' on' : ''}`} data-testid="midi-pill" data-connected={String(connected)} title={t('midiSettings')}>
+    <NavLink
+      to="/einstellungen" className={`midi-pill${connected ? ' on' : ''}`} data-testid="midi-pill" data-connected={String(connected)} title={t('midiSettings')}
+      aria-label={connected ? t('pianoConnected', { name: midi.activeInputs[0].name }) : t('noPianoTitle')}
+    >
+      {/* a small keyboard with the status dot on it: readable on phones where the text is hidden */}
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" className="midi-icon"><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M7.5 6v7M12 6v7M16.5 6v7" /></svg>
       <i />
-      <span>{connected ? midi.activeInputs[0].name : midi.status === 'pending' ? 'MIDI …' : t('screenKeyboard')}</span>
+      <span>{label}</span>
     </NavLink>
   );
 }
@@ -84,6 +90,7 @@ function Shell() {
       velocityDetected={state.settings.velocityDetected} onVelocityDetected={(v) => void saveSettings({ velocityDetected: v })}
     >
       <ScrollTop />
+      <a className="skip-link" href="#main">{t('skipToContent')}</a>
       <div className="shell">
         <header className="topbar">
           <NavLink to="/" className="brand" aria-label={t('brandHome')}>
@@ -109,7 +116,7 @@ function Shell() {
         <nav aria-label={t('mainNav')} className="tabbar">
           <NavItems />
         </nav>
-        <main>
+        <main id="main" tabIndex={-1}>
           <ErrorBoundary key={pathname}>
           <Routes>
             <Route path="/" element={<TodayPage />} />
