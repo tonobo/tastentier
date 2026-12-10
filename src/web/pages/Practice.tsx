@@ -24,14 +24,37 @@ import { Keyboard, RangeHint, keyboardRange, type KeyHint } from '../components/
 import { ScoreLegend, ScoreView, type ExtraMark, type NoteMark, type ScoreViewHandle } from '../components/ScoreView';
 import { scoreMsg } from '../components/ScoreView.i18n';
 import { bus } from '../midi/bus';
-import { revealTogether, SHORT_LANDSCAPE_QUERY, useElementHeight, useFocusMode, useMedia, usePracticeRun, useViewportHeight, useWakeLock } from '../practiceFocus';
+import { PHONE_QUERY, revealTogether, SHORT_LANDSCAPE_QUERY, useElementHeight, useFocusMode, useMedia, usePracticeRun, useViewportHeight, useWakeLock } from '../practiceFocus';
 import { tipLink } from '../components/Feedback';
 import { useCoach } from '../lib/coach';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { practiceMsg } from './Practice.i18n';
+import { looksMemorized, nowAdvice, resultActions, type ResultAction } from './practiceFlow';
 
 type Mode = 'learn' | 'play';
+
+const OPTIONS_OPEN_KEY = 'tastentier.ueben.optionen';
+const MEMORIZED_HIDDEN_KEY = 'tastentier.ueben.auswendig-ausgeblendet';
+/** wide screens keep the options panel open or closed as the learner left it; phones and tablets always start closed */
+const WIDE_QUERY = '(min-width: 1181px) and (min-height: 501px)';
+
+function readFlag(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string, on: boolean): void {
+  try {
+    if (on) window.localStorage.setItem(key, '1');
+    else window.localStorage.removeItem(key);
+  } catch {
+    /* private mode: not remembered */
+  }
+}
 type Phase = 'idle' | 'countin' | 'running' | 'demo' | 'replay';
 
 interface LocalResult {
@@ -183,7 +206,18 @@ function Practice({ score }: { score: Score }) {
   const [history, setHistory] = useState<AttemptListItem[]>([]);
   const [startEpoch, setStartEpoch] = useState<number | null>(null);
   const [learnPos, setLearnPos] = useState({ index: 0, total: 0, wrong: 0 });
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpenState] = useState(() => window.matchMedia?.(WIDE_QUERY).matches && readFlag(OPTIONS_OPEN_KEY));
+  const setMoreOpen = useCallback((next: boolean | ((o: boolean) => boolean)) => {
+    setMoreOpenState((o) => {
+      const v = typeof next === 'function' ? next(o) : next;
+      // remembered only on wide screens, and only when the learner chose it (not when a run closes the panel)
+      if (typeof next === 'function' && window.matchMedia?.(WIDE_QUERY).matches) writeFlag(OPTIONS_OPEN_KEY, v);
+      return v;
+    });
+  }, []);
+  const [pendingStart, setPendingStart] = useState(false);
+  const [memoHidden, setMemoHidden] = useState(() => readFlag(`${MEMORIZED_HIDDEN_KEY}.${score.id}`));
+  const scoreCardRef = useRef<HTMLElement>(null);
   const focus = useFocusMode();
   const wakeLock = useWakeLock(true);
   const resultRef = useRef<HTMLElement>(null);
@@ -210,6 +244,8 @@ function Practice({ score }: { score: Score }) {
   const kbRange = useMemo(() => keyboardRange(score.notes.map((n) => n.pitch), 2, instrumentRange(state.settings)), [score, state.settings]);
   const scorePitches = useMemo(() => score.notes.map((n) => n.pitch), [score]);
   const range = useMemo(() => ({ from, to }), [from, to]);
+  /** grips of the whole piece: a learn run much faster than one per second hardly waited for the cursor */
+  const fullGrips = useMemo(() => buildEvents(score, { hands: 'both', fromMeasure: 0, toMeasure: mCount - 1 }).length, [score, mCount]);
 
   const loadHistory = useCallback(() => {
     api.attempts(score.id, 12).then((r) => setHistory(r.attempts), () => {});
@@ -609,7 +645,30 @@ function Practice({ score }: { score: Score }) {
   usePracticeRun(busy);
   useEffect(() => {
     if (busy) setMoreOpen(false);
-  }, [busy]);
+    else if (window.matchMedia?.(WIDE_QUERY).matches && readFlag(OPTIONS_OPEN_KEY)) setMoreOpen(true);
+  }, [busy, setMoreOpen]);
+  const isPhone = useMedia(PHONE_QUERY);
+  // a button under the result sets up the next run and starts it once the new settings are rendered
+  useEffect(() => {
+    if (!pendingStart) return;
+    setPendingStart(false);
+    if (runRef.current) return;
+    // the music (and, on wide screens, the controls with the stop button) back in view
+    (isPhone ? scoreCardRef.current : controlsRef.current)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    startRef.current();
+  }, [pendingStart, isPhone]);
+  const runAction = (a: ResultAction) => {
+    if (busy || a.kind === 'plan') return;
+    if (a.kind === 'play') setMode('play');
+    if (a.kind === 'noNames') setShowNames(false);
+    if (a.kind === 'whole') {
+      setFrom(0);
+      setTo(mCount - 1);
+      setHandSel('both');
+    }
+    if (a.kind !== 'again' || mode === 'play') setTempoPct(a.tempo);
+    setPendingStart(true);
+  };
   const shortLandscape = useMedia(SHORT_LANDSCAPE_QUERY);
   const vh = useViewportHeight();
   const keysH = useElementHeight(pageRef, '.practice > .keyboard-wrap .keyboard-scroll');
@@ -640,6 +699,55 @@ function Practice({ score }: { score: Score }) {
   };
   const barRangeLabel = (a: number, b: number) => (a === b ? t('barOne', { a: barLabel(a) }) : t('barRange', { a: barLabel(a), b: barLabel(b) }));
   const loopLabel = `${sel.hands === 'R' ? t('loopRightHand') : sel.hands === 'L' ? t('loopLeftHand') : ''}${barRangeLabel(from, to)}`;
+  const now = nowAdvice({ mode, progress, guided, full: isFull, tempoPct });
+  const nowText = t(now.key, { pct: now.pct, n: now.n, label: loopLabel });
+  const resultClean = play ? play.clean : !!learn?.lowError;
+  const actions = result
+    ? resultActions({
+      mode: result.mode, clean: resultClean, finished: learn ? learn.finished : true, full: result.full,
+      tempoPct: result.mode === 'play' ? result.tempoPct : tempoPct, progress: outcome?.progress, events: outcome?.events ?? [],
+    })
+    : [];
+  const actionLabel = (a: ResultAction) =>
+    a.kind === 'plan' ? t('actPlan')
+    : a.kind === 'again' ? (result?.mode === 'play' ? t('actAgainAt', { pct: a.tempo }) : t('actAgain'))
+    : a.kind === 'play' ? t('actPlay', { pct: a.tempo })
+    : a.kind === 'tempo' ? t('actTempo', { pct: a.tempo })
+    : a.kind === 'slower' ? t('actSlower', { pct: a.tempo })
+    : a.kind === 'noNames' ? t('actNoNames')
+    : t('actWhole');
+  const resultButtons = result && phase === 'idle' && (
+    <div className="result-actions" data-testid="result-actions">
+      {actions.map((a, i) =>
+        a.kind === 'plan' ? (
+          <Link key={a.kind} className={`btn${i === 0 ? ' primary' : ' quiet'}`} to="/" data-testid="result-action-plan" data-primary={String(i === 0)}>{actionLabel(a)}</Link>
+        ) : (
+          <button key={a.kind} type="button" className={`btn${i === 0 ? ' primary' : ''}`} onClick={() => runAction(a)} data-testid={`result-action-${a.kind}`} data-primary={String(i === 0)} data-tempo={a.tempo}>
+            {actionLabel(a)}
+          </button>
+        ),
+      )}
+    </div>
+  );
+  // played from memory? then steer gently towards reading (only a suggestion; nothing is reset)
+  const memorized = !!result && result.full && resultClean && !memoHidden && looksMemorized(outcome?.progress ?? progress, history, fullGrips);
+  const hideMemorized = () => {
+    writeFlag(`${MEMORIZED_HIDDEN_KEY}.${score.id}`, true);
+    setMemoHidden(true);
+  };
+  const memorizedNudge = memorized && (
+    <aside className="memorized-nudge" data-testid="memorized-nudge">
+      <p><strong>{t('memoTitle')}</strong> {t('memoText')}</p>
+      <div className="memorized-actions">
+        {(showNames || keyHelp) && (
+          <button type="button" className="btn tiny" onClick={() => { setShowNames(false); setKeyHelp(false); }} data-testid="memorized-aids-off">{t('memoAidsOff')}</button>
+        )}
+        <Link className="btn tiny" to="/trainer/noten" data-testid="memorized-reading">{t('memoReading')}</Link>
+        <Link className="btn tiny" to="/trainer/blattspiel" data-testid="memorized-sightread">{t('memoSightread')}</Link>
+        <button type="button" className="btn tiny quiet" onClick={hideMemorized} data-testid="memorized-hide">{t('memoHide')}</button>
+      </div>
+    </aside>
+  );
   const doStepBack = async () => {
     setBackBusy(true);
     try {
@@ -694,6 +802,7 @@ function Practice({ score }: { score: Score }) {
       )}
 
       <section ref={controlsRef} className={`card controls${moreOpen ? ' more-open' : ''}`} aria-label={t('controlsAria')}>
+        {!busy && <p className="practice-now in-controls" data-testid="practice-now" data-key={now.key}>{nowText}</p>}
         <div className="control mode">
           <span className="label">{t('mode')}</span>
           <Segmented
@@ -793,7 +902,10 @@ function Practice({ score }: { score: Score }) {
 
       {moreOpen && <button type="button" className="controls-backdrop" aria-label={t('closeOptions')} onClick={() => setMoreOpen(false)} />}
 
-      <section className={`card score-card phase-${phase}`}>
+      {/* phones: the same sentence above the music, the dock stays small */}
+      {!busy && <p className="practice-now above-score" data-testid="practice-now-top" data-key={now.key}>{nowText}</p>}
+
+      <section ref={scoreCardRef} className={`card score-card phase-${phase}`}>
         {count && <div className="countin" data-testid="countin" aria-live="assertive">{count}</div>}
         {phase === 'running' && mode === 'learn' && (
           <div className="run-info" data-testid="learn-progress" data-index={learnPos.index} data-total={learnPos.total} data-wrong={learnPos.wrong}>
@@ -831,72 +943,6 @@ function Practice({ score }: { score: Score }) {
                 <span className="chip verpasst">{ts('countMissed', { n: play.counts.verpasst })}</span>
                 <span className={`chip ${play.wrongNotes ? 'verpasst' : ''}`}>{ts('countWrongNotes', { n: play.wrongNotes })}</span>
               </div>
-              <dl className="facts">
-                <div><dt>{t('factNotesHit')}</dt><dd>{t('pct', { n: Math.round(play.accuracy * 100) })}</dd></div>
-                <div><dt>{t('factTiming')}</dt><dd>{t('pct', { n: Math.round(play.timingScore * 100) })}</dd></div>
-                <div><dt>{t('factTendency')}</dt><dd>{play.tendency === 'eilt' ? t('tendencyRushing', { ms: Math.abs(play.meanDelta ?? 0).toFixed(0) }) : play.tendency === 'schleppt' ? t('tendencyDragging', { ms: (play.meanDelta ?? 0).toFixed(0) }) : play.tendency ? t('tendencyBalanced') : '–'}</dd></div>
-                <div><dt>{t('factTempo')}</dt><dd>{t('pct', { n: result.tempoPct })}</dd></div>
-                {play.velocityStd !== null && !hasDynamics && !(play.byHand.R && play.byHand.L) && <div><dt>{t('factTouch')}</dt><dd>{evenness(play.velocityStd)}</dd></div>}
-                {!hasDynamics && play.byHand.R?.velocityStd != null && play.byHand.L?.velocityStd != null && (
-                  <div><dt>{t('factTouch')}</dt><dd>{t('touchByHand', { right: evenness(play.byHand.R.velocityStd), left: evenness(play.byHand.L.velocityStd) })}</dd></div>
-                )}
-                {play.handBalance !== null && Math.abs(play.handBalance) >= 5 && <div><dt>{t('factBalance')}</dt><dd>{t(play.handBalance > 0 ? 'rightLouder' : 'leftLouder')}</dd></div>}
-                {play.chordSpread && <div data-testid="chord-spread" data-mean={play.chordSpread.mean}><dt>{t('factChords')}</dt><dd>{t(play.chordSpread.mean <= 30 ? 'chordsTogether' : play.chordSpread.mean <= 60 ? 'chordsAlmost' : 'chordsSpread')} <span className="muted">{t('chordsApart', { ms: play.chordSpread.mean.toFixed(0) })}</span></dd></div>}
-                {play.shortReleases > 0 && <div><dt>{t('factHeldShort')}</dt><dd>{t('nNotesWritten', { n: play.shortReleases })}</dd></div>}
-                {play.overHolds > 0 && <div><dt>{t('factHeldLong')}</dt><dd>{t('nNotesWritten', { n: play.overHolds })}</dd></div>}
-              </dl>
-              {play.durationCounts && (
-                <p className="small" data-testid="duration-note" data-failed={String(!!play.durationFailed)}>
-                  {t(play.durationFailed ? 'durationFailed' : 'durationCounts')}
-                </p>
-              )}
-              {play.pedal && <PedalNote pedal={play.pedal} barLabel={barLabel} />}
-              {play.fermata && play.fermata.points.some((p) => p.played) && (
-                <p className="small" data-testid="fermata-result" data-held={play.fermata.held} data-short={play.fermata.short} data-counts={String(play.fermata.counts)} data-failed={String(!!play.fermata.failed)} data-pause-ms={play.fermata.points.reduce((s, p) => s + p.pauseMs, 0)}>
-                  {play.fermata.short > 0
-                    ? <>{t('fermataShort', { n: play.fermata.short })}{play.fermata.counts && <> {t('fermataShortCounts')}</>}</>
-                    : t(play.fermata.points.some((p) => p.pauseMs > 0) ? 'fermataHeld' : 'fermataHeldFinal')}
-                </p>
-              )}
-              {(play.early > 0 || play.late > 0) && (
-                <p className="small">
-                  {play.early > 0 && t('earlyTimes', { n: play.early })}
-                  {play.late > 0 && t('lateTimes', { n: play.late })}
-                  {t('earlyLateLegend')}
-                </p>
-              )}
-              {play.wrongNotes > 0 && (
-                <p className="small">
-                  {t('wrongNotesList', {
-                    list: play.extras.filter((x) => !x.ghost).slice(0, 8)
-                      .map((x) => t('wrongNoteAt', { note: noteName(x.pitch, naming, score.keySig, accIn(score, x.pitch)), where: x.beforeStart ? t('beforeEntry') : t('barOne', { a: barLabel(x.measure) }) }))
-                      .join(', '),
-                  })}{play.wrongNotes > 8 ? ' …' : ''}
-                </p>
-              )}
-              {play.ghostNotes > 0 && <p className="small muted">{t('ghostNotes', { n: play.ghostNotes })}</p>}
-              {outcome?.dynamics && outcome.dynamics.measurable === false && (
-                <p className="small" data-testid="dynamics" data-measurable="false">
-                  {t('dynUnmeasurable')} {t(state.settings.velocityMode === 'off' ? 'dynVelocityOff' : 'dynAllSame')}
-                  {' '}{t('dynStillCounts')}
-                </p>
-              )}
-              {outcome?.dynamics && outcome.dynamics.measurable !== false && outcome.dynamics.contrast !== null && (
-                <p className="small" data-testid="dynamics" data-measurable="true" data-contrast={String(outcome.dynamics.contrast)}>
-                  {t('dynMeasured', { loud: outcome.dynamics.loud?.toFixed(0) ?? '–', quiet: outcome.dynamics.quiet?.toFixed(0) ?? '–' })}{' '}
-                  {t(outcome.dynamics.contrast ? 'dynContrastClear' : 'dynContrastSmall')}
-                </p>
-              )}
-              {play.measures.some((m) => m.missed + m.wrong > 0) && (
-                <div className="problem-measures">
-                  <span className="label">{t('problemBars')}</span>
-                  {play.measures.filter((m) => m.missed + m.wrong > 0).slice(0, 6).map((m) => (
-                    <button key={m.measure} type="button" className="btn tiny" data-testid="problem-measure" data-measure={m.measure} onClick={() => { setFrom(m.measure); setTo(m.measure); setRepeat(true); }}>
-                      {t('practiseBar', { bar: barLabel(m.measure) })}
-                    </button>
-                  ))}
-                </div>
-              )}
               {play.clean && result.full && outcome && (
                 <p className="next-step" data-testid="next-step">
                   {outcome.events.includes('namesBlocked')
@@ -915,6 +961,77 @@ function Practice({ score }: { score: Score }) {
                 </p>
               )}
               {!play.clean && result.full && <p className="next-step">{t('cleanMeans', { pct: goodPct })}</p>}
+              {resultButtons}
+              {play.measures.some((m) => m.missed + m.wrong > 0) && (
+                <div className="problem-measures">
+                  <span className="label">{t('problemBars')}</span>
+                  {play.measures.filter((m) => m.missed + m.wrong > 0).slice(0, 6).map((m) => (
+                    <button key={m.measure} type="button" className="btn tiny" data-testid="problem-measure" data-measure={m.measure} onClick={() => { setFrom(m.measure); setTo(m.measure); setRepeat(true); }}>
+                      {t('practiseBar', { bar: barLabel(m.measure) })}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {play.wrongNotes > 0 && (
+                <p className="small">
+                  {t('wrongNotesList', {
+                    list: play.extras.filter((x) => !x.ghost).slice(0, 8)
+                      .map((x) => t('wrongNoteAt', { note: noteName(x.pitch, naming, score.keySig, accIn(score, x.pitch)), where: x.beforeStart ? t('beforeEntry') : t('barOne', { a: barLabel(x.measure) }) }))
+                      .join(', '),
+                  })}{play.wrongNotes > 8 ? ' …' : ''}
+                </p>
+              )}
+              {play.durationCounts && (
+                <p className="small" data-testid="duration-note" data-failed={String(!!play.durationFailed)}>
+                  {t(play.durationFailed ? 'durationFailed' : 'durationCounts')}
+                </p>
+              )}
+              {play.pedal && <PedalNote pedal={play.pedal} barLabel={barLabel} />}
+              {play.fermata && play.fermata.points.some((p) => p.played) && (
+                <p className="small" data-testid="fermata-result" data-held={play.fermata.held} data-short={play.fermata.short} data-counts={String(play.fermata.counts)} data-failed={String(!!play.fermata.failed)} data-pause-ms={play.fermata.points.reduce((s, p) => s + p.pauseMs, 0)}>
+                  {play.fermata.short > 0
+                    ? <>{t('fermataShort', { n: play.fermata.short })}{play.fermata.counts && <> {t('fermataShortCounts')}</>}</>
+                    : t(play.fermata.points.some((p) => p.pauseMs > 0) ? 'fermataHeld' : 'fermataHeldFinal')}
+                </p>
+              )}
+              {outcome?.dynamics && outcome.dynamics.measurable === false && (
+                <p className="small" data-testid="dynamics" data-measurable="false">
+                  {t('dynUnmeasurable')} {t(state.settings.velocityMode === 'off' ? 'dynVelocityOff' : 'dynAllSame')}
+                  {' '}{t('dynStillCounts')}
+                </p>
+              )}
+              {outcome?.dynamics && outcome.dynamics.measurable !== false && outcome.dynamics.contrast !== null && (
+                <p className="small" data-testid="dynamics" data-measurable="true" data-contrast={String(outcome.dynamics.contrast)}>
+                  {t('dynMeasured', { loud: outcome.dynamics.loud?.toFixed(0) ?? '–', quiet: outcome.dynamics.quiet?.toFixed(0) ?? '–' })}{' '}
+                  {t(outcome.dynamics.contrast ? 'dynContrastClear' : 'dynContrastSmall')}
+                </p>
+              )}
+              {memorizedNudge}
+              <details className="result-details" data-testid="result-details">
+                <summary>{t('detailsSummary')}</summary>
+                <dl className="facts">
+                  <div><dt>{t('factNotesHit')}</dt><dd>{t('pct', { n: Math.round(play.accuracy * 100) })}</dd></div>
+                  <div><dt>{t('factTiming')}</dt><dd>{t('pct', { n: Math.round(play.timingScore * 100) })}</dd></div>
+                  <div><dt>{t('factTendency')}</dt><dd>{play.tendency === 'eilt' ? t('tendencyRushing', { ms: Math.abs(play.meanDelta ?? 0).toFixed(0) }) : play.tendency === 'schleppt' ? t('tendencyDragging', { ms: (play.meanDelta ?? 0).toFixed(0) }) : play.tendency ? t('tendencyBalanced') : '–'}</dd></div>
+                  <div><dt>{t('factTempo')}</dt><dd>{t('pct', { n: result.tempoPct })}</dd></div>
+                  {play.velocityStd !== null && !hasDynamics && !(play.byHand.R && play.byHand.L) && <div><dt>{t('factTouch')}</dt><dd>{evenness(play.velocityStd)}</dd></div>}
+                  {!hasDynamics && play.byHand.R?.velocityStd != null && play.byHand.L?.velocityStd != null && (
+                    <div><dt>{t('factTouch')}</dt><dd>{t('touchByHand', { right: evenness(play.byHand.R.velocityStd), left: evenness(play.byHand.L.velocityStd) })}</dd></div>
+                  )}
+                  {play.handBalance !== null && Math.abs(play.handBalance) >= 5 && <div><dt>{t('factBalance')}</dt><dd>{t(play.handBalance > 0 ? 'rightLouder' : 'leftLouder')}</dd></div>}
+                  {play.chordSpread && <div data-testid="chord-spread" data-mean={play.chordSpread.mean}><dt>{t('factChords')}</dt><dd>{t(play.chordSpread.mean <= 30 ? 'chordsTogether' : play.chordSpread.mean <= 60 ? 'chordsAlmost' : 'chordsSpread')} <span className="muted">{t('chordsApart', { ms: play.chordSpread.mean.toFixed(0) })}</span></dd></div>}
+                  {play.shortReleases > 0 && <div><dt>{t('factHeldShort')}</dt><dd>{t('nNotesWritten', { n: play.shortReleases })}</dd></div>}
+                  {play.overHolds > 0 && <div><dt>{t('factHeldLong')}</dt><dd>{t('nNotesWritten', { n: play.overHolds })}</dd></div>}
+                </dl>
+                {(play.early > 0 || play.late > 0) && (
+                  <p className="small">
+                    {play.early > 0 && t('earlyTimes', { n: play.early })}
+                    {play.late > 0 && t('lateTimes', { n: play.late })}
+                    {t('earlyLateLegend')}
+                  </p>
+                )}
+                {play.ghostNotes > 0 && <p className="small muted">{t('ghostNotes', { n: play.ghostNotes })}</p>}
+              </details>
             </>
           )}
           {learn && (
@@ -926,6 +1043,14 @@ function Practice({ score }: { score: Score }) {
                 {result.aids.keyHighlight && !guided && <span className={`chip ${learnOut && !learnOut.hintsOk ? 'ok' : ''}`}>{t('nKeyHints', { n: learnOut?.hintsShown ?? result.aids.hintsShown })}</span>}
                 <span className="chip">{t('seconds', { n: Math.round(learn.durationMs / 1000) })}</span>
               </div>
+              {learn.finished && learn.lowError && result.full && outcome?.events.includes('hintsBlocked') && learnOut && (
+                <p className="next-step" data-testid="hints-blocked">
+                  {t('hintsBlocked', { shown: learnOut.hintsShown, limit: learnOut.hintLimit })}
+                </p>
+              )}
+              {learn.finished && learn.lowError && result.full && !outcome?.events.includes('hintsBlocked') && <p className="next-step">{t('learnNowPlay', { pct: step })}</p>}
+              {learn.finished && !learn.lowError && <p className="next-step">{t('firstStarNeeds', { keys: lowErrorLimit(learn.totalNotes), hints: hintLimit(learn.totalEvents), guided: guided ? 1 : 0 })}</p>}
+              {resultButtons}
               {learn.finished && learn.pedal && learn.pedal.total > 0 && (
                 <p className="small" data-testid="learn-pedal" data-ok={learn.pedal.ok} data-total={learn.pedal.total}>{t('learnPedal', { ok: learn.pedal.ok, total: learn.pedal.total })}</p>
               )}
@@ -937,13 +1062,7 @@ function Practice({ score }: { score: Score }) {
                   ))}
                 </div>
               )}
-              {learn.finished && learn.lowError && result.full && outcome?.events.includes('hintsBlocked') && learnOut && (
-                <p className="next-step" data-testid="hints-blocked">
-                  {t('hintsBlocked', { shown: learnOut.hintsShown, limit: learnOut.hintLimit })}
-                </p>
-              )}
-              {learn.finished && learn.lowError && result.full && !outcome?.events.includes('hintsBlocked') && <p className="next-step">{t('learnNowPlay', { pct: step })}</p>}
-              {learn.finished && !learn.lowError && <p className="next-step">{t('firstStarNeeds', { keys: lowErrorLimit(learn.totalNotes), hints: hintLimit(learn.totalEvents), guided: guided ? 1 : 0 })}</p>}
+              {memorizedNudge}
             </>
           )}
           {outcome?.lessonCompleted && <p className="next-step" data-testid="lesson-completed">{t('lessonCompleted')} <Link to="/lernpfad">{t('toPath')}</Link></p>}

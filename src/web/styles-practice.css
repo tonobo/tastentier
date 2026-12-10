@@ -1,0 +1,89 @@
+/* Tastentier – practice page layer (src/web/pages/Practice.tsx), loaded after styles.css, styles-tablet.css and
+   styles-phone.css. One sentence says what to do now, one primary button starts, everything else waits behind
+   "Options" (on every screen size); a result leads on with a few buttons. Only .practice selectors (and the
+   mascot companion while the practice page is open). */
+
+/* ---------- all widths */
+.practice .practice-now { margin: 0; font-size: 0.95rem; line-height: 1.45; color: var(--ink); }
+.practice > .practice-now.above-score { display: none; }
+
+.practice .result .next-step + .next-step { margin-top: 0.4rem; }
+.practice .result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.9rem 0 0.2rem; }
+.practice .result-actions .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.practice .btn.quiet { background: transparent; border-color: transparent; color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; }
+.practice .btn.quiet:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
+.practice .result .problem-measures { margin-top: 0.9rem; }
+.practice .result .problem-measures + .small, .practice .result .result-actions + .small { margin-top: 0.8rem; }
+
+.practice .result-details { margin-top: 0.9rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+.practice .result-details > summary { cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--ink-2); min-height: 2rem; display: flex; align-items: center; gap: 0.4rem; }
+.practice .result-details[open] > summary { margin-bottom: 0.6rem; }
+.practice .result-details .facts { margin-bottom: 0.4rem; }
+
+.practice .memorized-nudge { margin-top: 0.9rem; background: var(--surface-2); border-left: 4px solid var(--star); border-radius: 10px; padding: 0.7rem 0.9rem; }
+.practice .memorized-nudge p { margin: 0 0 0.55rem; font-size: 0.92rem; line-height: 1.45; }
+.practice .memorized-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.practice .memorized-actions .btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* the options button: summary of what differs from the defaults, then the label with a chevron */
+.practice .controls-more { min-width: 0; }
+.practice .controls-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.practice .controls-more-label { flex: none; }
+
+/* ---------- wide screens (notebook, desktop): one row – mode, start, demo, focus … options */
+@media (min-width: 1181px) and (min-height: 501px) {
+  .practice .controls { align-items: center; gap: 0.75rem 0.9rem; padding: 0.9rem 1.1rem; }
+  .practice .practice-now { order: 0; flex-basis: 100%; }
+  .practice .control.mode { order: 1; }
+  .practice .control.mode .label { display: none; }
+  .practice .control.actions { order: 2; margin-left: 0; }
+  .practice .controls-more { order: 3; margin-left: auto; display: inline-flex; align-items: center; gap: 0.6rem; max-width: 22rem; }
+  .practice .controls-more::after { content: ''; flex: none; width: 0.5rem; height: 0.5rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform 0.15s; }
+  .practice .controls-more[aria-expanded='true']::after { transform: translateY(2px) rotate(-135deg); }
+  .practice .controls-summary { color: var(--ink-2); font-weight: 500; font-size: 0.88rem; }
+  .practice .controls-summary:empty { display: none; }
+  .practice .controls > .control:is(.hands, .tempo, .loop, .toggles) { order: 5; }
+  .practice .controls.more-open::after { content: ''; order: 4; flex-basis: 100%; height: 0; border-top: 1px solid var(--border); }
+  .practice .controls:not(.more-open) > .control:is(.hands, .tempo, .loop, .toggles) { display: none; }
+  .practice .control.toggles { max-width: 24rem; }
+  /* during a run: only stop and focus */
+  .practice:not([data-phase='idle']) .controls > :is(.control.mode, .controls-more) { display: none; }
+  /* bigger notes: read from the music stand, not from close up */
+  .practice .score-view { --score-scale: 1.2; }
+  .practice.focus .score-view { --score-scale: 1.4; }
+}
+
+/* ---------- tablets */
+@media (min-width: 721px) and (max-width: 1180px) and (min-height: 501px) {
+  .practice .practice-now { flex-basis: 100%; font-size: 0.92rem; }
+}
+/* portrait: the controls are a sticky bar – the sentence goes above the music instead */
+@media (min-width: 721px) and (max-width: 1180px) and (orientation: portrait) {
+  .practice .controls > .practice-now { display: none; }
+  .practice > .practice-now.above-score { display: block; margin: 0 0.2rem; color: var(--ink-2); }
+}
+@media (min-width: 721px) and (max-width: 1180px) and (min-height: 501px) and (orientation: landscape) {
+  .practice .practice-now { order: -2; }
+  .practice .controls-more { gap: 0.4rem; }
+  /* the corner companion would cover the music while it keeps time: only its reactions after a run */
+  html:has(.practice:not([data-phase='idle'])) .mascot-companion[data-ambient='true'] { display: none; }
+}
+
+/* ---------- phones: the sentence above the music, the dock stays one row */
+@media (max-width: 720px) {
+  .practice .controls > .practice-now { display: none; }
+  .practice > .practice-now.above-score { display: block; margin: 0.4rem 0.4rem 0; font-size: 0.85rem; line-height: 1.4; color: var(--ink-2); }
+  .practice .result-actions .btn { flex: 1 1 auto; }
+  .practice .result-actions .btn.quiet { flex-basis: 100%; }
+  /* the companion sits on the dock's top edge on the right, clear of the title and the music */
+  html:has(.practice) .mascot-companion { top: auto; left: auto; right: 0.5rem; bottom: calc(var(--tabbar-h) + var(--dock-h) + 0.4rem); flex-direction: row-reverse; align-items: flex-end; }
+  html:has(.practice) .mascot-companion .mascot { width: 52px; height: 52px; }
+  html:has(.practice) .mascot-companion .mascot-bubble { margin: 0 0 1.6rem; max-width: calc(100vw - 6rem); }
+  html:has(.practice) .mascot-companion .mascot-bubble::after { left: auto; right: -7px; top: auto; bottom: 12px; transform: rotate(-135deg); }
+  html:has(.practice) .mascot-companion[data-visible='false'] { transform: translateY(40%); }
+  html:has(.practice > .keyboard-wrap:is([data-midi='false'], [data-show='true'])) .mascot-companion { bottom: calc(var(--tabbar-h) + var(--dock-h) + 7.6rem); }
+  html:has(.practice .controls.more-open) .mascot-companion { display: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .practice > .practice-now.above-score, .practice .controls > .practice-now { display: none; }
+}

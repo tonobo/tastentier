@@ -172,10 +172,23 @@ describe('Tablet on the music stand', () => {
       await openPractice(page, 'u4-haenschen');
       expect(await page.getByTestId('keyboard').isVisible()).toBe(true);
       expect(await page.getByTestId('keyboard-toggle').isVisible()).toBe(false);
-      expect(await page.getByTestId('controls-more').isVisible()).toBe(false);
+      // one row: mode, start, demo, focus – hands, tempo, bars and aids wait behind "Optionen"
+      expect(await page.getByTestId('practice-now').isVisible()).toBe(true);
+      expect(await page.getByTestId('practice-now-top').isVisible()).toBe(false);
+      expect(await page.getByTestId('controls-more').isVisible()).toBe(true);
+      expect(await page.getByTestId('hands').isVisible()).toBe(false);
+      await page.getByTestId('controls-more').click();
       expect(await page.getByTestId('hands').isVisible()).toBe(true);
+      expect(await page.getByTestId('tempo').isVisible()).toBe(true);
+      // the choice is kept on wide screens
+      await page.reload();
+      await page.locator('[data-testid="score-view"][data-rendered="true"]').first().waitFor();
+      expect(await page.getByTestId('hands').isVisible()).toBe(true);
+      await page.getByTestId('controls-more').click();
+      expect(await page.getByTestId('hands').isVisible()).toBe(false);
+      // a slightly magnified staff, readable from the music stand
       const scale = await page.locator('[data-testid="score-view"] svg').evaluate((svg) => svg.getBoundingClientRect().width / Number(svg.getAttribute('viewBox')!.split(' ')[2]));
-      expect(scale).toBeCloseTo(1, 2);
+      expect(scale).toBeCloseTo(1.2, 2);
     } finally {
       await nb.close();
     }
