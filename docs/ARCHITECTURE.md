@@ -462,7 +462,11 @@ Short, adaptive, mixed (interleaved) drills:
 
 - **Note-reading trainer**: a note appears (treble/bass, the range grows with progress), press the right key; the
   reaction time is measured. One learning state per note with spaced repetition (target ≈ 85% hit rate, confused
-  notes come up more often).
+  notes come up more often). Next to the staged deck there is a focused **♯ ♭ black keys** set
+  (`ACCIDENTAL_DECK` in `srs.ts`): every black key in both spellings, with spelled card ids (`r:t:66#` = F♯4,
+  `r:t:66b` = G♭4), opened with the treble/bass clef lessons. It uses the same scheduling but never counts for the
+  reading stages, the due count or the milestones. A wrong answer on a ♯/♭ note shows the way to the key (letter,
+  direction, group of two or three) on a small keyboard picture.
 - **Rhythm trainer**: tap a rhythm (one key) to the metronome, timing is scored.
 - **Intervals and chords** (read + play), **sight-reading** (four new bars a day), **ear** (listen → play back).
 
