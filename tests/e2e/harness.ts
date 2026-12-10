@@ -131,3 +131,9 @@ export async function waitAttr(page: Page, testId: string, attr: string, pred: (
 }
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Practice page: open the options panel (tempo, bars, aids) if it is closed. */
+export async function openPracticeOptions(page: Page): Promise<void> {
+  const more = page.getByTestId('controls-more');
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+}

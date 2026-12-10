@@ -4,6 +4,7 @@ import { App } from './App';
 import './styles.css';
 import './styles-tablet.css';
 import './styles-phone.css';
+import './styles-practice.css';
 import { installErrorReporting } from './errorReport';
 import { LangProvider } from './i18n';
 

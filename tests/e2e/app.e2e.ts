@@ -8,7 +8,7 @@ import { addDays, localDay } from '../../src/shared/dates';
 import { buildEvents, type Score } from '../../src/shared/score';
 import { playPayload } from '../helpers';
 import { nowEpoch, MidiKeyboardEmulator } from '../../tools/midi-keyboard-emulator';
-import { openNotebook, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
+import { openNotebook, openPracticeOptions, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
 
 const SUB = `e2e-${randomUUID()}`;
 let server: ServerHandle;
@@ -340,6 +340,7 @@ describe('Tastentier with the MIDI keyboard emulator', () => {
     expect(await page.getByTestId('hints-blocked').textContent()).toContain('Tastenmarkierung');
 
     // with "Tasten zeigen" switched off the same notes earn the star
+    await openPracticeOptions(page);
     await page.getByTestId('toggle-keys').uncheck();
     await page.getByTestId('start').click();
     await waitAttr(page, 'practice', 'data-phase', (v) => v === 'running');
@@ -484,11 +485,13 @@ describe('Tastentier with the MIDI keyboard emulator', () => {
     expect(await playRun(nb, score)).toMatchObject({ ladderStep: 80, streak: 0, stars: 1 });
 
     // from the 80 % step on, a clean run with note names does not count
+    await openPracticeOptions(page);
     await page.getByTestId('toggle-names').check();
     const named = await playRun(nb, score);
     expect(named).toMatchObject({ clean: true, names: true, ladderStep: 80, streak: 0, stars: 1 });
     expect(named.events).toContain('namesBlocked');
     expect(await page.getByTestId('next-step').textContent()).toContain('nur ohne Notennamen');
+    await openPracticeOptions(page);
     await page.getByTestId('toggle-names').uncheck();
     expect((await playRun(nb, score)).streak).toBe(1);
     expect((await playRun(nb, score)).streak).toBe(2);

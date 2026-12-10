@@ -3,7 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openNotebook, startServer, type Notebook, type ServerHandle } from './harness';
+import { openNotebook, openPracticeOptions, startServer, type Notebook, type ServerHandle } from './harness';
 
 let server: ServerHandle;
 let nb: Notebook;
@@ -83,6 +83,7 @@ describe('notation and lesson figures', () => {
     const page = nb.page;
     await page.goto(`${server.url}/ueben/u16-elise`);
     await rendered(nb);
+    await openPracticeOptions(page);
     await page.getByTestId('toggle-names').check();
     await page.waitForFunction(() => document.querySelectorAll('.score-host text.notename').length > 10);
     const names = await labels(nb, 'notename');
@@ -95,6 +96,7 @@ describe('notation and lesson figures', () => {
     const page = nb.page;
     await page.goto(`${server.url}/ueben/u1-c-finden`);
     await rendered(nb);
+    await openPracticeOptions(page);
     await page.getByTestId('toggle-names').check();
     await page.waitForFunction(() => document.querySelectorAll('.score-host text.notename').length > 3);
     expect(new Set(await labels(nb, 'notename'))).toEqual(new Set(['c¹', 'c²', 'c', 'C']));
