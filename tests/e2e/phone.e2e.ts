@@ -146,7 +146,7 @@ describe('phone portrait with the piano attached', () => {
 
   it('has no horizontal overflow on any page', async () => {
     const page = nb.page;
-    for (const path of ['/', '/lernpfad', '/lernpfad/u6-g7', '/trainer', '/trainer/noten', '/trainer/rhythmus', '/trainer/intervalle', '/trainer/blattspiel', '/trainer/gehoer', '/trainer/noten?offen=1', '/trainer/rhythmus?offen=1', '/trainer/intervalle?offen=1', '/trainer/blattspiel?offen=1', '/trainer/gehoer?offen=1', '/stuecke', '/lehrer', '/fortschritt', '/einstellungen']) {
+    for (const path of ['/', '/lernpfad', '/lernpfad/u6-g7', '/trainer', '/trainer/noten', '/trainer/rhythmus', '/trainer/intervalle', '/trainer/blattspiel', '/trainer/gehoer', '/trainer/noten?offen=1', '/trainer/noten?offen=1&set=vorzeichen', '/trainer/rhythmus?offen=1', '/trainer/intervalle?offen=1', '/trainer/blattspiel?offen=1', '/trainer/gehoer?offen=1', '/stuecke', '/lehrer', '/fortschritt', '/einstellungen']) {
       await page.goto(`${server.url}${path}`);
       await page.locator('main h1').first().waitFor();
       await sleep(150);

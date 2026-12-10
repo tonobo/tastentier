@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { drillStages, gateText, stageStatus } from '../../shared/gating';
-import { noteName } from '../../shared/music';
+import { noteName, pitchClassName } from '../../shared/music';
 import type { Score } from '../../shared/score';
 import {
-  errorClassLabel, READING_STAGES, readingStageText, classifyReadingError, contrastCards, newCard, parseReadingCardId, personalFastMs, pickReadingCard, reviewCard, slowMsFor,
+  accidentalDeck, accidentalWay, errorClassLabel, READING_STAGES, readingStageText, classifyReadingError, contrastCards, newCard, parseReadingCardId, personalFastMs, pickReadingCard, reviewCard, slowMsFor,
   type CardState, type ErrorClass, type ReadingCard, type Review,
 } from '../../shared/srs';
 import { api, type DrillOutcome } from '../api';
 import { formatSeconds } from '../../shared/i18n/core';
-import { Keyboard, type KeyHint } from '../components/Keyboard';
+import { Keyboard, StaticKeyboard, type KeyHint } from '../components/Keyboard';
+import { Segmented } from '../components/bits';
 import { RangeHint } from '../components/RangeHint';
-import { ScoreView } from '../components/ScoreView';
+import { ScoreView, type ExtraMark } from '../components/ScoreView';
 import { GateCard, LockedStages, useTrainerGate } from '../components/TrainerGate';
 import { useCoach } from '../lib/coach';
 import { usePracticeRun, useWakeLock } from '../practiceFocus';
@@ -21,6 +22,7 @@ import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { mascotDrillResult } from '../mascot/hooks';
 import { readingMsg, trainerMsg } from './trainers.i18n';
+import { HowTo, markHowToSeen, RoundProgress, TrainerHead } from './trainerParts';
 
 const ROUND_SIZES = [10, 20, 40];
 
@@ -28,11 +30,13 @@ function cardScore(card: ReadingCard, title: string): Score {
   const hand = card.clef === 'treble' ? 'R' : 'L';
   return {
     id: card.id, title, timeSig: [4, 4], keySig: 0, tempo: 60, clefs: { R: 'treble', L: 'bass' },
-    notes: [{ pitch: card.pitch, start: 0, dur: 4, hand }],
+    notes: [{ pitch: card.pitch, start: 0, dur: 4, hand, ...(card.acc ? { acc: card.acc } : {}) }],
   };
 }
 
 type Phase = 'intro' | 'question' | 'feedback' | 'summary';
+/** what is practised: the staged notes, or the accidentals set (♯/♭ onto black keys) */
+type ReadingSet = 'noten' | 'vorzeichen';
 
 interface Summary {
   total: number;
@@ -42,6 +46,24 @@ interface Summary {
   /** "wanted ↔ played" */
   pairs: { key: string; text: string; count: number }[];
   classes: { cls: ErrorClass; count: number }[];
+  /** wrong answers on a ♯/♭ note or with a missed accidental */
+  accMistakes: number;
+}
+
+/** "Fis = F with ♯: the black key right of F – in the group of three", plus a little keyboard picture. */
+function AccidentalWay({ card, naming }: { card: ReadingCard; naming: 'de' | 'en' }) {
+  const t = useT(readingMsg);
+  const way = accidentalWay(card.pitch, card.acc);
+  if (!way) return null;
+  const name = pitchClassName(card.pitch, naming, 0, way.acc);
+  const base = pitchClassName(way.base, naming);
+  const from = Math.floor(Math.min(card.pitch, way.base) / 12) * 12;
+  return (
+    <div className="acc-way" data-testid="acc-way">
+      <p>{t('accWay', { name, base, sign: way.acc === 1 ? '♯' : '♭', dir: t(way.acc === 1 ? 'dirRight' : 'dirLeft'), group: t(way.group === 'twins' ? 'groupTwins' : 'groupTriplets') })}</p>
+      <StaticKeyboard from={from} to={from + 11} marks={{ [way.base]: { label: base, group: 2 }, [card.pitch]: { label: name, group: 1 } }} />
+    </div>
+  );
 }
 
 export function ReadingTrainer() {
@@ -52,20 +74,24 @@ export function ReadingTrainer() {
   const tt = useT(trainerMsg);
   const seconds = (ms: number) => formatSeconds(lang, ms);
   const gate = useTrainerGate('noten');
+  const [params, setParams] = useSearchParams();
+  const set: ReadingSet = params.get('set') === 'vorzeichen' ? 'vorzeichen' : 'noten';
   const [cards, setCards] = useState<Map<string, CardState> | null>(null);
   const [phase, setPhase] = useState<Phase>('intro');
   const [sizeChoice, setSizeChoice] = useState<number | 'due' | null>(null);
   const [card, setCard] = useState<ReadingCard | null>(null);
+  const [cardIsNew, setCardIsNew] = useState(false);
   const [index, setIndex] = useState(0);
   const [tally, setTally] = useState({ correct: 0, wrong: 0 });
   const [hints, setHints] = useState<Record<number, KeyHint>>({});
+  const [played, setPlayed] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<DrillOutcome | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
 
   const session = useRef({
     reviews: [] as Review[], cards: new Map<string, CardState>(), introduced: 0, shownAt: 0, answered: false, startedAt: 0, lastId: undefined as string | undefined,
-    stage: 0, fastMs: 1500, contrast: [] as string[], size: 20, reachedBefore: 0,
+    stage: 0, fastMs: 1500, contrast: [] as string[], size: 20, reachedBefore: 0, deck: undefined as ReadingCard[] | undefined, set: 'noten' as ReadingSet,
   });
 
   const load = useCallback(() => {
@@ -76,11 +102,32 @@ export function ReadingTrainer() {
   // what practice has reached, combined with what the lessons allow
   const status = stageStatus('noten', state.reading.reached, gate.completed, gate.override);
   const stage = status.stage;
-  const due = state.reading.locked && gate.override ? READING_STAGES[0].cards.length : state.reading.due;
+  const accDeck = useMemo(() => accidentalDeck(gate.completed, gate.override), [gate.completed, gate.override]);
+  const deck = set === 'vorzeichen' ? accDeck : undefined;
+  const accDue = useMemo(() => {
+    const now = Date.now();
+    return accDeck.filter((c) => {
+      const st = cards?.get(c.id);
+      return !st || Date.parse(st.due) <= now;
+    }).length;
+  }, [accDeck, cards]);
+  const due = set === 'vorzeichen' ? accDue : state.reading.locked && gate.override ? READING_STAGES[0].cards.length : state.reading.due;
   // "n cards due" and the length of a round belong together: the default round covers the due cards
   const dueSize = Math.min(40, Math.max(10, due));
-  const choice = sizeChoice ?? (due >= 5 ? 'due' : 20);
+  const choice = sizeChoice ?? (set === 'vorzeichen' ? 10 : due >= 5 ? 'due' : 20);
   const size = choice === 'due' ? dueSize : choice;
+
+  const chooseSet = (v: ReadingSet) => {
+    setSizeChoice(null);
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      if (v === 'vorzeichen') n.set('set', v);
+      else n.delete('set');
+      return n;
+    }, { replace: true });
+    setPhase('intro');
+    setCard(null);
+  };
 
   const bias = useCoach()?.bias.reading;
   const focusCards = useRef<string[]>([]);
@@ -89,14 +136,17 @@ export function ReadingTrainer() {
     const s = session.current;
     const done = s.reviews.length;
     const acc = done ? s.reviews.filter((r) => r.correct).length / done : undefined;
-    const c = pickReadingCard(s.cards, { now: new Date(), stage: s.stage, lastId: s.lastId, sessionAccuracy: acc, introduced: s.introduced, contrast: s.contrast, focus: focusCards.current });
+    const c = pickReadingCard(s.cards, { now: new Date(), stage: s.stage, lastId: s.lastId, sessionAccuracy: acc, introduced: s.introduced, contrast: s.contrast, focus: focusCards.current, deck: s.deck });
     s.contrast = [];
-    if (!s.cards.has(c.id)) s.introduced++;
+    const fresh = !s.cards.has(c.id);
+    if (fresh) s.introduced++;
     s.lastId = c.id;
     s.answered = false;
     setCard(c);
+    setCardIsNew(fresh);
     setIndex(done);
     setHints({});
+    setPlayed(null);
     setMessage(null);
     setPhase('question');
     // start the clock when the note is actually on screen
@@ -106,9 +156,10 @@ export function ReadingTrainer() {
 
   const start = () => {
     if (!cards) return;
+    markHowToSeen(`noten-${set}`);
     session.current = {
       reviews: [], cards: new Map(cards), introduced: 0, shownAt: 0, answered: false, startedAt: performance.now(), lastId: undefined,
-      stage, fastMs: personalFastMs(cards.values()), contrast: [], size, reachedBefore: state.reading.reached,
+      stage, fastMs: personalFastMs(cards.values()), contrast: [], size, reachedBefore: state.reading.reached, deck, set,
     };
     setTally({ correct: 0, wrong: 0 });
     setOutcome(null);
@@ -122,10 +173,11 @@ export function ReadingTrainer() {
     const ok = reviews.filter((r) => r.correct);
     const name = (id: string) => {
       const c = parseReadingCardId(id);
-      return c ? t('cardName', { note: noteName(c.pitch, naming), clef: t(c.clef === 'treble' ? 'clefTreble' : 'clefBass') }) : id;
+      return c ? t('cardName', { note: noteName(c.pitch, naming, 0, c.acc), clef: t(c.clef === 'treble' ? 'clefTreble' : 'clefBass') }) : id;
     };
     const pairs = new Map<string, Summary['pairs'][number]>();
     const classes = new Map<ErrorClass, number>();
+    let accMistakes = 0;
     for (const r of reviews) {
       const c = parseReadingCardId(r.cardId);
       if (r.correct || !c || r.answered === undefined) continue;
@@ -135,6 +187,7 @@ export function ReadingTrainer() {
       pairs.set(key, p);
       const cls = classifyReadingError(c.clef, c.pitch, r.answered);
       classes.set(cls, (classes.get(cls) ?? 0) + 1);
+      if (cls === 'accidental' || accidentalWay(c.pitch, c.acc)) accMistakes++;
     }
     setSummary({
       total: reviews.length,
@@ -143,12 +196,13 @@ export function ReadingTrainer() {
       pairs: [...pairs.values()].sort((a, b) => b.count - a.count),
       classes: [...classes.entries()].map(([cls, count]) => ({ cls, count })).sort((a, b) => b.count - a.count),
       slow: [...new Set(ok.filter((r) => r.rtMs > slowMsFor(s.fastMs)).map((r) => name(r.cardId)))],
+      accMistakes,
     });
     setPhase('summary');
     setCard(null);
     if (reviews.length) mascotDrillResult(ok.length / reviews.length);
     try {
-      const o = await api.postDrill({ clientId: crypto.randomUUID(), kind: 'noten', durationMs: performance.now() - s.startedAt, total: reviews.length, correct: ok.length, reviews });
+      const o = await api.postDrill({ clientId: crypto.randomUUID(), kind: 'noten', durationMs: performance.now() - s.startedAt, total: reviews.length, correct: ok.length, reviews, detail: { set: s.set } });
       setOutcome(o);
       celebrate(o.newMilestones);
       load();
@@ -176,7 +230,8 @@ export function ReadingTrainer() {
         }
         setHints({ [card.pitch]: 'ok' });
         setPhase('feedback');
-        advanceTimer.current = window.setTimeout(() => (session.current.reviews.length >= session.current.size ? void finish() : nextCard()), 420);
+        // after a mistake the right answer stays a moment longer on screen
+        advanceTimer.current = window.setTimeout(() => (session.current.reviews.length >= session.current.size ? void finish() : nextCard()), s.reviews.at(-1)?.correct ? 650 : 1100);
         return;
       }
       if (!s.answered) {
@@ -185,13 +240,14 @@ export function ReadingTrainer() {
         s.reviews.push(r);
         s.cards.set(card.id, reviewCard(s.cards.get(card.id) ?? newCard(card.id, now), r, now, { fastMs: s.fastMs }));
         // the note that was played instead comes next with a good chance: a contrast pair
-        s.contrast = contrastCards(card, e.pitch);
+        s.contrast = contrastCards(card, e.pitch, s.deck);
         setTally((t) => ({ ...t, wrong: t.wrong + 1 }));
       }
       setHints({ [e.pitch]: 'wrong', [card.pitch]: 'next' });
+      setPlayed(e.pitch);
       const cls = classifyReadingError(card.clef, card.pitch, e.pitch);
       const why = cls === 'octave' ? t('whyOctave') : cls === 'clef' ? t(card.clef === 'treble' ? 'whyClefBass' : 'whyClefTreble') : '';
-      setMessage(t('wrongKey', { played: noteName(e.pitch, naming), wanted: noteName(card.pitch, naming), why }));
+      setMessage(t('wrongKey', { played: noteName(e.pitch, naming), wanted: noteName(card.pitch, naming, 0, card.acc), why }));
     });
     return off;
   }, [phase, card, naming, nextCard, finish, t]);
@@ -205,59 +261,86 @@ export function ReadingTrainer() {
 
   const scoreTitle = t('scoreTitle');
   const mini = useMemo(() => (card ? cardScore(card, scoreTitle) : null), [card, scoreTitle]);
+  // after an answer the score shows the name of the note and, after a mistake, the key that was played (red ×)
+  const answered = phase === 'feedback' || message !== null;
+  const extras = useMemo<ExtraMark[] | undefined>(() => (played !== null ? [{ pitch: played, beat: 2 }] : undefined), [played]);
   const stageInfo = readingStageText(stage, lang);
   const stages = drillStages('noten');
   const roundSize = phase === 'intro' ? size : session.current.size;
   const newReached = outcome ? outcome.unlockedStage : state.reading.reached;
   const stageUp = outcome !== null && newReached > session.current.reachedBefore;
   const newStatus = stageStatus('noten', newReached, gate.completed, gate.override);
+  const playedSet = phase === 'intro' ? set : session.current.set;
+  const isAcc = playedSet === 'vorzeichen';
+  const accWay = card ? accidentalWay(card.pitch, card.acc) : null;
+  // the way from the sign to the key: for a new ♯/♭ card right away, otherwise after a mistake
+  const showWay = !!card && !!accWay && (message !== null || (isAcc && cardIsNew && phase === 'question'));
+  const rate = summary && summary.total ? summary.correct / summary.total : 0;
+  const scopeList = [...new Set(accDeck.map((c) => t(c.clef === 'treble' ? 'accTreble' : 'accBass')))].join(lang === 'de' ? ' und ' : ' and ');
+  const scopeExample = `${noteName(66, naming, 0, 1)} = ${noteName(66, naming, 0, -1)}`;
+
+  const steps = isAcc ? [t('accStep1'), t('accStep2'), t('accStep3')] : [t('step1'), t('step2'), t('step3')];
 
   return (
     <div
       className="page narrow trainer" data-testid="reading" data-phase={phase} data-card={card?.id ?? ''} data-pitch={card?.pitch ?? ''} data-index={index}
-      data-correct={tally.correct} data-wrong={tally.wrong} data-saved={outcome ? 'true' : 'false'} data-stage={stage} data-locked={String(status.locked)} data-size={roundSize}
+      data-correct={tally.correct} data-wrong={tally.wrong} data-saved={outcome ? 'true' : 'false'} data-stage={stage} data-locked={String(status.locked)} data-size={roundSize} data-set={playedSet}
     >
-      <div className="crumbs"><Link to="/trainer">{tt('crumb')}</Link></div>
-      <h1>{t('title')}</h1>
-      {bias?.reason && <p className="small coach-note" data-testid="coach-bias">{bias.reason}</p>}
+      <TrainerHead title={t('title')} lead={phase === 'intro' ? t(isAcc ? 'leadAcc' : 'lead') : undefined} />
+      {bias?.reason && !isAcc && <p className="small coach-note" data-testid="coach-bias">{bias.reason}</p>}
 
       {phase === 'intro' && status.locked && <GateCard name={t('gateName')} stage={stages[0]} onOpen={gate.open} />}
 
       {phase === 'intro' && !status.locked && (
-        <section className="card">
-          <p>{t('intro')}</p>
-          <div className="stage-box">
-            <span className="label">{tt('stageOf', { n: stage + 1, total: READING_STAGES.length })}</span>
-            <strong>{stageInfo.title}</strong>
-            <span className="muted">{stageInfo.hint}</span>
+        <>
+          <div className="mode-switch">
+            <Segmented<ReadingSet>
+              label={t('modeAria')} value={set} testId="reading-mode" onChange={chooseSet}
+              options={[{ value: 'noten', label: t('modeNotes') }, { value: 'vorzeichen', label: t('modeAcc'), disabled: accDeck.length === 0 }]}
+            />
           </div>
-          {status.waiting && (
-            <LockedStages stages={[status.waiting]} onOpen={gate.open} />
-          )}
-          <p className="muted small">
-            {t('method')}
-          </p>
-          <div className="row">
-            <div className="segmented" role="group" aria-label={t('roundLengthAria')}>
-              {due >= 5 && <button type="button" className={choice === 'due' ? 'active' : ''} onClick={() => setSizeChoice('due')}>{t('dueRound', { n: dueSize })}</button>}
-              {ROUND_SIZES.map((n) => (
-                <button key={n} type="button" className={n === choice ? 'active' : ''} onClick={() => setSizeChoice(n)}>{t('nNotes', { n })}</button>
-              ))}
+          <section className="card">
+            {isAcc ? (
+              <div className="stage-box">
+                <span className="label">{t('modeAcc')}</span>
+                <span className="muted" data-testid="acc-scope">{t('accScope', { list: scopeList, example: scopeExample })}</span>
+              </div>
+            ) : (
+              <div className="stage-box">
+                <span className="label">{tt('stageOf', { n: stage + 1, total: READING_STAGES.length })}</span>
+                <strong>{stageInfo.title}</strong>
+                <span className="muted">{stageInfo.hint}</span>
+              </div>
+            )}
+            {!isAcc && status.waiting && <LockedStages stages={[status.waiting]} onOpen={gate.open} />}
+            <div className="intro-actions">
+              <button type="button" className="btn primary big" onClick={start} disabled={!cards} data-testid="reading-start">{t('startRound')}</button>
+              <div className="segmented" role="group" aria-label={t('roundLengthAria')}>
+                {due >= 5 && !isAcc && <button type="button" className={choice === 'due' ? 'active' : ''} onClick={() => setSizeChoice('due')}>{t('dueRound', { n: dueSize })}</button>}
+                {ROUND_SIZES.map((n) => (
+                  <button key={n} type="button" className={n === choice ? 'active' : ''} onClick={() => setSizeChoice(n)}>{t('nNotes', { n })}</button>
+                ))}
+              </div>
             </div>
-            <button type="button" className="btn primary big" onClick={start} disabled={!cards} data-testid="reading-start">{t('startRound')}</button>
-          </div>
-          <p className="muted small">
-            {t('dueCards', { n: due })}{due > 0 && due < dueSize ? t('dueRepeats') : ''}{t('bestStreak', { n: state.stats.readingBestStreak })}
-          </p>
-        </section>
+            <p className="muted small intro-foot">
+              {t('dueCards', { n: due })}{due > 0 && due < dueSize && choice === 'due' ? t('dueRepeats') : ''}{isAcc ? '' : t('bestStreak', { n: state.stats.readingBestStreak })}
+            </p>
+            <HowTo key={set} kind={`noten-${set}`} steps={steps} note={isAcc ? undefined : t('method')} />
+          </section>
+        </>
       )}
 
-      {(phase === 'question' || phase === 'feedback') && mini && (
+      {(phase === 'question' || phase === 'feedback') && mini && card && (
         <>
-          <div className="progress-bar" aria-label={t('progressAria', { index: index + 1, total: roundSize })}><i style={{ width: `${(session.current.reviews.length / roundSize) * 100}%` }} /></div>
-          <section className={`card flash-card ${phase === 'feedback' ? 'correct' : ''} ${message ? 'wrong' : ''}`}>
-            <ScoreView score={mini} compact hideTime showFingering={false} maxWidth={230} />
-            <p className="flash-msg" aria-live="polite">{message ?? t(phase === 'feedback' ? 'correct' : 'whichKey')}</p>
+          <RoundProgress done={session.current.reviews.length} total={roundSize} />
+          <section className={`card flash-card ${phase === 'feedback' ? 'correct' : ''} ${message ? 'wrong' : ''}`} data-testid="reading-card">
+            <div className="card-badges">{cardIsNew && <span className="tag new" data-testid="card-new">{t('newCard')}</span>}</div>
+            <ScoreView score={mini} naming={naming} compact hideTime showFingering={false} maxWidth={230} showNoteNames={answered} nameStyle="octave" extras={extras} />
+            <p className="flash-msg" aria-live="polite" data-testid="reading-msg">
+              {message ?? (phase === 'feedback' ? t('correctNamed', { name: noteName(card.pitch, naming, 0, card.acc) }) : t('whichKey'))}
+            </p>
+            {isAcc && !showWay && <p className="acc-rule" data-testid="acc-rule">{t('accRule')}</p>}
+            {showWay && <AccidentalWay card={card} naming={naming} />}
           </section>
           <div className="row between small muted">
             <span>{t('tally', { correct: tally.correct, wrong: tally.wrong })}</span>
@@ -268,9 +351,9 @@ export function ReadingTrainer() {
 
       {phase === 'summary' && summary && (
         <section className="card result" data-testid="reading-summary">
-          <h2 className={summary.total && summary.correct / summary.total >= 0.85 ? 'good' : ''}>{t('summaryHeading', { correct: summary.correct, total: summary.total })}</h2>
+          <h2 className={summary.total && rate >= 0.85 ? 'good' : ''}>{t('summaryHeading', { correct: summary.correct, total: summary.total })}</h2>
           <dl className="facts">
-            <div><dt>{t('hitRate')}</dt><dd>{t('pct', { n: summary.total ? Math.round((summary.correct / summary.total) * 100) : 0 })}</dd></div>
+            <div><dt>{t('hitRate')}</dt><dd>{t('pct', { n: summary.total ? Math.round(rate * 100) : 0 })}</dd></div>
             <div><dt>{t('reactionTime')}</dt><dd>{summary.avgRt !== null ? seconds(summary.avgRt) : '–'}</dd></div>
             <div><dt>{t('streak')}</dt><dd>{outcome ? t('streakValue', { streak: outcome.readingStreak, best: outcome.readingBestStreak }) : '…'}</dd></div>
           </dl>
@@ -293,9 +376,20 @@ export function ReadingTrainer() {
                 : t('stageUnlocked', readingStageText(newReached, lang))}
             </p>
           )}
-          {summary.total > 0 && summary.correct / summary.total < 0.7 && <p className="next-step">{t('tooHard')}</p>}
-          <div className="row">
+          <p className="next-step" data-testid="reading-next">
+            {summary.total > 0 && rate < 0.7
+              ? t('tooHard')
+              : !isAcc && summary.accMistakes > 0 && accDeck.length > 0
+                ? t('nextAcc')
+                : rate >= 0.85
+                  ? t(isAcc ? 'nextNotes' : 'nextSightread')
+                  : t('nextAgain')}
+          </p>
+          <div className="next-actions">
             <button type="button" className="btn primary" onClick={start} data-testid="reading-again">{tt('anotherRound')}</button>
+            {!isAcc && summary.accMistakes > 0 && accDeck.length > 0 && <button type="button" className="btn" onClick={() => chooseSet('vorzeichen')} data-testid="reading-to-acc">{t('toAcc')}</button>}
+            {isAcc && <button type="button" className="btn" onClick={() => chooseSet('noten')} data-testid="reading-to-notes">{t('toNotes')}</button>}
+            {rate >= 0.85 && <Link className="btn" to="/trainer/blattspiel" data-testid="reading-to-sightread">{t('toSightread')}</Link>}
             <Link className="btn" to="/">{t('toPlan')}</Link>
           </div>
         </section>

@@ -105,9 +105,9 @@ describe('trainers follow the curriculum', () => {
     expect(await page.getByTestId('gate').count()).toBe(0);
     expect(await page.getByTestId('rhythm-count-hint').textContent()).toContain('♩ = 60 · zähle laut „1 – 2 – 3 – 4“');
     expect(await page.getByTestId('rhythm-counter').textContent()).toBe('0/3');
-    // only the levels of the pulse lesson are open
-    const disabled = await page.getByTestId('rhythm-levels').locator('button').evaluateAll((bs) => bs.map((b) => (b as HTMLButtonElement).disabled));
-    expect(disabled).toEqual([false, true, true, true, true, true, true]);
+    // only the first level is open: no level picker, the stage box says "Stufe 1 von 7"
+    expect(await page.getByTestId('rhythm-levels').count()).toBe(0);
+    expect(await page.getByTestId('rhythm-stage').textContent()).toContain('Stufe 1 von 7');
 
     const seen = new Set<string>();
     const freshPattern = async (level: number) => {
@@ -197,7 +197,8 @@ describe('trainers follow the curriculum', () => {
     await waitAttr(page, 'rhythm', 'data-level', (v) => v === '1');
     expect(await page.getByTestId('rhythm').getAttribute('data-reached')).toBe('2');
     expect(await page.getByTestId('locked-stages').textContent()).toContain('Achtel – wird freigeschaltet mit Lektion „Achtel“');
-    expect(await page.getByTestId('rhythm-levels').locator('button').nth(2).isDisabled()).toBe(true);
+    // the picker lists the open levels only (1 and 2); level 3 waits for its lesson
+    expect(await page.getByTestId('rhythm-levels').locator('button').allTextContents()).toEqual(['Stufe 1', 'Stufe 2']);
     await page.getByTestId('gate-override').click();
     await waitAttr(page, 'rhythm', 'data-level', (v) => v === '2');
     expect(await page.getByTestId('rhythm-count-hint').textContent()).toContain('1 und 2 und 3 und 4 und');
@@ -408,5 +409,77 @@ describe('trainers follow the curriculum', () => {
     await page.goto(`${server.url}/trainer`);
     expect(await page.getByTestId('tile-noten').getAttribute('data-locked')).toBe('false');
     expect(await page.getByTestId('tile-noten').textContent()).toContain('Stufe 1/7 · C-Lage im Violinschlüssel');
+  }, 120_000);
+
+  it('accidentals set: ♯/♭ onto black keys, explained with the key, stored apart from the staged deck', async () => {
+    const page = nb.page;
+    const before = (await api('/state')).reading;
+    await page.goto(`${server.url}/trainer`);
+    // reading is the main path: recommended first, with the black-keys set next to it
+    expect(await page.getByTestId('tile-noten').getByTestId('tile-recommended').count()).toBe(1);
+    expect(await page.getByTestId('hub-reading').locator('[data-testid^="tile-"][data-locked]').evaluateAll((ts) => ts.map((t) => t.getAttribute('data-testid'))))
+      .toEqual(['tile-noten', 'tile-vorzeichen', 'tile-blattspiel']);
+    expect(await page.getByTestId('tile-vorzeichen').getAttribute('data-locked')).toBe('false');
+    await page.getByTestId('tile-vorzeichen').click();
+    await waitAttr(page, 'reading', 'data-set', (v) => v === 'vorzeichen');
+    expect(page.url()).toContain('set=vorzeichen');
+    expect(await page.getByTestId('acc-scope').textContent()).toContain('Violinschlüssel');
+    expect(await page.getByTestId('acc-scope').textContent()).not.toContain('Bassschlüssel');
+    expect(await page.getByTestId('reading').getAttribute('data-size')).toBe('10');
+    await page.getByTestId('reading-start').click();
+    const el = page.getByTestId('reading');
+    let shownWayForNew = false;
+    for (let i = 0; i < 10; i++) {
+      await waitAttr(page, 'reading', 'data-index', (v) => v === String(i));
+      await waitAttr(page, 'reading', 'data-phase', (v) => v === 'question');
+      const id = (await el.getAttribute('data-card'))!;
+      const pitch = Number(await el.getAttribute('data-pitch'));
+      expect(id).toMatch(/^r:t:\d+[#b]$/);
+      expect([1, 3, 6, 8, 10]).toContain(pitch % 12);
+      // a card seen for the first time shows the way to the key before the answer
+      if (await page.getByTestId('card-new').count()) {
+        expect(await page.getByTestId('acc-way').count()).toBe(1);
+        shownWayForNew = true;
+      } else expect(await page.getByTestId('acc-rule').textContent()).toBe('♯ = eine Taste nach rechts · ♭ = eine Taste nach links');
+      await sleep(120);
+      if (i === 3) {
+        // the white key the letter names: the accidental was overlooked
+        const base = id.endsWith('#') ? pitch - 1 : pitch + 1;
+        await emu.playNote(base, { holdMs: 60 });
+        await waitAttr(page, 'reading', 'data-wrong', (v) => v === '1');
+        const way = (await page.getByTestId('acc-way').textContent())!;
+        expect(way).toMatch(id.endsWith('#') ? /mit ♯: die schwarze Taste rechts neben/ : /mit ♭: die schwarze Taste links neben/);
+        expect(way).toMatch(/bei den (Zwillingen|Drillingen)/);
+        expect(await page.getByTestId('acc-way').getByTestId('static-keyboard').locator(`[data-pitch="${pitch}"].marked`).count()).toBe(1);
+        // the played key appears on the staff as a red ×
+        expect(await page.getByTestId('reading-card').getByTestId('score-extras').locator(`[data-pitch="${base}"]`).count()).toBe(1);
+      }
+      await emu.playNote(pitch, { holdMs: 60 });
+      // the answer names the note as written: Fis, Ges, Es …
+      await waitAttr(page, 'reading', 'data-phase', (v) => v !== 'question');
+    }
+    expect(shownWayForNew).toBe(true);
+    await waitAttr(page, 'reading', 'data-saved', (v) => v === 'true');
+    expect(await page.getByTestId('reading-summary').textContent()).toContain('9 von 10 richtig');
+    expect(await page.getByTestId('reading-classes').textContent()).toContain('Vorzeichen übersehen');
+    expect(await page.getByTestId('reading-to-notes').count()).toBe(1);
+
+    // stored as their own cards; stage, due count and the staged deck are untouched
+    const { cards } = await api<{ cards: { id: string; seen: number; due: string }[] }>('/srs');
+    const after = (await api('/state')).reading;
+    const acc = cards.filter((c) => /[#b]$/.test(c.id));
+    expect(acc.reduce((s, c) => s + c.seen, 0)).toBe(10);
+    expect(cards.filter((c) => !/[#b]$/.test(c.id)).reduce((s, c) => s + c.seen, 0)).toBe(10);
+    expect(after).toMatchObject({ stage: before.stage, reached: before.reached });
+    // the due count is that of the five staged cards alone
+    const staged = ['r:t:60', 'r:t:62', 'r:t:64', 'r:t:65', 'r:t:67'].map((id) => cards.find((c) => c.id === id));
+    expect(after.due).toBe(staged.filter((c) => !c || Date.parse(c.due) <= Date.now()).length);
+    const insights = await api('/trainer/insights');
+    expect(insights.readingErrors.find((e: { errorClass: string }) => e.errorClass === 'accidental')).toMatchObject({ count: 1 });
+
+    // the notes set is one click away
+    await page.getByTestId('reading-to-notes').click();
+    await waitAttr(page, 'reading', 'data-set', (v) => v === 'noten');
+    expect(page.url()).not.toContain('set=');
   }, 120_000);
 });

@@ -16,6 +16,7 @@ import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { mascotDrillResult } from '../mascot/hooks';
 import { earMsg, trainerMsg } from './trainers.i18n';
+import { HowTo, markHowToSeen, RoundProgress, TrainerHead } from './trainerParts';
 
 const ROUND = 8;
 const NOTE_MS = 620;
@@ -90,6 +91,7 @@ export function EarTrainer() {
   }, [gate.unlocked, play]);
 
   const startRound = () => {
+    markHowToSeen('gehoer');
     run.current.startedAt = performance.now();
     run.current.items = [];
     setTally({ total: 0, correct: 0 });
@@ -175,24 +177,25 @@ export function EarTrainer() {
       className="page narrow trainer" data-testid="ear" data-step={step} data-locked={String(locked)} data-type={item?.type ?? ''} data-notes={item ? item.notes.join(',') : ''}
       data-quality={triad?.quality ?? ''} data-seq={seq} data-total={tally.total} data-correct={tally.correct} data-saved={String(saved)}
     >
-      <div className="crumbs"><Link to="/trainer">{tt('crumb')}</Link></div>
-      <h1>{t('title')}</h1>
+      <TrainerHead title={t('title')} lead={step === 'intro' ? t('lead') : undefined} />
       {bias?.reason && <p className="small coach-note" data-testid="coach-bias">{bias.reason}</p>}
 
       {step === 'intro' && locked && <GateCard name={t('gateName')} stage={stages[0]} onOpen={gate.open} />}
 
       {step === 'intro' && !locked && (
         <section className="card">
-          <p>{t('intro')}</p>
           <p className="muted small" data-testid="ear-scope">{tt('included', { list: stages.filter((s) => gate.unlocked.has(s.id)).map((s) => localized(s, lang).title).join(' · ') })}</p>
+          <div className="intro-actions">
+            <button type="button" className="btn primary big" onClick={startRound} data-testid="ear-start">{t('startRound', { n: ROUND })}</button>
+          </div>
+          <HowTo kind="gehoer" steps={[t('step1'), t('step2'), t('step3')]} />
           <LockedStages stages={gate.locked} onOpen={gate.open} />
-          <button type="button" className="btn primary big" onClick={startRound} data-testid="ear-start">{t('startRound', { n: ROUND })}</button>
         </section>
       )}
 
       {item && step !== 'intro' && step !== 'summary' && (
         <>
-          <div className="progress-bar"><i style={{ width: `${(tally.total / ROUND) * 100}%` }} /></div>
+          <RoundProgress done={tally.total} total={ROUND} />
           <section className={`card flash-card ${step === 'done' ? (run.current.flawless ? 'correct' : 'wrong') : ''}`}>
             <div className="ear-box">
               <button type="button" className="btn" onClick={again} disabled={step === 'listen'} data-testid="ear-replay">{t('replay')}</button>
@@ -227,9 +230,11 @@ export function EarTrainer() {
         <section className="card result" data-testid="ear-summary">
           <h2 className={tally.correct / Math.max(1, tally.total) >= 0.75 ? 'good' : ''}>{tt('firstTryHeading', { correct: tally.correct, total: tally.total })}</h2>
           <p className="small">{t('firstTryMeans')}</p>
-          <div className="row">
+          <p className="next-step" data-testid="ear-next-step">{t(tally.correct / Math.max(1, tally.total) >= 0.75 ? 'nextGood' : 'nextWeak')}</p>
+          <div className="next-actions">
             <button type="button" className="btn primary" onClick={startRound}>{tt('anotherRound')}</button>
-            <Link className="btn" to="/trainer">{tt('back')}</Link>
+            <Link className="btn" to="/trainer/noten">{tt('toReading')}</Link>
+            <Link className="btn" to="/trainer">{tt('toTrainers')}</Link>
           </div>
         </section>
       )}

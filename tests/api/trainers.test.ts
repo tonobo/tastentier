@@ -130,6 +130,32 @@ describe.skipIf(!hasDb)('trainers: gating, SRS over days, item data', () => {
     expect(await store.listTrainerItems(env.sql, u.sub, { kind: 'noten' })).toHaveLength(8);
   });
 
+  it('stores answers of the ♯/♭ set as spelled cards without touching stage, due count or the staged deck', async () => {
+    const u = newUser();
+    await call('GET', '/api/state', u.headers);
+    await complete(u, 'u2-violinschluessel');
+    const before = (await call('GET', '/api/state', u.headers)).body.reading;
+    const r = await drill(u, {
+      kind: 'noten', detail: { set: 'vorzeichen' },
+      reviews: [
+        { cardId: 'r:t:66#', correct: true, rtMs: 1500, at: Date.now() - 9000 },
+        { cardId: 'r:t:66b', correct: false, rtMs: 2500, answered: 67, at: Date.now() - 6000 },
+        { cardId: 'r:t:63b', correct: true, rtMs: 1800, at: Date.now() - 3000 },
+      ],
+    });
+    expect(r.status).toBe(200);
+    const { cards } = (await call('GET', '/api/srs', u.headers)).body as { cards: { id: string; seen: number; confusions: Record<string, number> }[] };
+    expect(cards.map((c) => c.id).sort()).toEqual(['r:t:63b', 'r:t:66#', 'r:t:66b']);
+    expect(cards.find((c) => c.id === 'r:t:66b')!.confusions).toEqual({ 67: 1 });
+    const after = (await call('GET', '/api/state', u.headers)).body.reading;
+    // `seen` counts every reading card ever shown; stage, due count and gating stay as they were
+    expect(after).toEqual({ ...before, seen: 3 });
+    const rows = await env.sql`SELECT item_id, expected, answered, error_class, stage FROM trainer_items WHERE user_id = ${u.sub} ORDER BY at`;
+    expect(rows.map((x) => [x.item_id, x.expected, x.stage])).toEqual([['r:t:66#', 66, null], ['r:t:66b', 66, null], ['r:t:63b', 63, null]]);
+    // ges¹ answered with g¹: the flat was overlooked
+    expect(rows[1]).toMatchObject({ answered: 67, error_class: 'accidental' });
+  });
+
   it('scores rhythm runs on the server and keeps the deviation of every onset', async () => {
     const u = newUser();
     const lv = RHYTHM_LEVELS.findIndex((l) => l.id === 'achtel');

@@ -212,7 +212,7 @@ export function ProgressPage() {
                       {stats.reading.weak.map((w) => {
                         const c = parseReadingCardId(w.cardId);
                         return c ? (
-                          <tr key={w.cardId}><td>{noteName(c.pitch, naming)}</td><td>{t(c.clef === 'treble' ? 'clefTreble' : 'clefBass')}</td><td className="right">{Math.round(w.accuracy * 100)} %</td><td className="right">{w.avgRtMs !== null ? formatSeconds(lang, w.avgRtMs) : '–'}</td></tr>
+                          <tr key={w.cardId}><td>{noteName(c.pitch, naming, 0, c.acc)}</td><td>{t(c.clef === 'treble' ? 'clefTreble' : 'clefBass')}</td><td className="right">{Math.round(w.accuracy * 100)} %</td><td className="right">{w.avgRtMs !== null ? formatSeconds(lang, w.avgRtMs) : '–'}</td></tr>
                         ) : null;
                       })}
                     </tbody>

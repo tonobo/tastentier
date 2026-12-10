@@ -1,0 +1,45 @@
+/* Trainer hub and trainer pages (P4). Scoped to .trainer / .trainer-hub. */
+
+.trainer .trainer-lead { color: var(--ink-2); margin: -0.2rem 0 0.9rem; max-width: 62ch; }
+.trainer .coach-note { margin: -0.4rem 0 0.8rem; }
+
+/* how it works */
+.trainer-howto { background: var(--surface-2); border-radius: 10px; padding: 0.55rem 0.9rem; margin: 0.9rem 0; font-size: 0.93rem; }
+.card > .trainer-howto:last-child { margin-bottom: 0; }
+.trainer-howto > summary { cursor: pointer; font-weight: 600; color: var(--accent-strong); }
+.trainer-howto[open] > summary { margin-bottom: 0.4rem; }
+.trainer-howto ol { margin: 0 0 0.4rem; padding-left: 1.3rem; display: grid; gap: 0.2rem; }
+.trainer-howto .answer-with, .trainer-howto .howto-note { margin: 0; color: var(--ink-2); font-size: 0.88rem; }
+.trainer-howto .howto-note { margin-top: 0.35rem; }
+
+/* the intro card: one primary action, options below it */
+.trainer .intro-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 0.9rem; }
+.trainer .intro-actions .segmented button { font-size: 0.85rem; }
+.trainer .intro-foot { margin: 0.6rem 0 0; }
+.trainer .mode-switch { margin: 0 0 0.9rem; }
+
+/* progress through a round */
+.round-progress { display: flex; align-items: center; gap: 0.7rem; }
+.round-progress .progress-bar { flex: 1; }
+.round-progress .round-count { font-size: 0.82rem; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* the question */
+.trainer .flash-card .card-badges { display: flex; gap: 0.4rem; justify-content: center; min-height: 1.3rem; }
+.trainer .acc-rule { font-size: 0.86rem; color: var(--ink-2); margin: 0; text-align: center; }
+.trainer .acc-way { width: 100%; max-width: 340px; display: grid; gap: 0.35rem; }
+.trainer .acc-way p { margin: 0; text-align: center; font-size: 0.92rem; }
+.trainer .flash-card .tag.new { background: var(--accent-soft); color: var(--accent-strong); }
+
+/* result: what next */
+.trainer .result .next-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
+
+/* hub */
+.trainer-hub .hub-section { margin: 1.4rem 0 0; }
+.trainer-hub .hub-section > h2 { font-size: 1.05rem; margin: 0 0 0.2rem; }
+.trainer-hub .hub-section > p { margin: 0 0 0.7rem; color: var(--ink-2); font-size: 0.92rem; }
+.trainer-hub .tile { display: flex; flex-direction: column; }
+.trainer-hub .tile .tile-meta { margin-top: auto; }
+.trainer-hub .tile .tile-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.trainer-hub .tile .tag.recommended { background: var(--accent); color: var(--accent-ink); }
+.trainer-hub .tile.main { border-color: var(--accent); }
+.trainer-hub .hub-start { margin: 0.4rem 0 0; }

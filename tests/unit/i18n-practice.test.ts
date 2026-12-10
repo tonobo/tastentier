@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { translator, type Bundle, type Messages } from '../../src/shared/i18n/core';
 import { scoreMsg, tendencyText } from '../../src/web/components/ScoreView.i18n';
 import { practiceMsg } from '../../src/web/pages/Practice.i18n';
-import { earMsg, hubMsg, intervalMsg, readingMsg, rhythmMsg, sightreadMsg, trainerMsg } from '../../src/web/pages/trainers.i18n';
+import { earMsg, hubMsg, intervalMsg, partsMsg, readingMsg, rhythmMsg, sightreadMsg, trainerMsg } from '../../src/web/pages/trainers.i18n';
 
-const bundles: Record<string, Bundle<Messages>> = { scoreMsg, practiceMsg, trainerMsg, hubMsg, readingMsg, rhythmMsg, intervalMsg, earMsg, sightreadMsg };
+const bundles: Record<string, Bundle<Messages>> = { scoreMsg, practiceMsg, trainerMsg, hubMsg, partsMsg, readingMsg, rhythmMsg, intervalMsg, earMsg, sightreadMsg };
 
 describe('practice and trainer message bundles', () => {
   it('have the same keys and the same placeholders in German and English', () => {
@@ -34,6 +34,16 @@ describe('practice and trainer message bundles', () => {
     expect(translator(scoreMsg, 'de')('countWrongNotes', { n: 1 })).toBe('1 falscher Ton');
     expect(translator(hubMsg, 'de')('readingMeta', { stage: 1, stages: 7, title: 'C-Lage', due: 1 })).toBe('Stufe 1/7 · C-Lage · 1 Karte fällig');
     expect(translator(readingMsg, 'de')('dueCards', { n: 5 })).toBe('5 Karten fällig');
+  });
+
+  it('explains the way from a sharp or flat to the black key in both languages', () => {
+    const de = translator(readingMsg, 'de');
+    expect(de('accWay', { name: 'Fis', base: 'F', sign: '♯', dir: de('dirRight'), group: de('groupTriplets') }))
+      .toBe('Fis = F mit ♯: die schwarze Taste rechts neben F – bei den Drillingen (Dreiergruppe).');
+    const en = translator(readingMsg, 'en');
+    expect(en('accWay', { name: 'E♭', base: 'E', sign: '♭', dir: en('dirLeft'), group: en('groupTwins') }))
+      .toBe('E♭ = E with ♭: the black key just left of E – in the group of two.');
+    expect(translator(partsMsg, 'en')('progress', { n: 3, total: 10 })).toBe('3 of 10');
   });
 
   it('forms English plurals and conditional sentences', () => {

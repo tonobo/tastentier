@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FAST_MS, READING_DECK, READING_STAGES, classifyReadingError, contrastCards, dueCount, isLearned, isScheduled, masteryStage, newCard, otherClefPitch, parseReadingCardId,
+  ACCIDENTAL_DECK, accidentalCardId, accidentalDeck, accidentalWay, FAST_MS, READING_DECK, READING_STAGES, classifyReadingError, contrastCards, dueCount, isLearned, isScheduled, masteryStage, newCard, otherClefPitch, parseReadingCardId,
   personalFastMs, pickReadingCard, quality, readingCardId, reviewCard, slowMsFor, unlockedStage, type CardState,
 } from '../../src/shared/srs';
 import { mulberry32 } from '../../src/shared/rhythm';
@@ -274,5 +274,55 @@ describe('reading deck', () => {
     let sawNew = false;
     for (let i = 0; i < 60; i++) if (pickReadingCard(cards, { now, rng, sessionAccuracy: 0.95, introduced: 0 }).id === stage0[4]) sawNew = true;
     expect(sawNew).toBe(true);
+  });
+});
+
+describe('accidentals set', () => {
+  it('spells every black key both ways in its own ids, apart from the staged deck', () => {
+    expect(new Set(ACCIDENTAL_DECK.map((c) => c.id)).size).toBe(ACCIDENTAL_DECK.length);
+    expect(accidentalCardId('treble', 66, 1)).toBe('r:t:66#');
+    expect(accidentalCardId('treble', 66, -1)).toBe('r:t:66b');
+    expect(parseReadingCardId('r:t:66#')).toEqual({ clef: 'treble', pitch: 66, acc: 1 });
+    expect(parseReadingCardId('r:b:58b')).toEqual({ clef: 'bass', pitch: 58, acc: -1 });
+    expect(parseReadingCardId('r:t:66x')).toBeNull();
+    // the staged deck keeps its ids (stored progress) and never contains a spelled card
+    const ids = new Set(READING_DECK.map((c) => c.id));
+    expect(ACCIDENTAL_DECK.some((c) => ids.has(c.id))).toBe(false);
+    expect(READING_DECK.every((c) => c.acc === undefined && parseReadingCardId(c.id)!.acc === undefined)).toBe(true);
+    expect(ACCIDENTAL_DECK.every((c) => accidentalWay(c.pitch, c.acc) !== null)).toBe(true);
+  });
+
+  it('opens the bass cards with the bass clef lesson', () => {
+    expect(accidentalDeck(new Set()).length).toBe(0);
+    const treble = accidentalDeck(new Set(['u2-violinschluessel']));
+    expect(treble.length).toBeGreaterThan(0);
+    expect(treble.every((c) => c.clef === 'treble')).toBe(true);
+    expect(accidentalDeck(new Set(['u2-violinschluessel', 'u3-bassschluessel'])).some((c) => c.clef === 'bass')).toBe(true);
+    expect(accidentalDeck(new Set(), true).length).toBe(ACCIDENTAL_DECK.length);
+  });
+
+  it('does not change stages or due counts', () => {
+    const cards = new Map<string, CardState>(ACCIDENTAL_DECK.map((c) => [c.id, newCard(c.id, now)]));
+    expect(unlockedStage(cards)).toBe(0);
+    expect(dueCount(cards, now)).toBe(5);
+  });
+
+  it('names the way from the letter to the black key', () => {
+    expect(accidentalWay(66, 1)).toEqual({ base: 65, acc: 1, group: 'triplets' });
+    expect(accidentalWay(66, -1)).toEqual({ base: 67, acc: -1, group: 'triplets' });
+    expect(accidentalWay(63, -1)).toEqual({ base: 64, acc: -1, group: 'twins' });
+    expect(accidentalWay(61)).toEqual({ base: 60, acc: 1, group: 'twins' }); // default spelling: cis
+    expect(accidentalWay(70)).toEqual({ base: 71, acc: -1, group: 'triplets' }); // default spelling: b
+    expect(accidentalWay(60)).toBeNull();
+  });
+
+  it('draws only from the given set and pairs both spellings of a confused key', () => {
+    const deck = accidentalDeck(new Set(['u2-violinschluessel']));
+    const rng = mulberry32(5);
+    const cards = new Map<string, CardState>();
+    for (let i = 0; i < 100; i++) expect(deck.map((c) => c.id)).toContain(pickReadingCard(cards, { now, rng, deck }).id);
+    const fis = deck.find((c) => c.id === 'r:t:66#')!;
+    expect(contrastCards(fis, 68, deck).sort()).toEqual(['r:t:68#', 'r:t:68b']);
+    expect(contrastCards(fis, 67, deck)).toEqual([]);
   });
 });
