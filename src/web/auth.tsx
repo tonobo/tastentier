@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { LANG_NAMES, LANGS } from '../shared/i18n/core';
 import { ApiError, authApi, UNAUTHORIZED_EVENT, type AuthInfo } from './api';
 import { authMsg } from './auth.i18n';
+import { Mascot } from './components/Mascot';
 import { useLang, useSetLang, useT } from './i18n';
 import './styles-auth.css';
 
@@ -18,16 +19,12 @@ const AuthCtx = createContext<AuthContextValue>({ info: null, refresh: async () 
 export const useAuth = () => useContext(AuthCtx);
 
 function Brand() {
+  const t = useT(authMsg);
   return (
-    <div className="auth-brand">
-      <svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true">
-        <path d="M17 22 14 9l12 8M47 22l3-13-12 8" className="b-fill" />
-        <ellipse cx="32" cy="36" rx="21" ry="19" className="b-fill" />
-        <circle cx="25" cy="31" r="2.8" className="b-ink" /><circle cx="39" cy="31" r="2.8" className="b-ink" />
-        <rect x="20" y="39" width="24" height="9" rx="2.5" className="b-keys" />
-        <path d="M24.5 39h3v5h-3zM30.5 39h3v5h-3zM36.5 39h3v5h-3z" className="b-ink" />
-      </svg>
-      <span>Tastentier</span>
+    <div className="auth-head">
+      <Mascot stage={1} size={88} mood="happy" className="auth-mascot" />
+      <div className="auth-brand"><span>Tastentier</span></div>
+      <p className="auth-tagline small muted">{t('tagline')}</p>
     </div>
   );
 }
@@ -55,6 +52,7 @@ export function LoginPage({ info, onDone }: { info: AuthInfo; onDone: () => Prom
   const [repeat, setRepeat] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
   const t = useT(authMsg);
   useEffect(() => setView(info.needsSetup ? 'setup' : 'login'), [info.needsSetup]);
 
@@ -96,15 +94,16 @@ export function LoginPage({ info, onDone }: { info: AuthInfo; onDone: () => Prom
         </div>
         <div className="field">
           <label className="label" htmlFor="auth-password">{t('password')}</label>
-          <input id="auth-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={creating ? 'new-password' : 'current-password'} minLength={creating ? 8 : undefined} maxLength={200} required data-testid="auth-password" />
-          {creating && <p className="muted small">{t('passwordMin')}</p>}
+          <input id="auth-password" type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={creating ? 'new-password' : 'current-password'} minLength={creating ? 8 : undefined} maxLength={200} required data-testid="auth-password" />
+          {creating && <p className="hint">{t('passwordMin')}</p>}
         </div>
         {creating && (
           <div className="field">
             <label className="label" htmlFor="auth-repeat">{t('passwordRepeat')}</label>
-            <input id="auth-repeat" type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" maxLength={200} required data-testid="auth-repeat" />
+            <input id="auth-repeat" type={show ? 'text' : 'password'} value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" maxLength={200} required data-testid="auth-repeat" />
           </div>
         )}
+        <label className="auth-show small"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} data-testid="auth-show-password" /> {t('showPassword')}</label>
         {error && <p className="error-box" role="alert" data-testid="auth-error">{error}</p>}
         <button type="submit" className="btn primary big" disabled={busy} data-testid="auth-submit">{t(creating ? 'createAccount' : 'logIn')}</button>
         {view === 'login' && info.allowSignup && (

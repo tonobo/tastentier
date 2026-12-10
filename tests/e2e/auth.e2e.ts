@@ -79,6 +79,12 @@ describe('local accounts', () => {
     await fillLogin(page, 'chef', PW, 'klavier-ueben-2');
     expect(await page.getByTestId('auth-error').textContent()).toContain('stimmen nicht überein');
     expect((await (await fetch(`${server.url}/api/auth/info`)).json()).needsSetup).toBe(true);
+    // the typo can be found: "show password" reveals both fields
+    await page.getByTestId('auth-show-password').check();
+    expect(await page.getByTestId('auth-password').getAttribute('type')).toBe('text');
+    expect(await page.getByTestId('auth-repeat').getAttribute('type')).toBe('text');
+    await page.getByTestId('auth-show-password').uncheck();
+    expect(await page.getByTestId('auth-password').getAttribute('type')).toBe('password');
 
     await fillLogin(page, 'chef', PW, PW);
     await page.getByTestId('today').waitFor();
@@ -127,6 +133,9 @@ describe('local accounts', () => {
 
   it('changes the own password, logs out and back in', async () => {
     const { page } = nb;
+    // changing the password is folded away until asked for
+    expect(await page.getByTestId('pw-current').isVisible()).toBe(false);
+    await page.getByTestId('password-details').locator('summary').click();
     await page.getByTestId('pw-current').fill('falsch-falsch');
     await page.getByTestId('pw-new').fill('chef-neues-pw-3');
     await page.getByTestId('pw-repeat').fill('chef-neues-pw-3');

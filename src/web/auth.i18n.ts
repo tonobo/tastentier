@@ -21,6 +21,8 @@ export const authMsg = defineMessages({
     haveAccount: 'Schon ein Konto?',
     language: 'Sprache',
     loading: 'Lädt',
+    tagline: 'Klavier lernen – Schritt für Schritt, mit deinem eigenen Instrument.',
+    showPassword: 'Passwort anzeigen',
   },
   en: {
     failed: 'That did not work. Please try again.',
@@ -40,5 +42,7 @@ export const authMsg = defineMessages({
     haveAccount: 'Already have an account?',
     language: 'Language',
     loading: 'Loading',
+    tagline: 'Learn the piano – step by step, on your own instrument.',
+    showPassword: 'Show password',
   },
 });

@@ -37,8 +37,9 @@ function PasswordForm() {
   };
 
   return (
+    <details className="account-details" data-testid="password-details">
+    <summary>{t('changePassword')}</summary>
     <form onSubmit={submit} data-testid="password-form">
-      <h3>{t('changePassword')}</h3>
       <div className="account-form">
         <div className="field">
           <label className="label" htmlFor="pw-current">{t('currentPassword')}</label>
@@ -56,6 +57,7 @@ function PasswordForm() {
       {error && <p className="error-box" role="alert" data-testid="pw-error">{error}</p>}
       <p><button type="submit" className="btn" disabled={busy} data-testid="pw-submit">{t('changePassword')}</button></p>
     </form>
+    </details>
   );
 }
 
