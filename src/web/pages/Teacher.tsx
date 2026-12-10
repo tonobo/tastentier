@@ -129,7 +129,8 @@ export function TeacherPage() {
           message,
           (e) => {
             if (e.event === 'start') {
-              setMessages((m) => [...m, e.data.userMessage]);
+              // a retry answers the question that is already in the list
+              setMessages((m) => (m.some((x) => x.id === e.data.userMessage.id) ? m : [...m, e.data.userMessage]));
               setJumpTo(e.data.userMessage.id);
             } else if (e.event === 'delta') {
               text += e.data.text;
