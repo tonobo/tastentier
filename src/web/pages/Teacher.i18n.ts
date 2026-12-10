@@ -113,7 +113,7 @@ export const teacherMsg = defineMessages({
     toolGetProfile: 'is reading your profile and notes',
     toolGetProgressOverview: 'is looking at your progress',
     toolGetRecentAttempts: 'is reviewing your attempts',
-    toolGetReadingStats: 'is checking the note reading trainer',
+    toolGetReadingStats: 'is checking the note-reading trainer',
     toolGetCurriculum: 'is leafing through the curriculum',
     toolSetDailyPlan: 'is putting the daily plan together',
     toolAddTeacherNote: 'is making a note',
