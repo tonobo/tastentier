@@ -9,7 +9,7 @@
 
 .practice .result .next-step + .next-step { margin-top: 0.4rem; }
 .practice .result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.9rem 0 0.2rem; }
-.practice .result-actions .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.practice .result-actions .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; max-width: 100%; white-space: normal; text-align: center; }
 .practice .btn.quiet { background: transparent; border-color: transparent; color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; }
 .practice .btn.quiet:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
 .practice .result .problem-measures { margin-top: 0.9rem; }
@@ -67,6 +67,35 @@
   .practice .controls-more { gap: 0.4rem; }
   /* the corner companion would cover the music while it keeps time: only its reactions after a run */
   html:has(.practice:not([data-phase='idle'])) .mascot-companion[data-ambient='true'] { display: none; }
+}
+
+/* ---------- the companion's reaction to a run: it belongs to the result. In the corner it covered the result's
+   first button (its speech bubble), the music or the text of the result. Anchored to the free top right corner
+   of the result card it covers nothing and scrolls with the card. Browsers without anchor positioning keep the
+   corner. (.mascot-companion twice: these rules win over the corner rules below.) */
+@supports (anchor-name: --a) and (position-anchor: --a) {
+  @media (min-height: 501px) {
+    .practice .result { anchor-name: --practice-result; }
+    html:has(.practice .result) .mascot-companion.mascot-companion {
+      position-anchor: --practice-result; left: auto; bottom: auto; top: calc(anchor(top) + 0.6rem); right: calc(anchor(right) + 0.9rem);
+      flex-direction: row; align-items: flex-start; z-index: 5;
+    }
+    html:has(.practice .result) .mascot-companion.mascot-companion .mascot { width: 60px; height: 60px; }
+    html:has(.practice .result) .mascot-companion.mascot-companion .mascot-bubble { order: 0; margin: 0.5rem 0 0; max-width: 13rem; box-shadow: none; }
+    html:has(.practice .result) .mascot-companion.mascot-companion .mascot-bubble::after { left: auto; right: -7px; bottom: auto; top: 12px; transform: rotate(-135deg); }
+    html:has(.practice .result) .mascot-companion.mascot-companion[data-visible='false'] { transform: translateY(20%); }
+  }
+  /* phones and tablets in landscape (there the result is a narrow column beside the music): only the small
+     mascot fits the corner – the result itself says the rest */
+  @media (max-width: 720px) and (min-height: 501px), (min-width: 721px) and (max-width: 1180px) and (min-height: 501px) and (orientation: landscape) {
+    html:has(.practice .result) .mascot-companion.mascot-companion { top: calc(anchor(top) + 0.35rem); right: calc(anchor(right) + 0.4rem); }
+    html:has(.practice .result) .mascot-companion.mascot-companion .mascot { width: 44px; height: 44px; }
+    html:has(.practice .result) .mascot-companion.mascot-companion .mascot-bubble { display: none; }
+  }
+  /* … and in that narrow column the title makes room for it */
+  @media (min-width: 721px) and (max-width: 1180px) and (min-height: 501px) and (orientation: landscape) {
+    .practice .result h2 { padding-right: 2.8rem; }
+  }
 }
 
 /* ---------- phones: the sentence above the music, the dock stays one row */

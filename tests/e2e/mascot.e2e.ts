@@ -123,6 +123,22 @@ describe('the animated mascot', () => {
     for (let run = 0; run < 3 && !all.includes('celebrate'); run++) {
       await recordMoves(nb, '[data-testid="mascot-companion"]');
       await playClean(nb);
+      if (run === 0) {
+        // the reaction belongs to the result: it sits in the card's free top right corner and covers neither the
+        // buttons that lead on nor the music
+        await page.locator('[data-testid="mascot-companion"][data-visible="true"][data-ambient="false"]').waitFor({ timeout: 15_000 });
+        await page.getByTestId('result-actions').waitFor();
+        const boxes = await page.evaluate(() => {
+          const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number };
+          return { companion: r('[data-testid="mascot-companion"]'), result: r('[data-testid="result"]'), actions: r('[data-testid="result-actions"]'), score: r('.practice .score-card') };
+        });
+        const overlaps = (a: typeof boxes.result, b: typeof boxes.result) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        expect(boxes.companion.right).toBeLessThanOrEqual(boxes.result.right);
+        expect(boxes.companion.top).toBeGreaterThanOrEqual(boxes.result.top);
+        expect(boxes.companion.left).toBeGreaterThan(boxes.result.left + 200);
+        expect(overlaps(boxes.companion, boxes.actions)).toBe(false);
+        expect(overlaps(boxes.companion, boxes.score)).toBe(false);
+      }
       await page.waitForFunction(
         'window.__moves.some((m) => m !== "idle" && m !== "tailMetronome") && window.__moves[window.__moves.length - 1] === "idle"', undefined, { timeout: 15_000 },
       );
