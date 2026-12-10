@@ -12,6 +12,8 @@ You already know the G position of the right hand from “Mary Had a Little Lamb
 - **Right hand:** thumb on **G4** → G4 A4 B4 C5 D5.
 - **Left hand:** little finger on **G3** → G3 A3 B3 C4 D4.
 
+${f('The G position in both hands: on the left the little finger is on G3, on the right the thumb is on G4. The left index finger now rests on middle C.')}
+
 ${f('The G position in both hands. A new landmark in the right hand: the C in the third space from the bottom.')}
 
 You know the landmark note G4. New is **C5** in the third space from the bottom – another good landmark. In the left hand the upper notes lie at the edge of the staff: B3 hangs above the top line, **C4** has its ledger line, **D4** sits on top of it.
@@ -73,7 +75,9 @@ As a key signature the flat sits on the middle line: **every B becomes B flat.**
 
 ${f('The F position with its key signature')}
 
-The left hand takes the F position from F3; its thumb lands on middle C.
+The left hand takes the F position from F3; its thumb lands on middle C. It needs the B flat too – with the second finger.
+
+${f('The F position in both hands. Left: little finger on F3, thumb on C4. Right: thumb on F4. Both hands have a B flat.')}
 
 “Ode to Joy” in the F position needs the B flat in the very first bar.`),
 
@@ -339,6 +343,8 @@ The exercise “Minor and major” lets you hear exactly that: first as a melody
 A minor is the **relative minor** of C major: the same keys, a different root, a different mood. You have been playing its chord (A – C – E) since unit 6.
 
 The “Evening Song” is in A minor and lies one position higher than usual for the right hand (A4 to E5). Read from C5, which you know from the G position. The left hand plays lower than before: **A2** lies in the bottom space, a third below bass C; B2 sits on the line in between.
+
+${f('The A minor position in both hands: on the left the little finger is on A2, on the right the thumb is on A4. All white keys.')}
 
 ${f('The A minor position of the left hand')}`),
 };

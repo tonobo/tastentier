@@ -19,7 +19,7 @@ Before the first note sounds, it is worth spending a minute on your posture – 
 
 **Your first hand position:** Place your right hand on the white keys so that the thumb rests on the C in the middle of the keyboard. The other fingers rest on the four keys to its right.
 
-${f('Five fingers on five keys. Middle C is just to the left of the two black keys in the middle.')}
+${f('Five fingers on five keys. The thumb rests on middle C – the white key directly to the left of the two black keys in the middle.')}
 
 **What you see while practising:** Above the keyboard there is sheet music. **You do not have to read it this week** – that begins in unit 2. Until then the key that comes next always lights up, and the small number at the note tells you the finger. In **learn mode** the app waits until you have found the right key. There is no time pressure.
 
@@ -27,18 +27,32 @@ The app only hears *which* keys you press and *when*. It cannot see whether your
     ['Forearms roughly level, shoulders hanging loose', 'Wrist neither pushed up nor sagging', 'Fingers rounded, thumb on its side edge', 'After the exercise: shake out your hands, nothing hurts']),
 
   'u1-schwarze-tasten': en('Black keys: your first piece', ['See and play the groups of two and three black keys', 'Play a little piece with both hands', 'Play freely for one minute'], (f) => `
-The black keys are your signposts. They always come in alternating **groups of two** and **groups of three** – all the way along the keyboard.
+The black keys are your signposts. They always come in groups: **two** side by side, then **three** side by side, then two again … all the way along the keyboard. We call them the **twins** (2) and the **triplets** (3).
 
-${f('The twos (groups of two) and the threes (groups of three). The numbers are the fingers for your piece.')}
+${f('Twins (2 black keys) and triplets (3 black keys) take turns.')}
 
-**Your first piece** is played on these keys only. The right hand rests with fingers 2–3–4 on the group of three in the middle, the left hand with fingers 3–2 on the group of two to its left. The hands take turns like question and answer.
+**How to place your hands for your first piece:**
 
-Nothing can sound wrong on the black keys: every combination fits together. Try it out afterwards – **play freely for one minute**, black keys only, slow or fast, loud or soft. There is no score for this. The point is to hear what your hands are doing.
+1. Find **middle C** (the white key directly to the left of the twins in the middle).
+2. **Right hand:** To the right of middle C come the twins first, then the **triplets**. Put fingers 2, 3 and 4 on these triplets.
+3. **Left hand:** To the left of middle C come the triplets first – leave them free. Behind them are the **twins**. Put fingers 3 and 2 on them.
 
-**About the notation:** It is still true that you do not read – you follow the keys that light up. I will explain two signs briefly all the same, so that they do not puzzle you:
+${f('Left: two fingers on the twins. Right: three fingers on the triplets. The groups in between stay free.')}
 
-- The **♯ (sharp)** before a note means “the black key just to the right”. The names follow later.
-- The black bar hanging in a bar is a **rest**: this hand has nothing to do right now, it is the other hand’s turn.
+**A memory aid while you play:** The hands take turns like question and answer.
+
+- If the note is in the **upper** staff, the **right** hand plays – on the **triplets**.
+- If it is in the **lower** staff, the **left** hand plays – on the **twins**.
+
+Which key exactly is shown by the key that lights up. You do not have to read the notes yet this week.
+
+**What does the ♯ before the notes mean?** In this piece there is a **♯ (sharp)** before every note. It means: take the key **just to the right** – here always a black one. Its counterpart, the **♭ (flat)**, means: the key **just to the left**. It only comes in unit 5.
+
+${f('♯ = one key to the right (F → F♯). ♭ = one key to the left (A → A♭).', { keys: "f'=F a'=A", keys2: "fis'=F♯ gis'=A♭" })}
+
+**Rests:** The black bar hanging in a bar is a **rest**. This hand waits, it is the other hand’s turn.
+
+**Afterwards: play freely for one minute.** Nothing can sound wrong on the black keys. Play black keys only, slow or fast, loud or soft. There is no score for this – just listen to what your hands are doing.
 
 The app counts in one bar as soon as you switch to **play mode**. For today, learn mode is enough.`,
     ['Played freely on the black keys for one minute', 'Played once very softly and once firmly']),
@@ -56,7 +70,11 @@ The C in the middle of the keyboard – on most digital pianos roughly below the
 
 **English and German names:** The note that is called **B** in English is called **H** in German-speaking countries, and the German **B** is the black key to the left of it (B♭ in English). You may come across this in German sheet music. The app writes note names in the style that goes with your language; you can change it in Settings.
 
-**About the exercises:** Say the names out loud as you play. In “C D E – F G A B” there is a **quarter rest** after three notes (the sign that looks like a small lightning bolt): play nothing for one beat. Use it to **move your hand** – the thumb shifts from C to F. “Find every C” takes both hands far apart; simply follow the marked keys.
+**About the exercises:** Say the names out loud as you play. In “C D E – F G A B” there is a **quarter rest** after three notes (the sign that looks like a small lightning bolt): play nothing for one beat. Use it to **move your hand** – the thumb shifts from C to F.
+
+${f('First fingers 1–2–3 on C D E. During the rest the thumb moves to F, then 1–2–3–4–5 on F G A B C.')}
+
+“Find every C” takes both hands far apart; simply follow the marked keys.
 
 This is not about speed. The goal is that one glance at the black keys is enough to name any white key.`),
 
@@ -87,20 +105,34 @@ The left hand practises the pulse on the C to the left of the middle. Its notati
   // ------------------------------------------------------------------ unit 2: C position, right hand
 
   'u2-violinschluessel': en('Treble clef and landmark notes', ['Recognise C4 and G4 on the staff at once', 'Understand how lines and spaces map onto keys'], (f) => `
-From now on you read. Notes sit on **five lines** and in the four **spaces** between them. The higher a note sits, the further to the right its key is. From a line to the next space is exactly **one white key**.
+From now on you read. First you put your right hand in its fixed place: the **C position**.
 
-The **treble clef** stands at the beginning of every line for the right hand. It curls around the second line from the bottom and fixes: this is where **G4** lives (the G above middle C). That is why it is also called the G clef.
+**What is a position?** Five fingers rest on five white keys side by side, one key per finger. The hand stays there; only the fingers move. The position is named after its lowest key – here **C**.
+
+**How to find the C position without searching:**
+
+1. Look at the **twins** (the two black keys) in the middle of the keyboard.
+2. The white key **directly to the left** of them is **middle C**, written **C4**.
+3. Put your **right thumb (1)** on C4. Fingers 2, 3, 4 and 5 rest on the next four white keys.
+
+${f('The right hand in the C position: thumb on C4, little finger on G4.')}
+
+**Is the thumb always on C?** No. The right hand puts its thumb on the key the position is named after. In units 4 and 5 you learn the **G position**, for example – then the thumb is on G. The **left hand** is mirrored: in its C position the **little finger (5)** rests on C, namely on the next C further to the left. The left hand gets its turn in unit 3. This is what it will look like with both hands:
+
+${f('Both hands in the C position. On the left the little finger is on C3, on the right the thumb is on C4. Two keys stay free in between.')}
+
+**Now the reading.** Notes sit on **five lines** and in the four **spaces** between them. The higher a note sits, the further to the right its key is. From a line to the next space is exactly **one white key**.
+
+The **treble clef** stands at the beginning of every line for the right hand. It curls around the second line from the bottom. That is where **G4** lives (the G above middle C). That is why it is also called the G clef.
 
 Instead of learning every note by heart one at a time, you remember two **landmark notes**:
 
 ${f('The landmark notes: middle C on its short ledger line below the staff, G on the second line')}
 
-- **C4** – middle C. It lies below the five lines and therefore gets a short line of its own, a **ledger line**.
-- **G4** – on the second line, where the clef curls in.
+- **C4** – middle C, under your thumb. It lies below the five lines and therefore gets a short line of its own, a **ledger line**.
+- **G4** – under your little finger, on the second line, where the clef curls in.
 
-You read every other note as a *distance* from a landmark note. At first this is a little slower than a mnemonic, but it leads to where you want to go: your hand responds without you thinking of the name.
-
-${f('The C position: thumb on middle C, little finger on G. The hand stays where it is.')}
+You read every other note as a *distance* from a landmark note. At first this is a little slower than a mnemonic. But this way your hand learns to respond directly, without you thinking of the name first.
 
 **New from this unit on:** The keys no longer light up straight away. The marking only appears when you hesitate or miss – as a help, not as an instruction. You earn the first star when you need it only rarely.`),
 
@@ -195,9 +227,11 @@ Careful, a trap: the same position means different notes in the two clefs. The s
   'u3-c-lage-links': en('C position, left hand', ['Read and play the five notes C–G with the left hand', 'Make the mirrored fingering your own'], (f) => `
 In the C position of the left hand the **little finger (5) rests on bass C (C3)**, the thumb (1) on G. The fingers are mirrored: going up, the left hand plays 5–4–3–2–1.
 
+**How to find bass C:** Go left from middle C to the next C – seven white keys lower. This C, too, lies directly to the left of the twins.
+
 ${f('The C position of the left hand: steps from C up to G')}
 
-${f('The left hand lies one octave below the right. Middle C stays free.')}
+${f('The left hand in the C position: little finger on C3, thumb on G3 – one octave below the right hand. Middle C (C4) stays free.')}
 
 For most people the left hand is clumsier at first – especially the ring finger and little finger. That passes when it regularly gets tasks of its own. This is why the exercises here follow the same patterns as in unit 2: steps, then thirds.
 
@@ -249,6 +283,10 @@ The note-reading trainer always asks for the key in the **right octave** – tha
   // ------------------------------------------------------------------ unit 4: both hands
 
   'u4-gegenbewegung': en('Both hands at once: mirror image', ['Play both hands at the same time with the same fingers', 'Read vertically: what falls together?', 'Feel the difference between contrary and parallel motion'], (f) => `
+Both hands rest in their C position: the right thumb on C4, the left little finger on C3.
+
+${f('Both hands in the C position. The two thumbs face each other: the left one on G3, the right one on C4.')}
+
 The easiest way to move both hands at the same time: **the same fingers at the same moment**. Both thumbs begin, both little fingers arrive last. The hands move apart and back together – like a mirror image. This is called **contrary motion**.
 
 ${f('Contrary motion: the same finger numbers, the hands move apart')}
@@ -279,7 +317,7 @@ Until now your thumb has always rested on middle C. If you stay there for long, 
 
 Place the thumb of your right hand on **G4** – your second landmark note. The five fingers now rest on G4 A4 B4 C5 D5.
 
-${f('The G position of the right hand: the same hand shape, five keys further to the right')}
+${f('The G position of the right hand: the same hand shape, four white keys further to the right. The thumb now rests on G4.')}
 
 ${f('“Mary Had a Little Lamb” now starts on B (finger 3). The pattern of steps is the same.')}
 

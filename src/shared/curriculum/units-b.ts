@@ -12,6 +12,14 @@ Die G-Lage der rechten Hand kennst du schon vom versetzten „Kleinen Lamm“. J
 - **Rechts:** Daumen auf **g¹** → g¹ a¹ h¹ c² d².
 - **Links:** kleiner Finger auf **g** → g a h c¹ d¹.
 
+${tastatur(`
+von: c
+bis: e''
+links: g=5 a=4 h=3 c'=2 d'=1
+rechts: g'=1 a'=2 h'=3 c''=4 d''=5
+text: Die G-Lage in beiden Händen: links liegt der kleine Finger auf g, rechts der Daumen auf g¹. Der linke Zeigefinger liegt jetzt auf dem mittleren C.
+`)}
+
 ${noten('namen=oktave ohne-finger', `
 titel: Die G-Lage in beiden Händen. Neuer Ankerpunkt rechts: c² im dritten Zwischenraum von unten.
 R: g'4 a' h' c'' | d''1 | r1 | r1 |
@@ -117,7 +125,15 @@ titel: Die F-Lage mit Vorzeichnung
 R: f'4-1 g' a' b' | c''1-5 |
 `)}
 
-Die linke Hand greift die F-Lage vom kleinen f aus; ihr Daumen landet auf dem mittleren C.
+Die linke Hand greift die F-Lage vom kleinen f aus; ihr Daumen landet auf dem mittleren C. Auch sie braucht das b – mit dem zweiten Finger.
+
+${tastatur(`
+von: c
+bis: e''
+links: f=5 g=4 a=3 b=2 c'=1
+rechts: f'=1 g'=2 a'=3 b'=4 c''=5
+text: Die F-Lage in beiden Händen. Links: kleiner Finger auf f, Daumen auf c¹. Rechts: Daumen auf f¹. Beide Hände haben ein B.
+`)}
 
 „Freude, schöner Götterfunken“ in der F-Lage braucht das b gleich im ersten Takt.`,
       ['u5-f-lage', 'u5-freude-f'], { introduces: ['be', 'vorzeichnung:-1'] }),
@@ -478,6 +494,14 @@ Die Übung „Moll und Dur“ lässt dich genau das hören: erst als Melodie, da
 a-Moll ist die **Paralleltonart** von C-Dur: dieselben Tasten, anderer Grundton, andere Stimmung. Den Akkord dazu (A – c – e) greifst du seit Einheit 6.
 
 Das „Abendlied“ steht in a-Moll und liegt für die rechte Hand eine Lage höher als gewohnt (a¹ bis e²). Lies vom c² aus, das du aus der G-Lage kennst. Die linke Hand spielt tiefer als bisher: Das **A** liegt im untersten Zwischenraum, eine Terz unter dem kleinen c; das H auf der Linie dazwischen.
+
+${tastatur(`
+von: a,
+bis: f''
+links: a,=5 h,=4 c=3 d=2 e=1
+rechts: a'=1 h'=2 c''=3 d''=4 e''=5
+text: Die a-Moll-Lage in beiden Händen: links kleiner Finger auf A, rechts Daumen auf a¹. Alles weiße Tasten.
+`)}
 
 ${noten('namen=oktave', `
 titel: Die a-Moll-Lage der linken Hand

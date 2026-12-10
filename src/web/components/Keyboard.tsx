@@ -182,6 +182,8 @@ export interface StaticKeyMark {
   label?: string;
   /** 1 = main colour, 2 = second colour */
   group?: 1 | 2;
+  /** small second line under the label (e.g. the note name under a finger number) */
+  sub?: string;
 }
 
 /**
@@ -205,11 +207,13 @@ export function StaticKeyboard({ from, to, marks = {}, names = {}, label }: { fr
         {whites.map((p, i) => (
           <span key={p} className={`k white${cls(p)}`} data-pitch={p} style={{ left: `${(i / n) * 100}%`, width: `${100 / n}%` }}>
             {text(p) !== undefined ? <b>{text(p)}</b> : marks[p] ? <b className="dot" /> : null}
+            {marks[p]?.sub && <i className="sub">{marks[p].sub}</i>}
           </span>
         ))}
         {blacks.map(({ pitch: p, pos }) => (
           <span key={p} className={`k black${cls(p)}`} data-pitch={p} style={{ left: `${((pos - 0.3) / n) * 100}%`, width: `${(0.6 / n) * 100}%` }}>
             {text(p) !== undefined ? <b>{text(p)}</b> : marks[p] ? <b className="dot" /> : null}
+            {marks[p]?.sub && <i className="sub">{marks[p].sub}</i>}
           </span>
         ))}
       </div>

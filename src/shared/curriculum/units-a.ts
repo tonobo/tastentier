@@ -18,8 +18,8 @@ Bevor ein Ton klingt, lohnt sich eine Minute für die Haltung – sie entscheide
 ${tastatur(`
 von: c
 bis: c''
-tasten: c'=1 d'=2 e'=3 f'=4 g'=5
-text: Fünf Finger auf fünf Tasten. Das mittlere C liegt links vor den zwei schwarzen Tasten in der Mitte.
+rechts: c'=1 d'=2 e'=3 f'=4 g'=5
+text: Fünf Finger auf fünf Tasten. Der Daumen liegt auf dem mittleren C – der weißen Taste direkt links von den zwei schwarzen Tasten in der Mitte.
 `)}
 
 **Was du beim Üben siehst:** Über der Tastatur stehen Noten. **Lesen musst du sie in dieser Woche noch nicht** – das beginnt in Einheit 2. Bis dahin leuchtet immer die Taste, die als Nächste dran ist, und die kleine Zahl an der Note sagt dir den Finger. Im **Lernmodus** wartet die App, bis du die richtige Taste gefunden hast. Es gibt keinen Zeitdruck.
@@ -31,24 +31,50 @@ Die App hört nur, *welche* Tasten du *wann* drückst. Ob Schultern, Handgelenk 
         preview: ['system:violin', 'takt:4/4', 'note:viertel', 'note:ganze', 'hl:violin:unten:1'],
       }),
     lesson('u1-schwarze-tasten', 'theorie', 'Schwarze Tasten: dein erstes Stück', ['Zweier- und Dreiergruppen der schwarzen Tasten sehen und greifen', 'Ein kleines Stück mit beiden Händen spielen', 'Eine Minute frei spielen'], `
-Die schwarzen Tasten sind dein Wegweiser. Sie stehen immer abwechselnd in **Zweiergruppen** und **Dreiergruppen** – über die ganze Tastatur.
+Die schwarzen Tasten sind dein Wegweiser. Sie kommen immer in Gruppen: **zwei** nebeneinander, dann **drei** nebeneinander, dann wieder zwei … über die ganze Tastatur. Wir nennen sie **Zwillinge** (2) und **Drillinge** (3).
 
 ${tastatur(`
 von: c
 bis: h'
-tasten: cis=3 dis=2 cis' dis'
-tasten2: fis gis ais fis'=2 gis'=3 ais'=4
-text: Zwillinge (Zweiergruppe) und Drillinge (Dreiergruppe). Die Zahlen sind die Finger für dein Stück.
+tasten: fis gis ais fis' gis' ais'
+tasten2: cis dis cis' dis'
+text: Zwillinge (2 schwarze Tasten) und Drillinge (3 schwarze Tasten) wechseln sich ab.
 `)}
 
-**Dein erstes Stück** spielt nur auf diesen Tasten. Die rechte Hand liegt mit den Fingern 2–3–4 auf den Drillingen in der Mitte, die linke mit den Fingern 3–2 auf den Zwillingen links davon. Die Hände wechseln sich ab wie Frage und Antwort.
+**So legst du die Hände für dein erstes Stück:**
 
-Auf den schwarzen Tasten kann nichts falsch klingen: Jede Kombination passt zusammen. Probiere es danach aus – **eine Minute frei spielen**, nur schwarze Tasten, langsam oder schnell, laut oder leise. Dafür gibt es keine Wertung. Es geht darum, dass du hörst, was deine Hände tun.
+1. Suche das **mittlere C** (die weiße Taste direkt links von den Zwillingen in der Mitte).
+2. **Rechte Hand:** Rechts vom mittleren C kommen erst Zwillinge, dann **Drillinge**. Lege Finger 2, 3 und 4 auf diese Drillinge.
+3. **Linke Hand:** Links vom mittleren C kommen erst Drillinge – die lässt du frei. Dahinter liegen **Zwillinge**. Lege Finger 3 und 2 darauf.
 
-**Zum Notenbild:** Noch immer gilt: nicht lesen, den leuchtenden Tasten folgen. Zwei Zeichen erkläre ich trotzdem kurz, damit sie dich nicht irritieren:
+${tastatur(`
+von: c
+bis: h'
+links: cis=3 dis=2
+rechts: fis'=2 gis'=3 ais'=4
+text: Links: zwei Finger auf den Zwillingen. Rechts: drei Finger auf den Drillingen. Die Gruppen dazwischen bleiben frei.
+`)}
 
-- Das **♯ (Kreuz)** vor einer Note bedeutet „die schwarze Taste rechts daneben“. Die Namen dazu kommen später.
-- Der schwarze Balken, der in einem Takt hängt, ist eine **Pause**: Diese Hand hat gerade nichts zu tun, die andere ist dran.
+**Die Merkhilfe beim Spielen:** Die Hände wechseln sich ab wie Frage und Antwort.
+
+- Steht die Note im **oberen** Notensystem, spielt die **rechte** Hand – auf den **Drillingen**.
+- Steht sie im **unteren** System, spielt die **linke** Hand – auf den **Zwillingen**.
+
+Welche Taste genau, zeigt dir die leuchtende Taste. Die Noten musst du in dieser Woche noch nicht lesen.
+
+**Was bedeutet das ♯ vor den Noten?** In diesem Stück steht vor jeder Note ein **♯ (Kreuz)**. Es heißt: Nimm die Taste **rechts daneben** – hier immer eine schwarze. Das Gegenstück, das **♭ (Be)**, heißt: die Taste **links daneben**. Es kommt erst in Einheit 5.
+
+${tastatur(`
+von: c'
+bis: h'
+tasten: f'=F a'=A
+tasten2: fis'=Fis gis'=As
+text: ♯ = eine Taste nach rechts (F → Fis). ♭ = eine Taste nach links (A → As).
+`)}
+
+**Pausen:** Der schwarze Balken, der in einem Takt hängt, ist eine **Pause**. Diese Hand wartet, die andere ist dran.
+
+**Danach: eine Minute frei spielen.** Auf den schwarzen Tasten kann nichts falsch klingen. Spiele nur auf schwarzen Tasten, langsam oder schnell, laut oder leise. Dafür gibt es keine Wertung – hör einfach zu, was deine Hände tun.
 
 Die App zählt einen Takt vor, sobald du in den **Spielmodus** wechselst. Für heute reicht der Lernmodus.`,
       ['u1-schwarze-tasten'],
@@ -76,7 +102,17 @@ Das C in der Mitte der Tastatur – auf den meisten Digitalpianos ungefähr unte
 
 **Deutsch und Englisch:** Was im Deutschen **H** heißt, heißt international **B**. Das deutsche **B** ist die schwarze Taste links vom H. Die App schreibt deutsche Namen; in den Einstellungen lässt sich das umstellen.
 
-**Zu den Übungen:** Sprich die Namen laut mit. In „C D E – F G A H“ steht nach drei Tönen eine **Viertelpause** (das Zeichen, das wie ein kleiner Blitz aussieht): einen Schlag lang nichts spielen. Nutze sie, um **die Hand umzusetzen** – der Daumen rückt vom C aufs F. „Alle C finden“ führt beide Hände weit auseinander; folge einfach den markierten Tasten.
+**Zu den Übungen:** Sprich die Namen laut mit. In „C D E – F G A H“ steht nach drei Tönen eine **Viertelpause** (das Zeichen, das wie ein kleiner Blitz aussieht): einen Schlag lang nichts spielen. Nutze sie, um **die Hand umzusetzen** – der Daumen rückt vom C aufs F.
+
+${tastatur(`
+von: c'
+bis: c''
+rechts: c'=1 d'=2 e'=3 f'=1 g'=2 a'=3 h'=4 c''=5
+namen: markiert
+text: Erst Finger 1–2–3 auf C D E. In der Pause rückt der Daumen aufs F, dann 1–2–3–4–5 auf F G A H C.
+`)}
+
+„Alle C finden“ führt beide Hände weit auseinander; folge einfach den markierten Tasten.
 
 Es geht nicht um Tempo, sondern darum, dass ein Blick auf die schwarzen Tasten reicht, um jede weiße zu benennen.`,
       ['u1-c-finden', 'u1-weisse-tasten'],
@@ -118,9 +154,37 @@ Die linke Hand übt den Puls auf dem C links von der Mitte. Ihr Notenbild hat ei
 
   unit(2, 'C-Lage rechts', 'Woche 2–3', 'Die ersten fünf Noten im Violinschlüssel lesen – über Leitnoten und Abstände, nicht über Merksprüche – und die ersten Lieder nach Noten spielen.', [
     lesson('u2-violinschluessel', 'lesen', 'Violinschlüssel und Leitnoten', ['c¹ und g¹ im Notensystem sofort erkennen', 'Verstehen, wie Linien und Zwischenräume auf Tasten abgebildet werden'], `
-Ab jetzt liest du. Noten stehen auf **fünf Linien** und in den vier **Zwischenräumen** dazwischen. Je höher eine Note steht, desto weiter rechts liegt ihre Taste. Von einer Linie zum nächsten Zwischenraum ist es genau **eine weiße Taste**.
+Ab jetzt liest du. Vorher legst du die rechte Hand an ihren festen Platz: in die **C-Lage**.
 
-Der **Violinschlüssel** steht am Anfang jeder Zeile für die rechte Hand. Er kringelt sich um die zweite Linie von unten und legt fest: Dort liegt das **g¹**. Deshalb heißt er auch G-Schlüssel.
+**Was ist eine Lage?** Fünf Finger liegen auf fünf weißen Tasten nebeneinander, eine Taste pro Finger. Die Hand bleibt dort liegen, nur die Finger bewegen sich. Die Lage heißt nach ihrer untersten Taste – hier **C**.
+
+**So findest du die C-Lage, ohne zu suchen:**
+
+1. Schau auf die **Zwillinge** (die zwei schwarzen Tasten) in der Mitte der Tastatur.
+2. Die weiße Taste **direkt links** davon ist das **mittlere C**, geschrieben **c¹**.
+3. Lege den **rechten Daumen (1)** auf c¹. Die Finger 2, 3, 4 und 5 liegen auf den nächsten vier weißen Tasten.
+
+${tastatur(`
+von: c
+bis: c''
+rechts: c'=1 d'=2 e'=3 f'=4 g'=5
+namen: oktave
+text: Die rechte Hand in der C-Lage: Daumen auf c¹, kleiner Finger auf g¹.
+`)}
+
+**Liegt der Daumen immer auf C?** Nein. Die rechte Hand legt ihren Daumen auf die Taste, nach der die Lage heißt. In Einheit 4 und 5 lernst du zum Beispiel die **G-Lage** – dann liegt der Daumen auf G. Bei der **linken Hand** ist es gespiegelt: In ihrer C-Lage liegt der **kleine Finger (5)** auf dem C, und zwar auf dem nächsten C weiter links. Die linke Hand ist in Einheit 3 dran. So sieht es später mit beiden Händen aus:
+
+${tastatur(`
+von: c
+bis: c''
+links: c=5 d=4 e=3 f=2 g=1
+rechts: c'=1 d'=2 e'=3 f'=4 g'=5
+text: Beide Hände in der C-Lage. Links liegt der kleine Finger auf c, rechts der Daumen auf c¹. Dazwischen bleiben zwei Tasten frei.
+`)}
+
+**Jetzt das Lesen.** Noten stehen auf **fünf Linien** und in den vier **Zwischenräumen** dazwischen. Je höher eine Note steht, desto weiter rechts liegt ihre Taste. Von einer Linie zum nächsten Zwischenraum ist es genau **eine weiße Taste**.
+
+Der **Violinschlüssel** steht am Anfang jeder Zeile für die rechte Hand. Er kringelt sich um die zweite Linie von unten. Dort liegt das **g¹**. Deshalb heißt er auch G-Schlüssel.
 
 Statt alle Noten einzeln auswendig zu lernen, merkst du dir zwei **Leitnoten**:
 
@@ -129,18 +193,10 @@ titel: Die Leitnoten: c¹ auf der kurzen Hilfslinie unter dem System, g¹ auf de
 R: c'1 | g'1 |
 `)}
 
-- **c¹** – das mittlere C. Es liegt unter den fünf Linien und bekommt deshalb einen eigenen kurzen Strich, eine **Hilfslinie**.
-- **g¹** – auf der zweiten Linie, dort, wo der Schlüssel sich einrollt.
+- **c¹** – das mittlere C, unter deinem Daumen. Es liegt unter den fünf Linien und bekommt deshalb einen eigenen kurzen Strich, eine **Hilfslinie**.
+- **g¹** – unter deinem kleinen Finger, auf der zweiten Linie, dort, wo der Schlüssel sich einrollt.
 
-Alle anderen Noten liest du als *Abstand* zu einer Leitnote. Das ist am Anfang etwas langsamer als ein Merkspruch, führt aber dorthin, wo du hinwillst: dass die Hand reagiert, ohne dass du den Namen denkst.
-
-${tastatur(`
-von: c
-bis: c''
-tasten: c'=1 g'=5
-tasten2: d'=2 e'=3 f'=4
-text: Die C-Lage: Daumen auf c¹, kleiner Finger auf g¹. Die Hand bleibt liegen.
-`)}
+Alle anderen Noten liest du als *Abstand* zu einer Leitnote. Das ist am Anfang etwas langsamer als ein Merkspruch. Aber so lernt die Hand, direkt zu reagieren, ohne dass du erst den Namen denkst.
 
 **Neu ab dieser Einheit:** Die Tasten leuchten nicht mehr sofort. Die Markierung erscheint erst, wenn du zögerst oder danebengreifst – als Hilfe, nicht als Vorgabe. Den ersten Stern gibt es, wenn du sie nur selten brauchst.`,
       ['u2-leitnoten'], { drills: ['noten'], introduces: ['system:violin', 'hl:violin:unten:1'] }),
@@ -259,6 +315,8 @@ Achtung, Falle: Dieselbe Position bedeutet in beiden Schlüsseln verschiedene T�
     lesson('u3-c-lage-links', 'lesen', 'C-Lage links', ['Fünf Töne c–g mit der linken Hand lesen und spielen', 'Den gespiegelten Fingersatz verinnerlichen'], `
 In der C-Lage links liegt der **kleine Finger (5) auf dem kleinen c**, der Daumen (1) auf dem g. Die Finger sind gespiegelt: Aufwärts spielt die linke Hand 5–4–3–2–1.
 
+**So findest du das kleine c:** Geh vom mittleren C aus nach links bis zum nächsten C – sieben weiße Tasten tiefer. Auch dieses C liegt direkt links von Zwillingen.
+
 ${noten('namen', `
 titel: Die C-Lage der linken Hand: Schritte vom c zum g
 L: c4-5 d-4 e-3 f-2 | g1-1 |
@@ -267,9 +325,9 @@ L: c4-5 d-4 e-3 f-2 | g1-1 |
 ${tastatur(`
 von: c
 bis: c''
-tasten: c=5 d=4 e=3 f=2 g=1
-tasten2: c'
-text: Die linke Hand liegt eine Oktave unter der rechten. Das mittlere C bleibt frei.
+links: c=5 d=4 e=3 f=2 g=1
+namen: oktave
+text: Die linke Hand in der C-Lage: kleiner Finger auf c, Daumen auf g – eine Oktave unter der rechten. Das mittlere C (c¹) bleibt frei.
 `)}
 
 Die linke Hand ist bei den meisten Menschen zunächst ungeschickter – besonders Ring- und kleiner Finger. Das gibt sich, wenn sie regelmäßig eigene Aufgaben bekommt. Deshalb haben die Übungen hier dieselben Muster wie in Einheit 2: Schritte, dann Terzen.
@@ -338,6 +396,16 @@ Der Notenlese-Trainer verlangt immer die Taste in der **richtigen Oktave** – g
 
   unit(4, 'Beide Hände', 'Woche 6–8', 'Beide Hände spielen gleichzeitig: erst im Spiegelbild, dann Melodie mit Grundton. Dazu Achtel, Pausen, der Dreiertakt und der Haltebogen.', [
     lesson('u4-gegenbewegung', 'technik', 'Beide Hände zugleich: Spiegelbild', ['Beide Hände gleichzeitig mit denselben Fingern spielen', 'Senkrecht lesen: Was fällt zusammen?', 'Den Unterschied zwischen Gegen- und Parallelbewegung spüren'], `
+Beide Hände liegen in ihrer C-Lage: rechts der Daumen auf c¹, links der kleine Finger auf dem kleinen c.
+
+${tastatur(`
+von: c
+bis: c''
+links: c=5 d=4 e=3 f=2 g=1
+rechts: c'=1 d'=2 e'=3 f'=4 g'=5
+text: Beide Hände in der C-Lage. Die zwei Daumen liegen sich gegenüber: links auf g, rechts auf c¹.
+`)}
+
 Der leichteste Weg, beide Hände gleichzeitig zu bewegen: **dieselben Finger zur selben Zeit**. Beide Daumen beginnen, beide kleinen Finger kommen zuletzt an. Die Hände laufen dabei auseinander und wieder zusammen – wie ein Spiegelbild. Das heißt **Gegenbewegung**.
 
 ${noten('', `
@@ -379,8 +447,9 @@ Lege den Daumen der rechten Hand auf das **g¹** – deine zweite Leitnote. Die 
 ${tastatur(`
 von: c'
 bis: c'''
-tasten: g'=1 a'=2 h'=3 c''=4 d''=5
-text: Die G-Lage der rechten Hand: derselbe Griff, fünf Tasten weiter rechts
+rechts: g'=1 a'=2 h'=3 c''=4 d''=5
+namen: oktave
+text: Die G-Lage der rechten Hand: derselbe Griff, vier weiße Tasten weiter rechts. Der Daumen liegt jetzt auf g¹.
 `)}
 
 ${noten('', `

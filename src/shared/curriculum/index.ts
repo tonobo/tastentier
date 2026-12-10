@@ -41,3 +41,4 @@ export const SCORE_ORDER: string[] = [...new Set(LESSONS.flatMap((l) => l.scores
 /** Piece the "both hands" milestone and similar checks refer to. */
 export const SCALE_SCORE_ID = 'u8-c-dur-zusammen';
 export const SCALE_2_OCT_ID = 'u11-c-dur-2-oktaven';
+export { songRoad, songsOf, upcomingSongs, type SongStop } from './songs.js';

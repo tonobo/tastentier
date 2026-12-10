@@ -74,6 +74,8 @@ function translateBlock(block: string, where: string, caption?: string, words: F
     if (!keyboard && key === 'T') return replace(words.words, 'words', line, key);
     if (keyboard && k === 'tasten' && (words.keys !== undefined || WORD_LABEL.test(line))) return replace(words.keys, 'keys', line, key);
     if (keyboard && k === 'tasten2' && (words.keys2 !== undefined || WORD_LABEL.test(line))) return replace(words.keys2, 'keys2', line, key);
+    // hand diagrams carry finger numbers only, which are the same in every language
+    if (keyboard && (k === 'rechts' || k === 'links') && WORD_LABEL.test(line)) throw new Error(`${where}: "${key}" labels must be finger numbers`);
     return line;
   });
   const given = { caption, ...words } as Record<string, string | undefined>;

@@ -294,6 +294,7 @@ export interface Guidance {
 export function guidanceFor(p: PieceProgress | undefined, opts: { guided?: boolean } = {}): Guidance {
   const delay = opts.guided ? 0 : p?.learnDone ? KEY_HINT_DELAY_LEARNED_MS : KEY_HINT_DELAY_MS;
   if (!p || (!p.learnDone && p.plays < 3)) return { noteNames: true, keyHighlight: true, keyHintDelayMs: delay };
-  if (p.stars < 2 && p.ladderIdx < 2) return { noteNames: false, keyHighlight: true, keyHintDelayMs: delay };
+  // unit 1 is played before reading starts: the key marking stays on by default however far the piece has come
+  if ((p.stars < 2 && p.ladderIdx < 2) || opts.guided) return { noteNames: false, keyHighlight: true, keyHintDelayMs: delay };
   return { noteNames: false, keyHighlight: false, keyHintDelayMs: delay };
 }
