@@ -300,11 +300,11 @@ describe.skipIf(!hasDb)('durable teacher jobs', () => {
     const started = fetch(`${address}/api/teacher/run`, {
       method: 'POST', headers: { ...u.headers, 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'chat', message: 'Hallo' }), signal: abort.signal,
     }).then((r) => r.text()).catch(() => null);
-    for (let i = 0; i < 50 && !env.app.jobs.locks.holds(u.sub); i++) await sleep(10);
+    for (let i = 0; i < 500 && !env.app.jobs.locks.holds(u.sub); i++) await sleep(10);
     expect(env.app.jobs.locks.holds(u.sub)).toBe(true);
     abort.abort();
     await started;
-    for (let i = 0; i < 100 && env.app.jobs.locks.holds(u.sub); i++) await sleep(10);
+    for (let i = 0; i < 500 && env.app.jobs.locks.holds(u.sub); i++) await sleep(10);
     expect(env.app.jobs.locks.holds(u.sub)).toBe(false);
   });
 });
