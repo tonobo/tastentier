@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getScore } from '../../src/shared/curriculum';
 import type { Score } from '../../src/shared/score';
 import { MidiKeyboardEmulator, nowEpoch } from '../../tools/midi-keyboard-emulator';
-import { openNotebook, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
+import { openNotebook, openSettingsGroup, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
 
 const SUB = `e2e-instrument-${randomUUID()}`;
 let server: ServerHandle;
@@ -122,6 +122,7 @@ describe('a keyboard without touch response, with real note-offs and running sta
 
   it('learns the key range from the lowest and highest key, and offers the usual sizes', async () => {
     const page = nb.page;
+    await openSettingsGroup(page, 'settings-instrument');
     await page.getByTestId('range-learn').click();
     expect(await page.getByTestId('range-learn-prompt').textContent()).toContain('tiefste Taste');
     await emu.playNote(36, { holdMs: 60 });
@@ -204,6 +205,7 @@ describe('a keyboard without touch response, with real note-offs and running sta
     await waitAttr(page, 'instrument', 'data-velocity-detected', (v) => v === 'sensitive');
     expect(await page.getByTestId('instrument').getAttribute('data-touch')).toBe('true');
     // the manual switch wins over the detection
+    await openSettingsGroup(page, 'settings-instrument');
     await page.locator('[data-testid="velocity-mode"] [data-value="off"]').click();
     await waitAttr(page, 'instrument', 'data-touch', (v) => v === 'false');
     expect(await page.getByTestId('velocity-status').textContent()).toContain('Von dir festgelegt');

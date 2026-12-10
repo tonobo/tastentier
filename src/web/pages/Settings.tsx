@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import './settings.css';
 import { LANG_NAMES, LANGS, defaultNaming, formatDate, type Lang } from '../../shared/i18n/core';
 import { noteName } from '../../shared/music';
 import { KEYBOARD_SIZES, hasVelocity, instrumentRange } from '../../shared/settings';
@@ -173,7 +174,6 @@ function InstrumentProfile() {
   const detectedText = t(s.velocityDetected === 'sensitive' ? 'velSensitive' : s.velocityDetected === 'fixed' ? 'velFixed' : 'velUnknown');
   return (
     <div className="instrument-profile" data-testid="instrument" data-low={range.low} data-high={range.high} data-keys={range.keys} data-velocity-mode={s.velocityMode} data-velocity-detected={s.velocityDetected ?? ''} data-touch={String(touch)} data-learn={learn ? (learn.low === null ? 'low' : 'high') : ''}>
-      <h3>{t('instTitle')}</h3>
       <p className="muted small">{t('instIntro')}</p>
       <div className="grid two">
         <div className="field">
@@ -217,6 +217,62 @@ function InstrumentProfile() {
   );
 }
 
+/** The three steps of connecting a MIDI instrument, each ticked off as soon as it is done. */
+function MidiSetup() {
+  const midi = useMidi();
+  const t = useT(settingsMsg);
+  const [heard, setHeard] = useState(false);
+  useEffect(() => bus.subscribe((e) => e.type === 'on' && e.source === 'midi' && setHeard(true)), []);
+  const found = midi.status === 'granted' && midi.inputs.length > 0;
+  const granted = midi.status === 'granted';
+  const steps: { key: string; done: boolean; title: string; help?: React.ReactNode }[] = [
+    { key: 'plug', done: found, title: t('stepPlug'), help: granted && !found ? t('noDevice') : undefined },
+    {
+      key: 'allow', done: granted, title: t('stepAllow'),
+      help: midi.status === 'denied' ? t('stepAllowDenied') : midi.status === 'pending' ? t('midiPending') : midi.status === 'unsupported' ? t('midiUnsupported') : undefined,
+    },
+    { key: 'play', done: heard, title: t('stepPlay') },
+  ];
+  const ready = found && heard;
+  return (
+    <div className="midi-setup" data-testid="midi-setup" data-ready={String(ready)}>
+      <ol className="setup-steps">
+        {steps.map((s, i) => (
+          <li key={s.key} className={s.done ? 'done' : ''} data-step={s.key} data-done={String(s.done)}>
+            <span className="step-mark" aria-hidden="true">{s.done ? '✓' : i + 1}</span>
+            <div>
+              <span className="step-title">{s.title}</span>
+              {s.key === 'allow' && (midi.status === 'idle' || midi.status === 'denied') && (
+                <> <button type="button" className="btn tiny primary" onClick={midi.connect}>{t('midiConnect')}</button></>
+              )}
+              {s.help && <p className="muted small">{s.help}</p>}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {granted && (
+        <p className="small midi-summary" data-testid="midi-status-text">
+          {t('midiGranted')} {midi.inputs.length > 0 && t('devicesFound', { n: midi.inputs.length })}
+          {ready && <strong className="ready-text"> {t('midiReady')}</strong>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One collapsible settings card: a title, a one-line state that is readable while closed, and the details. */
+function Group({ testId, title, state, children }: { testId: string; title: string; state: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <details className="card settings-group" data-testid={testId}>
+      <summary>
+        <span className="group-title">{title}</span>
+        <span className="group-state muted small">{state}</span>
+      </summary>
+      <div className="group-body">{children}</div>
+    </details>
+  );
+}
+
 export function SettingsPage() {
   const { state, saveSettings, teacher } = useApp();
   const midi = useMidi();
@@ -228,6 +284,7 @@ export function SettingsPage() {
   // the test keyboard shows the learner's instrument (at most five octaves; it is drawn in whole octaves up to a C)
   const kbFrom = Math.max(36, inst.low);
   const kbTo = Math.min(96, Math.max(inst.high, kbFrom + 12));
+  const modeText = (m: 'auto' | 'on' | 'off', auto: Parameters<typeof t>[0]) => t(m === 'auto' ? auto : m === 'on' ? 'yes' : 'no');
 
   const testTone = () => {
     resumeAudio();
@@ -239,23 +296,21 @@ export function SettingsPage() {
     out.click(true, now + 800);
   };
 
-  const statusText = t(({ unsupported: 'midiUnsupported', idle: 'midiIdle', pending: 'midiPending', granted: 'midiGranted', denied: 'midiDenied' } as const)[midi.status]);
-
   return (
     <div className="page narrow settings" data-testid="settings">
       <h1>{t('title')}</h1>
+      <p className="lead">{t('lead')}</p>
 
       <section className="card" data-testid="midi-section" data-status={midi.status} data-inputs={midi.inputs.map((i) => i.name).join('|')} data-active={midi.activeInputs.map((i) => i.name).join('|')}>
         <h2>{t('midiTitle')}</h2>
-        <p className="small">{statusText} {midi.status === 'granted' && (midi.inputs.length ? t('devicesFound', { n: midi.inputs.length }) : t('noDevice'))}</p>
-        {(midi.status === 'idle' || midi.status === 'denied') && <button type="button" className="btn" onClick={midi.connect}>{t('midiConnect')}</button>}
+        <MidiSetup />
         {(midi.status === 'unsupported' || midi.isFirefox) && (
-          <p className="notice-box">
+          <p className="notice-box small">
             {rich(t('firefoxNote'))}
           </p>
         )}
         {midi.status === 'granted' && (
-          <>
+          <div className="field device-field">
             <label className="label" htmlFor="midi-in">{t('device')}</label>
             <select id="midi-in" value={midi.inputName} onChange={(e) => midi.setInputName(e.target.value)} data-testid="midi-input-select">
               <option value="auto">{t('deviceAuto')}</option>
@@ -267,24 +322,66 @@ export function SettingsPage() {
               {midi.inputMissing && t('deviceMissing')}
               {' '}{t('deviceRemembered')}
             </p>
-          </>
+          </div>
         )}
         <InputMonitor />
         <Keyboard from={kbFrom} to={kbTo} naming={s.naming} autoHide={false} />
-        <p className="muted small">{rich(t('screenKeyboardHelp'))}</p>
+        <details className="inline-help">
+          <summary>{t('screenKeyboardTitle')}</summary>
+          <p className="muted small">{rich(t('screenKeyboardHelp'))}</p>
+        </details>
+      </section>
+
+      <Group
+        testId="settings-instrument" title={t('instTitle')}
+        state={t('instState', { keys: inst.keys, touch: modeText(s.velocityMode, 'velAuto'), pedal: modeText(s.pedalMode, 'pedalAuto') })}
+      >
         <InstrumentProfile />
-      </section>
+      </Group>
 
-      <section className="card">
-        <h2>{t('calTitle')}</h2>
+      <Group
+        testId="settings-timing" title={t('calTitle')}
+        state={s.calibratedAt ? t('calState', { ms: Math.round(s.latencyMs), date: formatDate(lang, new Date(s.calibratedAt), {}) }) : t('calStateNever')}
+      >
         <Calibration />
+      </Group>
+
+      <section className="card" data-testid="settings-you">
+        <h2>{t('youTitle')}</h2>
+        <div className="field">
+          <label className="label" htmlFor="name">{t('yourName')}</label>
+          <input id="name" type="text" maxLength={60} defaultValue={s.name} placeholder={t('namePlaceholder')} autoComplete="given-name" data-testid="name"
+            onBlur={(e) => { const v = e.target.value.trim(); if (v !== s.name) void saveSettings({ name: v }); }} />
+          <p className="muted small">{t('nameHelp')}</p>
+        </div>
+        <div className="grid two">
+          <div className="field">
+            <label className="label" htmlFor="daily">{rich(t('dailyGoal', { n: s.dailyMinutes }))}</label>
+            <input id="daily" type="range" min={15} max={30} step={5} value={Math.min(30, Math.max(15, s.dailyMinutes))} onChange={(e) => void saveSettings({ dailyMinutes: Number(e.target.value) })} data-testid="daily-minutes" />
+            <p className="muted small">{t('dailyGoalHelp')}</p>
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="weekly">{rich(t('weeklyGoal', { n: s.weeklyGoal }))}</label>
+            <input id="weekly" type="range" min={2} max={7} step={1} value={s.weeklyGoal} onChange={(e) => void saveSettings({ weeklyGoal: Number(e.target.value) })} />
+            <p className="muted small">{t('weeklyGoalHelp')}</p>
+          </div>
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="goals">{t('goals')}</label>
+          <textarea id="goals" rows={3} maxLength={2000} value={goals} onChange={(e) => setGoals(e.target.value)} onBlur={() => goals !== s.goals && void saveSettings({ goals })} placeholder={t('goalsPlaceholder')} />
+          <p className="muted small">{t('goalsHelp')}</p>
+        </div>
       </section>
 
-      <section className="card">
+      <section className="card" data-testid="settings-sound">
         <h2>{t('soundTitle')}</h2>
         <div className="field">
           <span className="label">{t('output')}</span>
-          <Segmented label={t('output')} value={s.output} onChange={(v) => void saveSettings({ output: v })} options={[{ value: 'audio', label: t('outputAudio') }, { value: 'midi', label: t('outputMidi') }]} />
+          <div className="row">
+            <Segmented label={t('output')} value={s.output} onChange={(v) => void saveSettings({ output: v })} options={[{ value: 'audio', label: t('outputAudio') }, { value: 'midi', label: t('outputMidi') }]} />
+            <button type="button" className="btn" onClick={testTone} data-testid="test-sound">{t('testSound')}</button>
+          </div>
+          <p className="muted small">{t(s.output === 'midi' ? 'outputMidiHelp' : 'outputAudioHelp')}</p>
         </div>
         {s.output === 'midi' && (
           <div className="grid two">
@@ -309,17 +406,10 @@ export function SettingsPage() {
           <label className="label" htmlFor="metro-vol">{t('metronomeVolume')}</label>
           <input id="metro-vol" type="range" min={0} max={1} step={0.1} value={s.metronomeVolume} onChange={(e) => void saveSettings({ metronomeVolume: Number(e.target.value) })} />
         </div>
-        <button type="button" className="btn" onClick={testTone}>{t('testSound')}</button>
       </section>
 
-      <section className="card">
-        <h2>{t('practiceTitle')}</h2>
-        <div className="field">
-          <label className="label" htmlFor="name">{t('yourName')}</label>
-          <input id="name" type="text" maxLength={60} defaultValue={s.name} placeholder={t('namePlaceholder')} autoComplete="given-name" data-testid="name"
-            onBlur={(e) => { const v = e.target.value.trim(); if (v !== s.name) void saveSettings({ name: v }); }} />
-          <p className="muted small">{t('nameHelp')}</p>
-        </div>
+      <section className="card" data-testid="settings-display">
+        <h2>{t('displayTitle')}</h2>
         <div className="field">
           <span className="label">{t('language')}</span>
           <LanguageSelect />
@@ -327,38 +417,19 @@ export function SettingsPage() {
         <div className="field">
           <span className="label">{t('noteNames')}</span>
           <Segmented label={t('noteNames')} testId="naming" value={s.naming} onChange={(v) => void saveSettings({ naming: v })} options={[{ value: 'de', label: t('namingDe') }, { value: 'en', label: t('namingEn') }]} />
-          <p className="notice-box small">{rich(t('namingNote'))}</p>
-        </div>
-        <div className="grid two">
-          <div className="field">
-            <label className="label" htmlFor="daily">{rich(t('dailyGoal', { n: s.dailyMinutes }))}</label>
-            <input id="daily" type="range" min={15} max={30} step={5} value={Math.min(30, Math.max(15, s.dailyMinutes))} onChange={(e) => void saveSettings({ dailyMinutes: Number(e.target.value) })} data-testid="daily-minutes" />
-            <p className="muted small">{t('dailyGoalHelp')}</p>
-          </div>
-          <div className="field">
-            <label className="label" htmlFor="weekly">{rich(t('weeklyGoal', { n: s.weeklyGoal }))}</label>
-            <input id="weekly" type="range" min={2} max={7} step={1} value={s.weeklyGoal} onChange={(e) => void saveSettings({ weeklyGoal: Number(e.target.value) })} />
-            <p className="muted small">{t('weeklyGoalHelp')}</p>
-          </div>
+          <p className="muted small">{rich(t('namingNote'))}</p>
         </div>
         <MascotMotionSetting />
       </section>
 
       <section className="card" data-testid="teacher-section">
         <h2>{t('teacherTitle')}</h2>
-        <p data-testid="teacher-status">
-          {rich(t('teacherRunsOn', { mode: teacher ? t(({ 'api-key': 'modeApiKey', abo: 'modeSubscription', lokal: 'modeLocal', aus: 'modeOff' } as const)[teacher.mode]) : '…' }))}
-          {teacher?.enabled && <span className="muted small">{t('model', { model: teacher.model })}</span>}
-        </p>
         {teacher && !teacher.enabled && (
           <p className="notice-box small">
             {t('teacherOff')}
           </p>
         )}
-        <div className="field">
-          <label className="label" htmlFor="goals">{t('goals')}</label>
-          <textarea id="goals" rows={3} maxLength={2000} value={goals} onChange={(e) => setGoals(e.target.value)} onBlur={() => goals !== s.goals && void saveSettings({ goals })} placeholder={t('goalsPlaceholder')} />
-        </div>
+        <p className="muted small">{t('autoIntro')}</p>
         <label className="small check-row"><input type="checkbox" checked={s.autoReview} onChange={(e) => void saveSettings({ autoReview: e.target.checked })} data-testid="auto-review" /> {t('autoReview')}</label>
         <label className="small check-row"><input type="checkbox" checked={s.autoWeekly} onChange={(e) => void saveSettings({ autoWeekly: e.target.checked })} data-testid="auto-weekly" /> {t('autoWeekly')}</label>
         {teacher?.auto && (
@@ -375,6 +446,10 @@ export function SettingsPage() {
           </p>
         )}
         {teacher?.auto?.last?.message && <p className="notice-box small" data-testid="auto-error">{teacher.auto.last.message}</p>}
+        <p className="muted small teacher-tech" data-testid="teacher-status">
+          {rich(t('teacherRunsOn', { mode: teacher ? t(({ 'api-key': 'modeApiKey', abo: 'modeSubscription', lokal: 'modeLocal', aus: 'modeOff' } as const)[teacher.mode]) : '…' }))}
+          {teacher?.enabled && t('model', { model: teacher.model })}
+        </p>
       </section>
 
       <AccountSection />
