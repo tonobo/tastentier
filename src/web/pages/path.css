@@ -1,5 +1,7 @@
 /* Learning path, lesson page and pieces library (Path.tsx, Pieces.tsx). Every rule is scoped to these pages. */
 .path-page .sr-only, .lesson .sr-only, .pieces-page .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* keep the screen-reader-only text inside its row: an absolute box without a positioned parent would grow the document */
+.path-page .lesson-list li a { position: relative; }
 
 /* the next step: one clear primary action */
 .path-page .path-next { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 70%); display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; }
