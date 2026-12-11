@@ -77,11 +77,17 @@ describe('teacher', () => {
 
   it('a failed run can be tried again with one click', async () => {
     const page = nb.page;
-    await page.route('**/api/teacher/run', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'teacher_unavailable', message: 'Der Lehrer ist gerade nicht erreichbar.' }) }));
+    // sending fails: the older endpoint or the harness one (POST /teacher/threads/:id/messages, or creating the thread)
+    const sending = (url: URL) => /\/api\/teacher\/(run|threads(\/[^/]+\/messages)?)$/.test(url.pathname);
+    await page.route(sending, (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'teacher_unavailable', message: 'Der Lehrer ist gerade nicht erreichbar.' }) })
+        : route.continue(),
+    );
     await page.getByTestId('evaluate').click();
     await page.getByTestId('teacher-error').waitFor();
     expect(await page.getByTestId('teacher-error').innerText()).toContain('nicht erreichbar');
-    await page.unroute('**/api/teacher/run');
+    await page.unroute(sending);
     const before = await page.locator('[data-testid="messages"] .msg.assistant').count();
     await page.getByTestId('teacher-retry').click();
     await expect.poll(async () => page.locator('[data-testid="messages"] .msg.assistant').count(), { timeout: 30_000 }).toBe(before + 1);

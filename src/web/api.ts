@@ -7,6 +7,8 @@ import type { AppState, AttemptInput, AttemptListItem, AttemptOutcome, CustomSco
 import { consumeReported } from './lib/activeTime';
 import type { ChatMessage, TeacherKind } from '../server/teacher/routes';
 import type { RawEvent } from '../shared/midi';
+import type { ChatKind, ChatMessage as ThreadMessage, ChatThread, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
+import { createSseParser } from './teacher/sse';
 import type { Coach, ProfileHistoryPoint } from '../server/adaptive';
 import type { CheckpointState } from '../server/teacher/checkpoint';
 import type { Directive } from '../server/teacher/directives';
@@ -32,6 +34,8 @@ const t = (key: keyof typeof shellMsg.de, p?: Record<string, string | number>) =
 export type { AutoStatus, CheckpointState, Coach, Directive, Feedback, LearnerProfile, ProfileHistoryPoint };
 
 export type { AppState, AttemptOutcome, AttemptListItem, CustomScore, DrillInput, DrillOutcome, LearnResult, TrainerInsights, MilestoneRow, Statistics, ChatMessage, TeacherKind };
+
+export type { ChatKind, ChatThread, RunEvent, RunId, ThreadId, ThreadMessage };
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -144,6 +148,48 @@ export const api = {
   checkpoint: () => request<CheckpointState>('GET', '/checkpoint'),
   startCheckpoint: () => request<CheckpointState>('POST', '/checkpoint/start'),
   finishCheckpoint: () => request<CheckpointState>('POST', '/checkpoint/finish'),
+
+  // ---- teacher chat harness: threads and detached runs (protocol in src/shared/teacherChat.ts)
+  teacherThreads: () => request<{ threads: ChatThread[] }>('GET', '/teacher/threads'),
+  createTeacherThread: (title?: string) => request<{ thread: ChatThread }>('POST', '/teacher/threads', title ? { title } : {}),
+  updateTeacherThread: (id: ThreadId, patch: { title?: string; archived?: boolean }) => request<{ thread: ChatThread }>('PATCH', `/teacher/threads/${encodeURIComponent(id)}`, patch),
+  threadMessages: (id: ThreadId) => request<{ messages: ThreadMessage[] }>('GET', `/teacher/threads/${encodeURIComponent(id)}/messages`),
+  sendThreadMessage: (id: ThreadId, kind: ChatKind, message?: string) =>
+    request<{ runId: RunId; userMessage: ThreadMessage }>('POST', `/teacher/threads/${encodeURIComponent(id)}/messages`, message !== undefined ? { kind, message } : { kind }),
+  stopRun: (id: RunId) => request<void>('POST', `/teacher/runs/${encodeURIComponent(id)}/stop`),
+
+  /**
+   * Follow the events of a run (server-sent events over fetch, so the app headers go along). Replays everything
+   * after `after`, then live; resolves when the server closes the stream.
+   */
+  async runEvents(id: RunId, after: number, onEvent: (e: RunEvent) => void, signal?: AbortSignal): Promise<void> {
+    let res: Response;
+    try {
+      res = await fetch(`/api/teacher/runs/${encodeURIComponent(id)}/events?after=${after}`, { headers: { ...baseHeaders(), accept: 'text/event-stream' }, signal });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw new ApiError(0, 'network', t('noConnection'));
+    }
+    if (!res.ok || !res.body) {
+      const d = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      throw new ApiError(res.status, d.error ?? 'error', d.message ?? t('httpError', { status: res.status }));
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const parser = createSseParser((ev) => {
+      try {
+        const data = JSON.parse(ev.data) as RunEvent;
+        onEvent({ ...data, type: (data.type ?? ev.event) as RunEvent['type'] } as RunEvent);
+      } catch {
+        /* a keep-alive or a line we do not understand */
+      }
+    });
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parser.push(decoder.decode(value, { stream: true }));
+    }
+  },
 
   /** Run the teacher and stream its answer (server-sent events over fetch). */
   async teacherRun(kind: TeacherKind, message: string | undefined, onEvent: (e: TeacherStreamEvent) => void, signal?: AbortSignal): Promise<void> {

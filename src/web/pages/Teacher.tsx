@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, ApiError, type ChatMessage, type Directive, type Feedback, type TeacherKind, type TeacherNote } from '../api';
-import { SafeMarkdown } from '../components/bits';
+import { api, type Directive, type Feedback, type TeacherNote } from '../api';
 import { FeedbackCard } from '../components/Feedback';
+import { capitalize } from '../../shared/format';
 import { formatDate, type Translate } from '../../shared/i18n/core';
+import { CHAT_COMMANDS, type ChatCommand, type ChatMessage } from '../../shared/teacherChat';
+import { failedRun, openRuns, retryRequest, runOf, runningRun, type RunView } from '../teacher/chatState';
+import { Composer } from '../teacher/Composer';
+import { Blocks, MessageView } from '../teacher/MessageView';
+import { ThreadHeader, ThreadList } from '../teacher/ThreadList';
+import { detectTransport } from '../teacher/transport';
+import { useStickToBottom } from '../teacher/useStickToBottom';
+import { useTeacherChat } from '../teacher/useTeacherChat';
 import { useLang, useT } from '../i18n';
 import { useApp, useDataLang } from '../state';
 import { teacherMsg } from './Teacher.i18n';
@@ -33,6 +41,8 @@ const TOOL_LABEL: Record<string, Key> = {
   give_feedback: 'toolGiveFeedback',
 };
 const DIRECTIVE_TOOLS = ['set_focus', 'set_pace', 'set_tempo_target', 'prescribe_drill', 'pause_new', 'revoke_directive'];
+/** Commands that need threads (a server without them has one conversation). */
+const THREAD_COMMANDS: ChatCommand[] = ['neu'];
 const DIRECTIVE_LABEL: Record<Directive['kind'], Key> = { focus: 'directiveFocus', pace: 'directivePace', tempo: 'directiveTempo', drill: 'directiveDrill', pauseNew: 'directivePauseNew' };
 const DRILL_LABEL: Record<string, Key> = { noten: 'drillNoten', rhythmus: 'drillRhythmus', intervalle: 'drillIntervalle', blattspiel: 'drillBlattspiel', gehoer: 'drillGehoer' };
 
@@ -56,30 +66,33 @@ const MODE_LABEL = { 'api-key': 'modeApiKey', abo: 'modeSubscription', lokal: 'm
 const SUGGESTIONS = ['suggestToday', 'suggestSpot', 'suggestReading', 'suggestSongs'] as const;
 const FEEDBACK_SHOWN = 3;
 
+/** Where to see what the teacher changed with its tools. */
+function MetaLinks({ tools, t }: { tools: string[]; t: T }) {
+  const links = [
+    tools.includes('set_daily_plan') && <Link key="plan" to="/">{t('metaPlan')}</Link>,
+    tools.includes('give_feedback') && <Link key="fb" to="/">{t('metaFeedback')}</Link>,
+    tools.some((x) => DIRECTIVE_TOOLS.includes(x)) && <span key="dir">{t('metaDirectives')}</span>,
+    tools.includes('assign_exercise') && <Link key="ex" to="/stuecke">{t('metaExercise')}</Link>,
+    (tools.includes('add_teacher_note') || tools.includes('update_teacher_note')) && <span key="notes">{t('metaNotes')}</span>,
+  ].filter(Boolean);
+  return links.length ? <p className="msg-meta">{links}</p> : null;
+}
+
 export function TeacherPage() {
   const { teacher, refresh, refreshPlan, toast } = useApp();
   const t = useT(teacherMsg);
   const lang = useLang();
   const dataLang = useDataLang();
   const [search] = useSearchParams();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [notes, setNotes] = useState<TeacherNote[]>([]);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [directives, setDirectives] = useState<Directive[]>([]);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [activity, setActivity] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [stopped, setStopped] = useState(false);
   const [allFeedback, setAllFeedback] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const lastRequest = useRef<{ kind: TeacherKind; message?: string } | null>(null);
-  // follow the stream only while the learner is at the bottom of the list – reading further up is never interrupted
-  const atBottom = useRef(true);
-  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const notesRef = useRef<HTMLElement>(null);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const loadNotes = useCallback(() => {
     api.teacherNotes().then((r) => setNotes(r.notes), () => {});
@@ -88,87 +101,24 @@ export function TeacherPage() {
     // directive titles come in the learner's language
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataLang]);
-  useEffect(() => {
-    // merge, don't replace: a run started while this request was on its way has already added its messages
-    api.teacherMessages().then(
-      (r) =>
-        setMessages((prev) => {
-          const byId = new Map(r.messages.map((m) => [m.id, m] as const));
-          for (const m of prev) if (!byId.has(m.id)) byId.set(m.id, m);
-          return [...byId.values()].sort((a, b) => Number(a.id) - Number(b.id));
-        }),
-      () => {},
-    );
-    loadNotes();
-    return () => abortRef.current?.abort();
-  }, [loadNotes]);
-  useEffect(() => {
-    // scroll only the message list, never the page (on phones the list is not a scroll box: nothing to do)
-    const list = listRef.current;
-    if (list && atBottom.current) list.scrollTop = list.scrollHeight;
-  }, [messages, draft, activity, error]);
-  useEffect(() => {
-    // a new request: show its message at the top, so a long answer is read from its beginning
-    if (!jumpTo) return;
-    const list = listRef.current;
-    const el = list?.querySelector<HTMLElement>(`[data-id="${jumpTo}"]`);
-    if (list && el) {
-      if (list.scrollHeight > list.clientHeight + 2) list.scrollTop = list.scrollHeight;
-      else el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }
-    setJumpTo(null);
-  }, [jumpTo]);
+  useEffect(() => loadNotes(), [loadNotes]);
 
-  const run = useCallback(
-    async (kind: TeacherKind, message?: string) => {
-      if (busy) return;
-      lastRequest.current = { kind, message };
-      setBusy(true);
-      setError(null);
-      setStopped(false);
-      setDraft('');
-      setActivity(t('thinking'));
-      atBottom.current = true;
-      const abort = new AbortController();
-      abortRef.current = abort;
-      let text = '';
-      try {
-        await api.teacherRun(
-          kind,
-          message,
-          (e) => {
-            if (e.event === 'start') {
-              // a retry answers the question that is already in the list
-              setMessages((m) => (m.some((x) => x.id === e.data.userMessage.id) ? m : [...m, e.data.userMessage]));
-              setJumpTo(e.data.userMessage.id);
-            } else if (e.event === 'delta') {
-              text += e.data.text;
-              setDraft(text);
-              setActivity(null);
-            } else if (e.event === 'tool') setActivity(t(TOOL_LABEL[e.data.name] ?? 'working'));
-            else if (e.event === 'done') {
-              setMessages((m) => [...m, e.data.message]);
-              setDraft('');
-              lastRequest.current = null;
-            } else if (e.event === 'error') setError(e.data.message);
-          },
-          abort.signal,
-        );
-      } catch (e) {
-        if (abort.signal.aborted) setStopped(true);
-        else setError(e instanceof ApiError ? e.message : t('unreachable'));
-      } finally {
-        setBusy(false);
-        setActivity(null);
-        setDraft('');
-        abortRef.current = null;
-        loadNotes();
-        void refresh();
-        void refreshPlan();
-      }
+  const chat = useTeacherChat({
+    // an older server without threads: its tool events carry only names, labelled here
+    transport: () => detectTransport({ toolLabel: (name) => capitalize(tRef.current(TOOL_LABEL[name] ?? 'working')) }),
+    onRunDone: () => {
+      loadNotes();
+      void refresh();
+      void refreshPlan();
     },
-    [busy, loadNotes, refresh, refreshPlan, t],
-  );
+  });
+  const { chat: state } = chat;
+  const running = runningRun(state);
+  const open = openRuns(state);
+  const busy = open.length > 0 || chat.sending;
+  const threadsMode = chat.mode === 'threads';
+  const failed = failedRun(state);
+  const { listRef, endRef, hasNew, scrollToEnd } = useStickToBottom();
 
   // "Reply to the teacher" on a feedback card leads here with the question in mind
   const answering = feedback.find((f) => f.id === search.get('antwort'));
@@ -176,15 +126,28 @@ export function TeacherPage() {
     if (search.get('antwort')) inputRef.current?.focus();
   }, [search]);
 
-  const send = (text = input) => {
-    const msg = text.trim();
-    if (!msg) return;
-    setInput('');
-    void run('chat', msg);
+  const send = useCallback(
+    (kind: ChatMessage['kind'], message?: string) => {
+      scrollToEnd();
+      return chat.send(kind, message);
+    },
+    [chat, scrollToEnd],
+  );
+  const command = (c: ChatCommand) => {
+    if (c === 'auswerten') void send('evaluation');
+    else if (c === 'woche') void send('weekly');
+    else if (c === 'stopp') void chat.stop();
+    else if (c === 'neu') {
+      chat.newThread();
+      inputRef.current?.focus();
+    } else if (c === 'notizen') {
+      notesRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      notesRef.current?.focus({ preventScroll: true });
+    }
   };
-  const retry = () => {
-    const last = lastRequest.current;
-    if (last) void run(last.kind, last.message);
+  const retry = (run: RunView) => {
+    const req = retryRequest(state, run);
+    if (req) void send(req.kind, req.message);
   };
   const removeNote = async (id: string) => {
     try {
@@ -208,19 +171,50 @@ export function TeacherPage() {
     await api.feedbackSeen(f.id).catch(() => {});
     loadNotes();
   };
-  const clearChat = async () => {
-    if (!window.confirm(t('confirmClear'))) return;
-    await api.clearTeacherMessages().catch(() => {});
-    setMessages([]);
-    setError(null);
-    setStopped(false);
+  const threadAction = async (fn: () => Promise<void>, done?: string) => {
+    try {
+      await fn();
+      if (done) toast({ kind: 'info', title: done });
+    } catch (e) {
+      toast({ kind: 'error', title: t('threadActionFailed'), text: e instanceof Error ? e.message : undefined });
+    }
   };
 
   const enabled = !!teacher?.enabled;
   const shownFeedback = allFeedback ? feedback : feedback.slice(0, FEEDBACK_SHOWN);
+  const commands = useMemo(() => CHAT_COMMANDS.filter((c) => threadsMode || !THREAD_COMMANDS.includes(c)), [threadsMode]);
+  const messages = state.messages;
+  // a run whose question is not known yet (picked up after a reload, before its first event)
+  const orphanDraft = Object.values(state.runs).find((r) => r.status === 'running' && !r.userMessageId);
+
+  const draftView = (r: RunView) => {
+    const blocks = r.draft.filter(Boolean);
+    const last = blocks[blocks.length - 1];
+    const writing = !!last && last.type === 'text' && !!last.text;
+    return (
+      <div className="msg assistant pending" data-testid="teacher-pending" data-run={r.id}>
+        <Blocks blocks={r.draft} t={t} streaming />
+        {!writing && !(last && last.type === 'thinking') && <p className="activity"><i className="pulse" /> {t('teacherActivity', { activity: t('thinking') })}</p>}
+      </div>
+    );
+  };
+  const afterUser = (m: ChatMessage) => {
+    const r = runOf(state, m.id);
+    if (!r) return null;
+    if (r.status === 'running') return draftView(r);
+    if (r.status === 'stopped') return <p className="muted small run-note" data-testid="teacher-stopped">{t('stopped')}</p>;
+    if (r.status === 'error' && r === failed)
+      return (
+        <div className="error-box teacher-problem" role="alert" data-testid="teacher-error">
+          <span>{r.error?.message || t('runFailed')}</span>
+          <button type="button" className="btn tiny" onClick={() => retry(r)} data-testid="teacher-retry">{t('retry')}</button>
+        </div>
+      );
+    return null;
+  };
 
   return (
-    <div className="page teacher" data-testid="teacher" data-busy={String(busy)} data-enabled={String(enabled)}>
+    <div className="page teacher" data-testid="teacher" data-busy={String(busy)} data-enabled={String(enabled)} data-mode={chat.mode}>
       <h1>{t('title')}</h1>
       <p className="lead">{t('lead')}</p>
 
@@ -232,81 +226,86 @@ export function TeacherPage() {
         </section>
       )}
 
-      <div className="teacher-layout">
+      <div className={`teacher-layout${threadsMode ? ' with-threads' : ''}`}>
+        {threadsMode && (
+          <ThreadList
+            t={t} lang={lang} threads={chat.threads} currentId={chat.currentId} open={drawer} enabled={enabled}
+            onClose={() => setDrawer(false)} onSelect={chat.selectThread}
+            onNew={() => { chat.newThread(); inputRef.current?.focus(); }}
+            onRestore={(id) => void threadAction(() => chat.setArchived(id, false))}
+          />
+        )}
         <section className="card chat" aria-label={t('chatAria')}>
+          <a className="skip-link inline-skip" href="#teacher-input" onClick={(e) => { e.preventDefault(); inputRef.current?.focus(); }}>{t('skipToInput')}</a>
+          {threadsMode && (
+            <ThreadHeader
+              t={t} thread={chat.current} showThreads onOpenThreads={() => setDrawer(true)}
+              onRename={(title) => threadAction(() => chat.rename(chat.currentId!, title))}
+              onArchive={() => void threadAction(() => chat.setArchived(chat.currentId!, true), t('threadArchived'))}
+            />
+          )}
           <div className="quick-actions">
-            <button type="button" className="btn primary" disabled={!enabled || busy} onClick={() => void run('evaluation')} data-testid="evaluate">{t('evaluate')}</button>
-            <button type="button" className="btn" disabled={!enabled || busy} onClick={() => void run('weekly')} data-testid="weekly">{t('weekly')}</button>
+            <button type="button" className="btn primary" disabled={!enabled} onClick={() => void send('evaluation')} data-testid="evaluate">{t('evaluate')}</button>
+            <button type="button" className="btn" disabled={!enabled} onClick={() => void send('weekly')} data-testid="weekly">{t('weekly')}</button>
             <p className="muted small quick-help">{t('quickHelp')}</p>
           </div>
-          <div
-            className="messages" data-testid="messages" ref={listRef} aria-live="polite" aria-busy={busy}
-            onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}
-          >
-            {messages.length === 0 && !busy && (
-              <p className="muted empty">
-                {t(enabled ? 'emptyEnabled' : 'emptyDisabled')}
-              </p>
-            )}
-            {messages.map((m) => (
-              <div key={m.id} className={`msg ${m.role}`} data-id={m.id} data-role={m.role} data-kind={m.kind} data-tools={m.tools.join(',')}>
-                {m.role === 'assistant' ? <SafeMarkdown text={m.content} /> : <p>{m.content}</p>}
-                {m.role === 'assistant' && m.tools.length > 0 && (
-                  <p className="msg-meta">
-                    {m.tools.includes('set_daily_plan') && <Link to="/">{t('metaPlan')}</Link>}
-                    {m.tools.includes('give_feedback') && <Link to="/">{t('metaFeedback')}</Link>}
-                    {m.tools.some((t) => DIRECTIVE_TOOLS.includes(t)) && <span>{t('metaDirectives')}</span>}
-                    {m.tools.includes('assign_exercise') && <Link to="/stuecke">{t('metaExercise')}</Link>}
-                    {(m.tools.includes('add_teacher_note') || m.tools.includes('update_teacher_note')) && <span>{t('metaNotes')}</span>}
-                  </p>
-                )}
-              </div>
-            ))}
-            {busy && (
-              <div className="msg assistant pending" data-testid="teacher-pending">
-                {draft && <SafeMarkdown text={draft} />}
-                {activity && <p className="activity"><i className="pulse" /> {t('teacherActivity', { activity })}</p>}
-              </div>
-            )}
-            {error && (
-              <div className="error-box teacher-problem" role="alert" data-testid="teacher-error">
-                <span>{error}</span>
-                {lastRequest.current && <button type="button" className="btn tiny" onClick={retry} data-testid="teacher-retry">{t('retry')}</button>}
-              </div>
-            )}
-            {stopped && !error && (
-              <p className="muted small teacher-problem" data-testid="teacher-stopped">
-                <span>{t('stopped')}</span>
-                {lastRequest.current && <button type="button" className="btn tiny" onClick={retry} data-testid="teacher-retry">{t('retry')}</button>}
-              </p>
+          <div className="messages-wrap">
+            <div className="messages" data-testid="messages" ref={listRef} aria-live="polite" aria-busy={!!running} data-thread={chat.currentId ?? ''} data-loading={String(chat.loadingMessages)}>
+              {messages.length === 0 && !busy && !chat.loadingMessages && (
+                <p className="muted empty">{t(enabled ? 'emptyEnabled' : 'emptyDisabled')}</p>
+              )}
+              {messages.map((m) => (
+                <Fragment key={m.id}>
+                  <MessageView m={m} t={t}>
+                    {m.role === 'user' && m.queued && (
+                      <span className="queued-note" data-testid="queued-note">
+                        {t('queued')}
+                        {runOf(state, m.id) && (
+                          <button type="button" className="link-btn small" onClick={() => void chat.stop(runOf(state, m.id)!.id)} data-testid="queued-cancel">{t('queuedCancel')}</button>
+                        )}
+                      </span>
+                    )}
+                    {m.role === 'assistant' && <MetaLinks tools={m.tools} t={t} />}
+                  </MessageView>
+                  {m.role === 'user' && afterUser(m)}
+                </Fragment>
+              ))}
+              {orphanDraft && draftView(orphanDraft)}
+              {chat.sending && !running && open.length === 0 && (
+                <div className="msg assistant pending" data-testid="teacher-pending">
+                  <p className="activity"><i className="pulse" /> {t('teacherActivity', { activity: t('thinking') })}</p>
+                </div>
+              )}
+              {chat.sendError && (
+                <div className="error-box teacher-problem" role="alert" data-testid="teacher-error">
+                  <span>{chat.sendError.message || t('unreachable')}</span>
+                  <button type="button" className="btn tiny" onClick={() => { const r = chat.sendError!.request; chat.dismissError(); void send(r.kind, r.message); }} data-testid="teacher-retry">{t('retry')}</button>
+                </div>
+              )}
+              <div className="messages-end" ref={endRef} aria-hidden="true" />
+            </div>
+            {hasNew && (
+              <button type="button" className="new-pill" onClick={() => scrollToEnd(true)} data-testid="new-messages">{t('newMessages')}</button>
             )}
           </div>
+          {running && open.some((r) => r.status === 'queued') && <p className="muted small queue-hint" data-testid="queue-hint">{t('queueHint')}</p>}
           {enabled && !busy && (
             <div className="suggestions" data-testid="suggestions">
               <span className="muted small">{t(messages.length ? 'suggestMore' : 'suggestTitle')}</span>
               {SUGGESTIONS.map((k) => (
-                <button key={k} type="button" className="suggestion" onClick={() => send(t(k))} data-suggestion={k}>{t(k)}</button>
+                <button key={k} type="button" className="suggestion" onClick={() => void send('chat', t(k))} data-suggestion={k}>{t(k)}</button>
               ))}
             </div>
           )}
-          <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-            <textarea
-              ref={inputRef} value={input} rows={2} placeholder={!enabled ? t('placeholderDisabled') : answering?.question ? t('placeholderAnswer', { question: answering.question }) : t('placeholder')} disabled={!enabled || busy} maxLength={4000}
-              aria-label={t('inputAria')} enterKeyHint="send"
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
-              data-testid="chat-input"
-            />
-            {busy ? (
-              <button type="button" className="btn" onClick={() => abortRef.current?.abort()} data-testid="chat-stop">{t('cancel')}</button>
-            ) : (
-              <button type="submit" className="btn primary" disabled={!enabled || !input.trim()} data-testid="chat-send">{t('send')}</button>
-            )}
-          </form>
+          <Composer
+            ref={inputRef} t={t} enabled={enabled} running={!!running || open.length > 0} commands={commands}
+            placeholder={!enabled ? t('placeholderDisabled') : answering?.question ? t('placeholderAnswer', { question: answering.question }) : t('placeholder')}
+            onSend={(text) => send('chat', text)} onCommand={command} onStop={() => void chat.stop()}
+          />
           <div className="chat-foot">
-            <span className="muted small">{t('enterHint')}</span>
-            {messages.length > 0 && <button type="button" className="link-btn small" disabled={busy} onClick={() => void clearChat()} data-testid="clear-chat">{t('clearChat')}</button>}
+            <span className="muted small">{t('enterHint')} {t('commandHint')}</span>
           </div>
+          <p className="visually-hidden" role="status">{running ? t('answering') : ''}</p>
         </section>
 
         <aside className="teacher-side">
@@ -328,7 +327,7 @@ export function TeacherPage() {
               </ul>
             )}
           </section>
-          <section className="card notes" data-testid="notes">
+          <section className="card notes" data-testid="notes" ref={notesRef} tabIndex={-1}>
             <h2>{t('notesTitle')}</h2>
             <p className="muted small">{t('notesIntro')}</p>
             {notes.length === 0 ? <p className="muted small">{t('notesEmpty')}</p> : (

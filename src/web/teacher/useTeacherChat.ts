@@ -1,0 +1,260 @@
+// The chat of the teacher page: thread list, the open thread and the runs on it. State changes go through the
+// pure functions of chatState.ts; the hook only wires them to the server (transport.ts) and React.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '../api';
+import type { ChatKind, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
+import { applyRunEvent, emptyChat, hasGap, isTerminal, loadMessages, openRuns, registerRun, watchRun, type ChatState } from './chatState';
+import { followRun } from './follow';
+import type { ChatTransport } from './transport';
+
+const STORAGE_KEY = 'tastentier.teacher.thread';
+
+export interface SendError {
+  message: string;
+  request: { kind: ChatKind; message?: string };
+}
+
+export interface TeacherChat {
+  mode: 'loading' | 'threads' | 'legacy' | 'offline';
+  threads: ChatThread[];
+  currentId: ThreadId | null;
+  current: ChatThread | null;
+  chat: ChatState;
+  /** the open thread's messages are loading */
+  loadingMessages: boolean;
+  sending: boolean;
+  sendError: SendError | null;
+  send: (kind: ChatKind, message?: string) => Promise<boolean>;
+  stop: (runId?: RunId) => Promise<void>;
+  newThread: () => void;
+  selectThread: (id: ThreadId) => void;
+  rename: (id: ThreadId, title: string) => Promise<void>;
+  setArchived: (id: ThreadId, archived: boolean) => Promise<void>;
+  dismissError: () => void;
+}
+
+const remembered = () => {
+  try {
+    return localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+};
+const remember = (id: ThreadId | null) => {
+  try {
+    if (id) localStorage.setItem(STORAGE_KEY, id);
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* private mode */
+  }
+};
+
+const byUpdated = (a: ChatThread, b: ChatThread) => (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0);
+
+export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => Promise<ChatTransport> }): TeacherChat {
+  const [mode, setMode] = useState<TeacherChat['mode']>('loading');
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [currentId, setCurrentId] = useState<ThreadId | null>(null);
+  const [loadingMessages, setLoadingMessages] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<SendError | null>(null);
+  const transportRef = useRef<ChatTransport | null>(null);
+  // the chat state lives in a ref so stream callbacks always see the latest version; render reads the copy
+  const chatRef = useRef<ChatState>(emptyChat());
+  const [chat, setChat] = useState<ChatState>(chatRef.current);
+  const followers = useRef(new Map<RunId, AbortController>());
+  const currentRef = useRef<ThreadId | null>(null);
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+  const onRunDone = useRef(opts.onRunDone);
+  onRunDone.current = opts.onRunDone;
+
+  const update = useCallback((fn: (s: ChatState) => ChatState) => {
+    chatRef.current = fn(chatRef.current);
+    setChat(chatRef.current);
+  }, []);
+
+  const refreshThreads = useCallback(async () => {
+    const tr = transportRef.current;
+    if (!tr) return [];
+    const list = (await tr.listThreads().catch(() => null)) ?? null;
+    if (list) setThreads(list.slice().sort(byUpdated));
+    return list ?? [];
+  }, []);
+
+  const follow = useCallback(
+    (runId: RunId) => {
+      const tr = transportRef.current;
+      if (!tr || followers.current.has(runId)) return;
+      const ctl = new AbortController();
+      followers.current.set(runId, ctl);
+      const thread = currentRef.current;
+      void followRun({
+        transport: tr,
+        runId,
+        signal: ctl.signal,
+        lastSeq: () => chatRef.current.runs[runId]?.lastSeq ?? 0,
+        finished: () => {
+          const r = chatRef.current.runs[runId];
+          return !!r && isTerminal(r.status);
+        },
+        onEvent: (e: RunEvent) => {
+          if (currentRef.current !== thread) return false;
+          update((s) => applyRunEvent(s, e));
+          return hasGap(chatRef.current, runId);
+        },
+      }).then(async (how) => {
+        followers.current.delete(runId);
+        if (how === 'aborted' || currentRef.current !== thread) return;
+        onRunDone.current?.();
+        // the next question in line, a new title: the thread list knows
+        const list = await refreshThreads();
+        const next = list.find((t) => t.id === thread)?.activeRunId;
+        if (next && currentRef.current === thread && !isTerminal(chatRef.current.runs[next]?.status ?? 'running')) {
+          update((s) => watchRun(s, next));
+          follow(next);
+        }
+      });
+    },
+    [refreshThreads, update],
+  );
+
+  const stopFollowing = useCallback(() => {
+    for (const c of followers.current.values()) c.abort();
+    followers.current.clear();
+  }, []);
+
+  /** Open a thread: load its messages and pick up a run that is still going (reload, other device). */
+  const open = useCallback(
+    async (id: ThreadId | null, list: ChatThread[]) => {
+      stopFollowing();
+      currentRef.current = id;
+      setCurrentId(id);
+      setSendError(null);
+      remember(id);
+      chatRef.current = emptyChat();
+      setChat(chatRef.current);
+      const tr = transportRef.current;
+      setLoadingMessages(!!id && !!tr);
+      if (!id || !tr) return;
+      try {
+        const messages = await tr.messages(id);
+        if (currentRef.current !== id) return;
+        update((s) => loadMessages(s, messages));
+      } catch {
+        /* the list stays empty; sending still works */
+      } finally {
+        if (currentRef.current === id) setLoadingMessages(false);
+      }
+      const active = list.find((t) => t.id === id)?.activeRunId;
+      if (active && currentRef.current === id) {
+        update((s) => watchRun(s, active));
+        follow(active);
+      }
+    },
+    [follow, stopFollowing, update],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    opts.transport()
+      .then(async (tr) => {
+        if (!alive) return;
+        transportRef.current = tr;
+        const list = (await tr.listThreads().catch(() => [] as ChatThread[])).slice().sort(byUpdated);
+        if (!alive) return;
+        setThreads(list);
+        setMode(tr.kind);
+        const live = list.filter((t) => !t.archived);
+        const want = remembered();
+        const pick = list.find((t) => t.id === want) ?? live[0] ?? null;
+        await open(pick?.id ?? null, list);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setMode('offline');
+        setLoadingMessages(false);
+      });
+    return () => {
+      alive = false;
+      stopFollowing();
+    };
+    // once per page visit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const send = useCallback(
+    async (kind: ChatKind, message?: string): Promise<boolean> => {
+      const tr = transportRef.current;
+      if (!tr) return false;
+      setSending(true);
+      setSendError(null);
+      try {
+        let id = currentRef.current;
+        if (!id) {
+          const thread = await tr.createThread();
+          setThreads((ts) => [thread, ...ts.filter((t) => t.id !== thread.id)]);
+          await open(thread.id, [thread]);
+          id = thread.id;
+        }
+        const { runId, userMessage } = await tr.send(id, kind, message);
+        if (currentRef.current !== id) return true;
+        update((s) => registerRun(s, runId, userMessage, { kind, ...(message !== undefined ? { message } : {}) }));
+        follow(runId);
+        void refreshThreads();
+        return true;
+      } catch (e) {
+        setSendError({ message: e instanceof ApiError ? e.message : String(e), request: { kind, ...(message !== undefined ? { message } : {}) } });
+        return false;
+      } finally {
+        setSending(false);
+      }
+    },
+    [follow, open, refreshThreads, update],
+  );
+
+  const stop = useCallback(async (runId?: RunId) => {
+    const tr = transportRef.current;
+    const target = runId ?? openRuns(chatRef.current).find((r) => r.status === 'running')?.id ?? openRuns(chatRef.current)[0]?.id;
+    if (!tr || !target) return;
+    await tr.stop(target).catch(() => {});
+  }, []);
+
+  const newThread = useCallback(() => {
+    // the thread is created with the first message, so an empty "new chat" leaves nothing behind
+    void open(null, []);
+  }, [open]);
+
+  const selectThread = useCallback(
+    (id: ThreadId) => {
+      if (id !== currentRef.current) void open(id, threadsRef.current);
+    },
+    [open],
+  );
+
+  const rename = useCallback(async (id: ThreadId, title: string) => {
+    const tr = transportRef.current;
+    if (!tr) return;
+    const t = await tr.updateThread(id, { title });
+    setThreads((ts) => ts.map((x) => (x.id === id ? { ...x, ...t } : x)));
+  }, []);
+
+  const setArchived = useCallback(
+    async (id: ThreadId, archived: boolean) => {
+      const tr = transportRef.current;
+      if (!tr) return;
+      const t = await tr.updateThread(id, { archived });
+      setThreads((ts) => ts.map((x) => (x.id === id ? { ...x, ...t } : x)));
+      if (archived && id === currentRef.current) void open(null, []);
+    },
+    [open],
+  );
+
+  const current = useMemo(() => threads.find((t) => t.id === currentId) ?? null, [threads, currentId]);
+
+  return {
+    mode, threads, currentId, current, chat, loadingMessages, sending, sendError,
+    send, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
+  };
+}

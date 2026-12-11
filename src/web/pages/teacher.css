@@ -62,3 +62,135 @@
   }
   .teacher .composer textarea { font-size: 16px; }
 }
+
+/* ---------- chat harness: chat list, the open chat's header, blocks of an answer, composer extras */
+.page.teacher { max-width: 1360px; }
+.teacher .chat { position: relative; min-width: 0; }
+.teacher .teacher-layout.with-threads { grid-template-columns: 13rem minmax(0, 1fr) 19rem; }
+
+.teacher .threads { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; position: sticky; top: 1rem; max-height: calc(100vh - 6rem); overflow-y: auto; padding: 0.2rem 0.1rem; }
+.teacher .threads-head { display: flex; align-items: center; justify-content: space-between; }
+.teacher .threads-title { font-weight: 650; font-size: 0.95rem; }
+.teacher .threads-close { display: none; }
+.teacher .thread-new { width: 100%; justify-content: center; }
+.teacher .thread-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.teacher .thread-list li { display: flex; align-items: center; gap: 0.3rem; }
+.teacher .thread-item {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.05rem; text-align: left; cursor: pointer;
+  font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: var(--radius-md); padding: 0.45rem 0.6rem;
+}
+.teacher .thread-item:hover { background: var(--surface-2); }
+.teacher .thread-item.current { background: var(--accent-soft); color: var(--accent-strong); }
+.teacher .thread-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.teacher .thread-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; font-weight: 560; }
+.teacher .thread-meta { display: flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: var(--ink-3); }
+.teacher .thread-meta .pulse { width: 7px; height: 7px; }
+.teacher .thread-list.archived .thread-item { opacity: 0.75; }
+.teacher .threads .link-btn { align-self: flex-start; }
+.teacher .threads-backdrop { display: none; }
+
+.teacher .thread-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--border); }
+.teacher .thread-current { flex: 1 1 10rem; min-width: 0; margin: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teacher .thread-actions { display: flex; gap: 0.9rem; }
+.teacher .thread-actions .link-btn:hover { color: var(--accent-strong); }
+.teacher .threads-toggle { display: none; }
+.teacher .thread-rename { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.teacher .thread-rename input { flex: 1 1 12rem; min-width: 0; font: inherit; padding: 0.35rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); }
+
+.teacher .inline-skip { left: 1rem; top: 0.6rem; }
+.teacher .inline-skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; }
+
+/* blocks of an answer */
+.teacher .msg.assistant > * + * { margin-top: 0.6rem; }
+.teacher .tool-card { font-size: 0.86rem; color: var(--ink-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.teacher .tool-card + .tool-card { margin-top: 0.3rem; }
+.teacher .tool-card summary, .teacher .tool-card .tool-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.5rem; padding: 0.4rem 0.7rem; list-style: none; }
+.teacher .tool-card summary { cursor: pointer; }
+.teacher .tool-card summary::-webkit-details-marker { display: none; }
+.teacher .tool-card summary::after { content: '›'; margin-left: auto; color: var(--ink-3); transition: transform 0.15s; }
+.teacher .tool-card details[open] summary::after { transform: rotate(90deg); }
+.teacher .tool-card summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius-md); }
+.teacher .tool-icon { flex: none; width: 1rem; text-align: center; font-weight: 700; }
+.teacher .tool-icon.ok { color: var(--good); }
+.teacher .tool-icon.error { color: var(--bad); }
+.teacher .tool-label { color: var(--ink); font-weight: 560; }
+.teacher .tool-summary { color: var(--ink-3); }
+.teacher .tool-summary::before { content: '· '; }
+.teacher .tool-spinner { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: tool-spin 0.8s linear infinite; vertical-align: -0.1rem; }
+@keyframes tool-spin { to { transform: rotate(360deg); } }
+.teacher .tool-input { margin: 0; padding: 0.1rem 0.7rem 0.5rem 2.2rem; font-size: 0.8rem; color: var(--ink-3); overflow-wrap: anywhere; }
+.teacher .thinking { font-size: 0.86rem; color: var(--ink-3); }
+.teacher .thinking summary { cursor: pointer; font-style: italic; width: fit-content; }
+.teacher .thinking summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.teacher .thinking-text { white-space: pre-wrap; margin-top: 0.3rem; padding-left: 0.8rem; border-left: 2px solid var(--border); }
+.teacher .msg-widget { min-width: 0; }
+.teacher .chat-widget-placeholder { margin: 0; padding: 0.5rem 0.7rem; border-radius: var(--radius-md); background: var(--surface); border: 1px dashed var(--border); }
+
+/* waiting questions, stopped runs */
+.teacher .msg.user.queued { opacity: 0.7; }
+.teacher .queued-note { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; margin-top: 0.3rem; font-size: 0.78rem; font-style: italic; }
+.teacher .queued-note .link-btn { color: inherit; font-size: 0.78rem; font-style: normal; }
+.teacher .queued-note .link-btn:hover { color: inherit; }
+.teacher .run-note { align-self: flex-end; margin: -0.5rem 0 0; }
+.teacher .queue-hint { margin: -0.3rem 0 0; }
+
+/* autoscroll pill */
+.teacher .messages-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.teacher .messages-end { flex: none; height: 1px; margin-top: -0.9rem; }
+.teacher .new-pill {
+  position: sticky; bottom: 0.6rem; align-self: center; z-index: 4; margin-top: -2.6rem;
+  font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; padding: 0.45rem 1rem; border-radius: 999px;
+  border: 0; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow);
+}
+
+/* composer: commands popup above the text box, stop next to send */
+.teacher .composer-field { position: relative; flex: 1; display: flex; min-width: 0; }
+.teacher .composer-field textarea { flex: 1; }
+.teacher .composer-buttons { display: flex; gap: 0.4rem; }
+.teacher .stop-square { display: inline-block; width: 0.6rem; height: 0.6rem; background: currentColor; border-radius: 2px; }
+.teacher .command-popup {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 0.3rem); z-index: 20; margin: 0; padding: 0.3rem; list-style: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow);
+}
+.teacher .command-popup li { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.45rem 0.6rem; border-radius: 8px; cursor: pointer; }
+.teacher .command-popup li.active, .teacher .command-popup li:hover { background: var(--accent-soft); }
+.teacher .command-popup code { font-weight: 650; color: var(--accent-strong); }
+
+/* notebook width: the chat list stays, the teacher's notes move below */
+@media (max-width: 1180px) {
+  .teacher .teacher-layout.with-threads { grid-template-columns: 12rem minmax(0, 1fr); }
+  .teacher .teacher-layout.with-threads > .teacher-side { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* narrow: the chat list is a drawer */
+@media (max-width: 860px) {
+  .teacher .teacher-layout.with-threads { grid-template-columns: minmax(0, 1fr); }
+  .teacher .teacher-layout.with-threads > .teacher-side { grid-template-columns: minmax(0, 1fr); }
+  .teacher .threads-toggle { display: inline-flex; }
+  .teacher .threads-close { display: inline-flex; }
+  .teacher .threads {
+    position: fixed; z-index: 50; left: 0; top: 0; bottom: 0; width: min(20rem, 86vw); max-height: none;
+    padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom)); background: var(--bg); box-shadow: var(--shadow);
+    transform: translateX(-105%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s;
+  }
+  .teacher .threads.open { transform: none; visibility: visible; }
+  .teacher .threads-backdrop { display: block; position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, 0.35); }
+  .teacher .thread-item { min-height: 44px; }
+}
+@media (max-width: 720px) {
+  .teacher .composer { flex-wrap: wrap; }
+  .teacher .composer-buttons { margin-left: auto; }
+  /* the stop button is its square: the text box keeps its width */
+  .teacher [data-testid="chat-stop"] { font-size: 0; gap: 0; min-width: 44px; justify-content: center; }
+  .teacher [data-testid="chat-stop"] .stop-square { width: 0.8rem; height: 0.8rem; }
+  /* the end of the chat stays clear of the composer and the tab bar */
+  .teacher .messages-end { scroll-margin-bottom: 9rem; }
+  .teacher .new-pill { bottom: 9.5rem; position: sticky; }
+}
+@media (pointer: coarse) {
+  .teacher .command-popup li { min-height: 44px; align-items: center; }
+  .teacher .thread-actions .link-btn, .teacher .queued-note .link-btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .teacher .tool-spinner { animation: none; }
+  .teacher .threads { transition: none; }
+}
