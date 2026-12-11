@@ -35,6 +35,12 @@
   .hands-line:not([data-move='none']) { padding: 0.25rem 0.5rem; }
   .hands-bar .hands-toggle span { display: none; }
   .hands-transport .sim-count { display: none; }
+  .hands-bar.sim .hands-toggle { display: none; }
+  .hands-transport { flex-wrap: nowrap; gap: 0.25rem; width: 100%; }
+  .hands-transport .btn.tiny { min-width: 2.5rem; padding: 0.2rem 0.45rem; }
+  .hands-transport .sim-play { min-width: 4.6rem; }
+  .hands-transport .sim-speed button { padding: 0.2rem 0.4rem; }
+  .hands-transport [data-testid='sim-close'] { margin-left: auto; }
   .start-position { padding: 0.7rem 0.8rem; }
   .start-position h2 { font-size: var(--text-md); }
 }

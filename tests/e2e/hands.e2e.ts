@@ -190,6 +190,35 @@ describe('the setting', () => {
     expect((await api('/state')).settings.showHands).toBe(true);
   });
 
+  it('the chosen skin tone colours the hands; the number dots keep the hand colour', async () => {
+    const page = nb.page;
+    await page.goto(`${server.url}/einstellungen`);
+    const group = page.getByTestId('hand-tone');
+    expect(await group.getAttribute('data-value')).toBe('tone3');
+    expect(await group.locator('[role="radio"]').count()).toBe(7);
+    await group.locator('[data-value="tone6"]').click();
+    await waitAttr(page, 'hand-tone', 'data-value', (v) => v === 'tone6');
+    expect(await group.locator('[data-value="tone6"]').getAttribute('aria-checked')).toBe('true');
+    expect(await group.locator('[data-value="tone6"]').getAttribute('aria-label')).toBe('Sehr dunkel');
+
+    await page.goto(`${server.url}/ueben/u1-weisse-tasten`);
+    await scoreReady(page);
+    await page.getByTestId('hand-R').waitFor();
+    expect(await page.getByTestId('hands-layer').getAttribute('data-tone')).toBe('tone6');
+    const fill = (sel: string) => page.locator(`[data-testid="hand-R"] ${sel}`).first().evaluate((e) => getComputedStyle(e).fill);
+    expect(await fill('.palm')).toBe('rgb(94, 58, 38)');
+    expect(await fill('.tip-dot')).toBe('rgb(35, 86, 82)');
+
+    // neutral: the tint of the hand colour again
+    await api('/settings', { method: 'PUT', data: { handTone: 'neutral' } });
+    await page.reload();
+    await scoreReady(page);
+    await page.getByTestId('hand-R').waitFor();
+    expect(await page.getByTestId('hands-layer').getAttribute('data-tone')).toBe('neutral');
+    expect(await fill('.palm')).toBe('rgb(214, 235, 231)');
+    await api('/settings', { method: 'PUT', data: { handTone: 'tone3' } });
+  });
+
   it('play mode shows no hands', async () => {
     const page = nb.page;
     await page.goto(`${server.url}/ueben/u1-weisse-tasten?mode=play`);

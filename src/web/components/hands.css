@@ -11,14 +11,20 @@
 }
 .hands-layer .hand-R { --c: var(--hand-r); --tint: var(--hand-r-tint); }
 .hands-layer .hand-L { --c: var(--hand-l); --tint: var(--hand-l-tint); }
+.hands-layer .hand { --edge: var(--c); }
+/* a skin tone (setting handTone): skin fill, a darker skin outline; the palm rim and the number dots keep the hand colour */
+.hands-layer:not([data-tone='neutral']) .hand { --tint: var(--skin); --edge: var(--skin-edge); }
+.hands-layer:not([data-tone='neutral']) .hand .palm { stroke: var(--c); stroke-width: 2.5; stroke-opacity: 1; }
 
 .hand { transition: opacity 0.3s var(--ease-out); }
 .hand.resting { opacity: 0.5; }
-.hand .finger-edge { stroke: var(--c); stroke-linecap: round; opacity: 0.85; }
+.hand .finger-edge { stroke: var(--edge); stroke-linecap: round; opacity: 0.85; }
 .hand .finger-fill { stroke: var(--tint); stroke-linecap: round; }
 .hand .palm { fill: var(--tint); stroke: var(--c); stroke-width: 1.5; stroke-opacity: 0.85; }
 .hand .wrist { fill: var(--tint); opacity: 0.75; }
-.hand.thumb-under .finger:first-child .finger-fill { stroke-dasharray: 3 3; }
+.hand .finger.under { opacity: 0.6; }
+.hand .finger.under .finger-edge { stroke-dasharray: 4 3; }
+.hand .finger.under .finger-fill { opacity: 0.5; }
 .hand .tip-dot { fill: var(--c); stroke: #fff; stroke-width: 1.5; transition: r 0.12s; }
 .hand text { fill: var(--hand-ink); font-family: var(--font); font-weight: 750; text-anchor: middle; }
 .hand .tip-ring { fill: none; stroke: var(--hand-now); stroke-width: 3.5; transform-box: fill-box; transform-origin: center; animation: hand-now 1.4s ease-in-out infinite; }
@@ -41,3 +47,9 @@
 @media (prefers-reduced-motion: reduce) {
   .hand .tip-ring, .hand-arrow path { animation: none; }
 }
+
+/* settings: skin tone swatches */
+.tone-swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.3rem 0; }
+.tone-swatch { width: 2.5rem; height: 2.5rem; min-width: 44px; min-height: 44px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; padding: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.tone-swatch.active { outline: 3px solid var(--accent); outline-offset: 3px; }
+.tone-swatch:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; box-shadow: var(--focus-ring); }

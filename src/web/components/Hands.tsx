@@ -7,7 +7,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FingerMap } from '../../shared/engine/handPositions';
 import { isBlackKey } from '../../shared/music';
 import type { Finger, Hand } from '../../shared/score';
+import { handToneColours } from '../../shared/handTones';
 import { useT } from '../i18n';
+import { useApp } from '../state';
 import { handsMsg } from './Hands.i18n';
 import './hands.css';
 
@@ -175,8 +177,8 @@ function DrawnHand({ l, view, reduced, mode }: { l: KeyLayout; view: HandView; r
       </g>
     );
   };
-  const finger = (f: (typeof shape.fingers)[number]) => (
-    <g key={`f${f.finger}`} className="finger">
+  const finger = (f: (typeof shape.fingers)[number], under = false) => (
+    <g key={`f${f.finger}`} className={`finger${under ? ' under' : ''}`}>
       <line className="finger-edge" x1={f.knuckle.x} y1={f.knuckle.y} x2={f.tip.x} y2={f.tip.y} strokeWidth={f.width + 3} />
       <line className="finger-fill" x1={f.knuckle.x} y1={f.knuckle.y} x2={f.tip.x} y2={f.tip.y} strokeWidth={f.width} />
     </g>
@@ -194,11 +196,11 @@ function DrawnHand({ l, view, reduced, mode }: { l: KeyLayout; view: HandView; r
     >
       {mode === 'hand' && (
         <>
-          {cross?.kind === 'thumb-under' && finger(thumb)}
           <path className="wrist" d={shape.wrist} />
-          {others.map(finger)}
+          {others.map((f) => finger(f))}
           <rect className="palm" x={p.x} y={p.y} width={p.w} height={p.h} rx={p.r} />
-          {cross?.kind !== 'thumb-under' && finger(thumb)}
+          {/* passing under: the thumb shows through the hand, dashed */}
+          {finger(thumb, cross?.kind === 'thumb-under')}
           {over && finger(over)}
         </>
       )}
@@ -250,10 +252,13 @@ export function HandsLayer({ layout, hands }: { layout: KeyLayout; hands: HandVi
   const t = useT(handsMsg);
   const mode = handsMode(layout);
   const lane = laneHeight(layout);
+  const tone = useApp().state.settings.handTone ?? 'tone3';
+  const skin = handToneColours(tone);
   if (layout.width <= 0) return null;
   return (
     <svg
-      className={`hands-layer mode-${mode}${reduced ? ' reduced' : ''}`} data-testid="hands-layer" data-mode={mode} role="img" aria-label={t('handsAria')}
+      className={`hands-layer mode-${mode}${reduced ? ' reduced' : ''}`} data-testid="hands-layer" data-mode={mode} data-tone={skin ? tone : 'neutral'} role="img" aria-label={t('handsAria')}
+      style={skin ? ({ ['--skin' as string]: skin.skin, ['--skin-edge' as string]: skin.edge }) : undefined}
       width={layout.width} height={layout.height + lane} viewBox={`0 0 ${layout.width} ${layout.height + lane}`}
     >
       <defs>

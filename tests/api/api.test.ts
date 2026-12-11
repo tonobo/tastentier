@@ -549,6 +549,19 @@ describe.skipIf(!hasDb)('HTTP API against PostgreSQL', () => {
     expect((await call('PUT', '/api/settings', u.headers, { showHands: 'no' })).status).toBe(400);
   });
 
+  it('stores the skin tone of the hands (default medium) and rejects unknown tones', async () => {
+    const u = newUser();
+    expect((await call('GET', '/api/state', u.headers)).body.settings.handTone).toBe('tone3');
+    for (const tone of ['tone1', 'tone6', 'neutral']) {
+      const saved = await call('PUT', '/api/settings', u.headers, { handTone: tone });
+      expect(saved.status).toBe(200);
+      expect(saved.body.settings.handTone).toBe(tone);
+    }
+    expect((await call('PUT', '/api/settings', u.headers, { handTone: 'tone7' })).status).toBe(400);
+    expect((await call('PUT', '/api/settings', u.headers, { handTone: 3 })).status).toBe(400);
+    expect((await call('GET', '/api/state', u.headers)).body.settings.handTone).toBe('neutral');
+  });
+
   it('stores the mascot animation setting (default full) and rejects unknown values', async () => {
     const u = newUser();
     const state = await call('GET', '/api/state', u.headers);
