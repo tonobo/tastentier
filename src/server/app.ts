@@ -169,6 +169,7 @@ const settingsSchema = z
     pedalMode: z.enum(['auto', 'on', 'off']),
     mascotMotion: z.enum(['full', 'reduced', 'off']),
     welcomeDone: z.boolean(),
+    showHands: z.boolean(),
   })
   .partial()
   .strict();

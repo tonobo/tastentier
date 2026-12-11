@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isBlackKey, pitchClassName, type NoteNaming } from '../../shared/music';
 import { instrumentRange } from '../../shared/settings';
 import { resumeAudio } from '../audio/output';
@@ -8,6 +8,7 @@ import { useMidi } from '../midi/provider';
 import { useT } from '../i18n';
 import { useApp } from '../state';
 import { keyboardMsg } from './components.i18n';
+import { HandsLayer, laneHeight, type HandView, type KeyLayout } from './Hands';
 
 const LS_SHOW = 'tastentier.screenKeyboard';
 function readShow(): boolean {
@@ -34,6 +35,14 @@ interface Props {
    * the wrapper carries data-midi / data-show and a toggle to bring it back. Default true.
    */
   autoHide?: boolean;
+  /** hands drawn over the keys (learn mode, simulation) */
+  hands?: HandView[];
+  /** keys shown as pressed without a MIDI or pointer source (the simulation) */
+  pressed?: number[];
+  /** hands as numbered dots only (short screens) */
+  handsDots?: boolean;
+  /** a line above the keys inside the keyboard block (it stays with the keyboard on phones) */
+  top?: ReactNode;
 }
 
 /** On-screen piano: shows held keys from any source and can be played with mouse or touch. */
@@ -53,6 +62,7 @@ export function Keyboard({ autoHide = true, ...props }: Props) {
   };
   return (
     <div className="keyboard-wrap" data-testid="keyboard-wrap" data-midi={String(connected)} data-show={String(show)}>
+      {props.top}
       {connected && (
         <button type="button" className="btn tiny kb-toggle" onClick={toggle} aria-expanded={show} data-testid="keyboard-toggle">
           {t(show ? 'hide' : 'show')}
@@ -63,7 +73,7 @@ export function Keyboard({ autoHide = true, ...props }: Props) {
   );
 }
 
-function PianoKeys({ from = 48, to = 84, hints, naming = 'de', showNames = false, showComputerKeys = true }: Omit<Props, 'autoHide'>) {
+function PianoKeys({ from = 48, to = 84, hints, naming = 'de', showNames = false, showComputerKeys = true, hands, pressed, handsDots }: Omit<Props, 'autoHide' | 'top'>) {
   const lo = Math.floor(from / 12) * 12;
   const [held, setHeld] = useState<Set<number>>(() => new Set(bus.held.keys()));
   const [base, setBase] = useState(keyboardBase());
@@ -74,6 +84,18 @@ function PianoKeys({ from = 48, to = 84, hints, naming = 'de', showNames = false
   const hi = to % 12 === 0 && to >= inst.high ? to : Math.ceil((to + 1) / 12) * 12;
   const pointerNotes = useRef(new Map<number, number>());
   const scrollRef = useRef<HTMLDivElement>(null);
+  const keysRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const withHands = !!hands?.length;
+  useEffect(() => {
+    const el = keysRef.current;
+    if (!el || !withHands) return;
+    const measure = () => setSize((s) => (s.width === el.clientWidth && s.height === el.clientHeight ? s : { width: el.clientWidth, height: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [withHands]);
 
   useEffect(() => {
     const off = bus.subscribe((e) => {
@@ -113,25 +135,39 @@ function PianoKeys({ from = 48, to = 84, hints, naming = 'de', showNames = false
 
   // where the keys are wider than the screen (phones) they scroll sideways: keep the hinted key,
   // or middle C, in view
-  const target = Object.keys(hints ?? {}).map(Number).find((p) => hints?.[p] === 'next') ?? Number(Object.keys(hints ?? {})[0] ?? 60);
+  const handTarget = hands?.flatMap((h) => (h.active ?? []).map((f) => h.keys[f - 1]))[0];
+  const target = Object.keys(hints ?? {}).map(Number).find((p) => hints?.[p] === 'next') ?? handTarget ?? Number(Object.keys(hints ?? {})[0] ?? 60);
+  // a hand about to move: its way (from the old key to the new one) should be in view as a whole
+  const way = hands?.find((h) => h.arrow)?.arrow;
+  const wayFrom = way ? Math.min(way.from, way.to) : target;
+  const wayTo = way ? Math.max(way.from, way.to) : target;
   useEffect(() => {
     const wrap = scrollRef.current;
     if (!wrap || wrap.scrollWidth <= wrap.clientWidth + 1) return;
+    const a = wrap.querySelector<HTMLElement>(`[data-pitch="${wayFrom}"]`);
+    const b = wrap.querySelector<HTMLElement>(`[data-pitch="${wayTo}"]`);
     const key = wrap.querySelector<HTMLElement>(`[data-pitch="${target}"]`);
     if (!key) return;
-    const left = key.offsetLeft;
-    const right = left + key.offsetWidth;
+    let left = key.offsetLeft;
+    let right = left + key.offsetWidth;
+    if (a && b && b.offsetLeft + b.offsetWidth - a.offsetLeft <= wrap.clientWidth - 16) {
+      left = Math.min(left, a.offsetLeft);
+      right = Math.max(right, b.offsetLeft + b.offsetWidth);
+    }
     if (left >= wrap.scrollLeft + 8 && right <= wrap.scrollLeft + wrap.clientWidth - 8) return;
-    wrap.scrollTo({ left: Math.max(0, left + key.offsetWidth / 2 - wrap.clientWidth / 2) });
-  }, [target, lo, hi]);
+    wrap.scrollTo({ left: Math.max(0, (left + right) / 2 - wrap.clientWidth / 2) });
+  }, [target, wayFrom, wayTo, lo, hi]);
 
   const n = keys.whites.length;
-  const cls = (p: number) => `${held.has(p) ? ' held' : ''}${hints?.[p] ? ` hint-${hints[p]}` : ''}${p < inst.low || p > inst.high ? ' off-instrument' : ''}`;
+  const layout: KeyLayout = useMemo(() => ({ lo, whites: n, width: size.width, height: size.height, dots: handsDots }), [lo, n, size, handsDots]);
+  const simHeld = new Set(pressed ?? []);
+  const cls = (p: number) => `${held.has(p) || simHeld.has(p) ? ' held' : ''}${hints?.[p] ? ` hint-${hints[p]}` : ''}${p < inst.low || p > inst.high ? ' off-instrument' : ''}`;
   const label = (p: number) => KEY_LABELS[p - base];
 
   return (
     <div className="keyboard-scroll" ref={scrollRef}>
-    <div className="keyboard" data-testid="keyboard" data-from={lo} data-to={hi} data-instrument-low={inst.low} data-instrument-high={inst.high} style={{ ['--white-keys' as string]: n }} onContextMenu={(e) => e.preventDefault()}>
+    <div className={`keyboard-stage${withHands ? ' with-hands' : ''}`} style={withHands ? { paddingBottom: laneHeight(layout) } : undefined}>
+    <div ref={keysRef} className="keyboard" data-testid="keyboard" data-from={lo} data-to={hi} data-instrument-low={inst.low} data-instrument-high={inst.high} style={{ ['--white-keys' as string]: n }} onContextMenu={(e) => e.preventDefault()}>
       {keys.whites.map((p, i) => (
         <button
           key={p}
@@ -167,6 +203,8 @@ function PianoKeys({ from = 48, to = 84, hints, naming = 'de', showNames = false
           {showComputerKeys && label(p) && <span className="kbd-hint">{label(p)}</span>}
         </button>
       ))}
+    </div>
+    {withHands && size.width > 0 && <HandsLayer layout={layout} hands={hands!} />}
     </div>
     </div>
   );

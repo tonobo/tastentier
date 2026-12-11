@@ -419,6 +419,7 @@ export function SettingsPage() {
           <Segmented label={t('noteNames')} testId="naming" value={s.naming} onChange={(v) => void saveSettings({ naming: v })} options={[{ value: 'de', label: t('namingDe') }, { value: 'en', label: t('namingEn') }]} />
           <p className="muted small">{rich(t('namingNote'))}</p>
         </div>
+        <label className="small check-row"><input type="checkbox" checked={s.showHands ?? true} onChange={(e) => void saveSettings({ showHands: e.target.checked })} data-testid="show-hands" /> {t('showHands')}</label>
         <MascotMotionSetting />
       </section>
 

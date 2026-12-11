@@ -537,6 +537,18 @@ describe.skipIf(!hasDb)('HTTP API against PostgreSQL', () => {
     expect((await call('PUT', '/api/settings', u.headers, { welcomeDone: 'yes' })).status).toBe(400);
   });
 
+  it('shows the hands by default, stores switching them off and rejects non-booleans', async () => {
+    const u = newUser();
+    expect((await call('GET', '/api/state', u.headers)).body.settings.showHands).toBe(true);
+    const saved = await call('PUT', '/api/settings', u.headers, { showHands: false });
+    expect(saved.status).toBe(200);
+    expect(saved.body.settings.showHands).toBe(false);
+    // other settings are kept
+    expect(saved.body.settings.naming).toBe('de');
+    expect((await call('GET', '/api/state', u.headers)).body.settings.showHands).toBe(false);
+    expect((await call('PUT', '/api/settings', u.headers, { showHands: 'no' })).status).toBe(400);
+  });
+
   it('stores the mascot animation setting (default full) and rejects unknown values', async () => {
     const u = newUser();
     const state = await call('GET', '/api/state', u.headers);

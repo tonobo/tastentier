@@ -1,0 +1,43 @@
+/* Hands on the on-screen keyboard (Hands.tsx). Right hand teal, left hand gold – the colours of the lesson figures. */
+
+.keyboard-stage { position: relative; }
+.hands-layer {
+  position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; overflow: visible;
+  --hand-r: #235652; --hand-r-tint: #d6ebe7; --hand-l: #8a5a00; --hand-l-tint: #f6e4bf; --hand-ink: #fff; --hand-now: #e0a019;
+}
+@media (prefers-color-scheme: dark) {
+  /* the keys stay light in the dark theme: the hands keep light tints, slightly muted */
+  .hands-layer { --hand-r: #2f7f78; --hand-r-tint: #c2dfdb; --hand-l: #9a670c; --hand-l-tint: #ead5a8; --hand-ink: #fff; --hand-now: #f2b632; }
+}
+.hands-layer .hand-R { --c: var(--hand-r); --tint: var(--hand-r-tint); }
+.hands-layer .hand-L { --c: var(--hand-l); --tint: var(--hand-l-tint); }
+
+.hand { transition: opacity 0.3s var(--ease-out); }
+.hand.resting { opacity: 0.5; }
+.hand .finger-edge { stroke: var(--c); stroke-linecap: round; opacity: 0.85; }
+.hand .finger-fill { stroke: var(--tint); stroke-linecap: round; }
+.hand .palm { fill: var(--tint); stroke: var(--c); stroke-width: 1.5; stroke-opacity: 0.85; }
+.hand .wrist { fill: var(--tint); opacity: 0.75; }
+.hand.thumb-under .finger:first-child .finger-fill { stroke-dasharray: 3 3; }
+.hand .tip-dot { fill: var(--c); stroke: #fff; stroke-width: 1.5; transition: r 0.12s; }
+.hand text { fill: var(--hand-ink); font-family: var(--font); font-weight: 750; text-anchor: middle; }
+.hand .tip-ring { fill: none; stroke: var(--hand-now); stroke-width: 3.5; transform-box: fill-box; transform-origin: center; animation: hand-now 1.4s ease-in-out infinite; }
+.hand .tip-next { fill: none; stroke: var(--c); stroke-width: 2; stroke-dasharray: 3 3; opacity: 0.75; }
+.hand .tip.active .tip-dot { stroke: var(--hand-now); stroke-width: 2; }
+.hand .tip.pressed .tip-dot { fill: color-mix(in srgb, var(--c) 70%, #fff); }
+.hands-layer.mode-dots .tip-dot { stroke-width: 1.2; }
+@keyframes hand-now { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.12); opacity: 0.6; } }
+
+.hand-ghost rect, .hand-ghost line, .hand-ghost circle { fill: none; stroke: var(--c); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.hand-ghost circle { fill: color-mix(in srgb, var(--tint) 60%, transparent); }
+.hand-ghost { opacity: 0.85; }
+.hand-ghost text { fill: var(--c); font-family: var(--font); font-weight: 700; text-anchor: middle; }
+.hand-arrow path { fill: none; stroke: var(--c); stroke-width: 3; stroke-linecap: round; }
+.hands-layer marker path { fill: var(--hand-r); }
+.hands-layer marker.hand-L path { fill: var(--hand-l); }
+.hand-arrow path { animation: hand-arrow 1.2s ease-in-out infinite; stroke-dasharray: 7 5; }
+@keyframes hand-arrow { to { stroke-dashoffset: -24; } }
+.hands-layer.reduced .tip-ring, .hands-layer.reduced .hand-arrow path { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .hand .tip-ring, .hand-arrow path { animation: none; }
+}

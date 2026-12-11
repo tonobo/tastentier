@@ -31,6 +31,9 @@ import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { practiceMsg } from './Practice.i18n';
 import { looksMemorized, nowAdvice, practicePresets, resultActions, type ResultAction } from './practiceFlow';
+import { deriveHandPlan } from '../../shared/engine/handPositions';
+import { handsContext, HandsBar, lineAt, simViews, StartPositionCard, useHandsSim, useLearnHands } from './practiceHands';
+import { handsMsg } from '../components/Hands.i18n';
 
 type Mode = 'learn' | 'play';
 
@@ -55,7 +58,7 @@ function writeFlag(key: string, on: boolean): void {
     /* private mode: not remembered */
   }
 }
-type Phase = 'idle' | 'countin' | 'running' | 'demo' | 'replay';
+type Phase = 'idle' | 'countin' | 'running' | 'demo' | 'replay' | 'sim';
 
 interface LocalResult {
   mode: Mode;
@@ -159,7 +162,7 @@ export function PracticePage() {
 }
 
 function Practice({ score }: { score: Score }) {
-  const { state, refresh, refreshPlan, toast, celebrate } = useApp();
+  const { state, refresh, refreshPlan, toast, celebrate, saveSettings } = useApp();
   const lang = useLang();
   const t = useT(practiceMsg);
   const ts = useT(scoreMsg);
@@ -238,6 +241,13 @@ function Practice({ score }: { score: Score }) {
   const scorePitches = useMemo(() => score.notes.map((n) => n.pitch), [score]);
   const range = useMemo(() => ({ from, to }), [from, to]);
   /** grips of the whole piece: a learn run much faster than one per second hardly waited for the cursor */
+  // ------------------------------------------------------------ hands (learn mode and "Show me")
+  const th = useT(handsMsg);
+  const handsOn = settings.showHands ?? true;
+  const handPlan = useMemo(() => deriveHandPlan(score), [score]);
+  const selEvents = useMemo(() => buildEvents(score, sel), [score, sel]);
+  const handsCtx = useMemo(() => handsContext(handPlan, selEvents, sel.hands, measureStart(score, from)), [handPlan, selEvents, sel.hands, score, from]);
+  const [startCardOpen, setStartCardOpen] = useState(true);
   const fullGrips = useMemo(() => buildEvents(score, { hands: 'both', fromMeasure: 0, toMeasure: mCount - 1 }).length, [score, mCount]);
 
   const loadHistory = useCallback(() => {
@@ -331,6 +341,7 @@ function Practice({ score }: { score: Score }) {
     armHint();
     setMarks({});
     setResult(null);
+    setStartCardOpen(false);
     setPhase('running');
     setLearnPos({ index: 0, total: events.length, wrong: 0 });
     viewRef.current?.setCursor(events[0].start);
@@ -609,6 +620,32 @@ function Practice({ score }: { score: Score }) {
     }
   };
 
+  const sim = useHandsSim(handsCtx, score.tempo, (beat) => viewRef.current?.setCursor(beat), () => {
+    // the learner started playing: the demonstration has stepped aside
+    runRef.current = null;
+    viewRef.current?.setCursor(null);
+    setPhase('idle');
+  });
+  const stopSim = sim.stop;
+  const startSim = () => {
+    if (runRef.current || !selEvents.length) return;
+    setMarks({});
+    setStartCardOpen(false);
+    sim.start();
+    setPhase('sim');
+    runRef.current = {
+      stop: () => {
+        stopSim();
+        runRef.current = null;
+        viewRef.current?.setCursor(null);
+      },
+    };
+  };
+  const closeSim = () => {
+    runRef.current?.stop(false);
+    setPhase('idle');
+  };
+
   const start = () => {
     if (runRef.current) return;
     if (mode === 'learn') startLearn();
@@ -623,7 +660,24 @@ function Practice({ score }: { score: Score }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
+ const el = e.target as HTMLElement;
+      // the simulation: space pauses, the arrow keys go grip by grip, Escape ends it
+      if (phase === 'sim' && sim.transport && !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) {
+        if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+          e.preventDefault();
+          sim.transport.step(e.code === 'ArrowLeft' ? -1 : 1);
+          return;
+        }
+        if (e.code === 'Escape') {
+          closeSim();
+          return;
+        }
+        if (e.code === 'Space' && el.tagName !== 'BUTTON') {
+          e.preventDefault();
+          sim.transport.toggle();
+          return;
+        }
+      }
       if (e.code !== 'Space' || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(el.tagName)) return;
       e.preventDefault();
       if (runRef.current) stop();
@@ -634,6 +688,7 @@ function Practice({ score }: { score: Score }) {
   });
 
   const busy = phase !== 'idle';
+  const learnHands = useLearnHands(handsOn && mode === 'learn' ? handsCtx : null, learnPos.index, phase === 'running' && mode === 'learn');
   // phones: no app chrome during a run (styles-phone.css); in landscape one system fills the height
   usePracticeRun(busy);
   useEffect(() => {
@@ -864,7 +919,7 @@ function Practice({ score }: { score: Score }) {
             </>
           ) : (
             <button type="button" className="btn big" onClick={stop} data-testid="stop">
-              {t(phase === 'demo' || phase === 'replay' ? 'stop' : 'cancel')}
+              {t(phase === 'demo' || phase === 'replay' || phase === 'sim' ? 'stop' : 'cancel')}
             </button>
           )}
           <button type="button" className="btn focus-toggle" onClick={focus.toggle} aria-pressed={focus.active} data-testid="focus-toggle" aria-label={t(focus.active ? 'focusExit' : 'focus')} title={t(focus.active ? 'focusExit' : 'focusTitle')}>
@@ -928,8 +983,24 @@ function Practice({ score }: { score: Score }) {
         {score.license && <p className="license">{score.license}</p>}
       </section>
 
+      {handsOn && mode === 'learn' && phase === 'idle' && startCardOpen && (
+        <StartPositionCard ctx={handsCtx} score={score} naming={naming} onClose={() => setStartCardOpen(false)} />
+      )}
+
       <RangeHint pitches={scorePitches} />
-      <Keyboard from={kbRange.from} to={kbRange.to} hints={hints} naming={naming} showNames={showNames} />
+      <Keyboard
+        from={kbRange.from} to={kbRange.to} hints={hints} naming={naming} showNames={showNames}
+        hands={sim.state ? simViews(handsCtx, sim.state) : handsOn && mode === 'learn' ? learnHands : undefined}
+        pressed={sim.state?.phase === 'press' ? sim.state.sounding : undefined} handsDots={shortLandscape}
+        top={(mode === 'learn' || sim.state) && (
+          <HandsBar
+            enabled={handsOn} onToggle={() => void saveSettings({ showHands: !handsOn })}
+            line={sim.state ? lineAt(handsCtx, sim.state.index, th, naming, score.keySig) : lineAt(handsCtx, phase === 'running' ? learnPos.index : 0, th, naming, score.keySig)}
+            canSimulate={handsOn && phase === 'idle' && selEvents.length > 0} onSimulate={startSim} sim={sim} onSimClose={closeSim}
+            onStartCard={phase === 'idle' ? () => setStartCardOpen(true) : undefined} startCardOpen={startCardOpen}
+          />
+        )}
+      />
 
       {result && (
         <section
