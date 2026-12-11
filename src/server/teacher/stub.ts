@@ -198,9 +198,10 @@ async function chat(input: TeacherRunInput, lang: Lang, ctx: ToolContext): Promi
   await card('get_recent_attempts', { days: 7 });
   const spot = briefing.profile.problem_spots[0];
   // "C-Lage" / "Takt 7–8 links": the widget tools themselves, through tool cards like the real teacher
+  const shownBefore = tools.length;
   await stubWidgets(request, (name, args) => card(name, args as Record<string, unknown>), lang, spot?.piece_id);
-
-  out.widget({ type: 'keyboard', notes: [60, 62, 64, 65, 67], fingers: [1, 2, 3, 4, 5], hand: 'right', caption: t('keyboardCaption') });
+  // the built-in diagram stands in for show_keyboard only when the widget tools did not answer the question themselves
+  if (tools.length === shownBefore) out.widget({ type: 'keyboard', notes: [60, 62, 64, 65, 67], fingers: [1, 2, 3, 4, 5], hand: 'right', caption: t('keyboardCaption') });
   if (spot) {
     out.widget({
       type: 'practice', target: { kind: 'piece', scoreId: spot.piece_id }, ...(spot.hand !== 'both' ? { hand: spot.hand } : {}),

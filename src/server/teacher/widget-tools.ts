@@ -99,7 +99,7 @@ const showKeyboard = def({
   readOnly: true,
   label: toolLabel('labelKeyboard'),
   summarize: (result, lang) => {
-    const r = result as { shown?: boolean; keys?: string[] };
+    const r = (result ?? {}) as { shown?: boolean; keys?: string[] };
     return r.shown ? tw(lang)('shownKeyboard', { n: r.keys?.length ?? 0 }) : tw(lang)('notShown');
   },
   run: async (args, ctx) => {
@@ -143,7 +143,7 @@ const showScoreExcerpt = def({
   readOnly: true,
   label: toolLabel('labelExcerpt'),
   summarize: (result, lang) => {
-    const r = result as { shown?: boolean; bars_learner?: string; piece?: string };
+    const r = (result ?? {}) as { shown?: boolean; bars_learner?: string; piece?: string };
     return r.shown ? tw(lang)('shownExcerpt', { bars: r.bars_learner ?? '', piece: quote(r.piece ?? '', lang) }) : tw(lang)('notShown');
   },
   run: async (args, ctx) => {
@@ -179,7 +179,7 @@ const suggestPractice = def({
   readOnly: true,
   label: toolLabel('labelPractice'),
   summarize: (result, lang) => {
-    const r = result as { shown?: boolean; label?: string };
+    const r = (result ?? {}) as { shown?: boolean; label?: string };
     return r.shown ? tw(lang)('shownPractice', { label: r.label ?? '' }) : tw(lang)('notShown');
   },
   run: async (args, ctx) => {

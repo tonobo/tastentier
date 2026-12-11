@@ -90,19 +90,22 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     expect(events.map((e) => e.id)).toEqual(events.map((_, i) => i + 1));
     expect(events.every((e) => e.data.runId === run.id && e.data.seq === e.id)).toBe(true);
     const starts = events.filter((e) => e.event === 'block_start').map((e) => e.data.block);
-    expect(starts.map((b) => b.type)).toEqual(['thinking', 'tool', 'tool', 'widget', 'text']);
+    // "C-Lage" makes the teacher call show_keyboard: its card, then its widget
+    expect(starts.map((b) => b.type)).toEqual(['thinking', 'tool', 'tool', 'tool', 'widget', 'text']);
     expect(starts[1]).toMatchObject({ name: 'get_learner_profile', label: 'Liest dein Lernprofil', status: 'running' });
     expect(starts[2]).toMatchObject({ name: 'get_recent_attempts', label: 'Schaut sich deine letzten Versuche an', input: { days: 7 } });
-    expect(starts[3]).toMatchObject({ widget: { type: 'keyboard', notes: [60, 62, 64, 65, 67], fingers: [1, 2, 3, 4, 5], hand: 'right' } });
+    expect(starts[3]).toMatchObject({ name: 'show_keyboard', status: 'running' });
+    expect(starts[4]).toMatchObject({ widget: { type: 'keyboard', notes: [60, 62, 64, 65, 67], fingers: [1, 2, 3, 4, 5], hand: 'right' } });
     expect(events.filter((e) => e.event === 'tool_end').map((e) => e.data)).toMatchObject([
       { index: 1, status: 'ok', summary: 'Keine wiederkehrende Problemstelle' },
       { index: 2, status: 'ok', summary: 'Keine Versuche in diesem Zeitraum' },
+      { index: 3, status: 'ok' },
     ]);
     expect(types.filter((t) => t === 'thinking_delta').length).toBeGreaterThanOrEqual(1);
     expect(types.filter((t) => t === 'text_delta').length).toBeGreaterThan(3);
 
     const done = events.at(-1)!.data;
-    expect(done).toMatchObject({ status: 'done', message: { role: 'assistant', threadId: thread.id, tools: ['get_learner_profile', 'get_recent_attempts'] } });
+    expect(done).toMatchObject({ status: 'done', message: { role: 'assistant', threadId: thread.id, tools: ['get_learner_profile', 'get_recent_attempts', 'show_keyboard'] } });
     // the client reducer arrives at the stored blocks
     const built: ChatBlock[] = [];
     for (const e of events) if (['block_start', 'text_delta', 'thinking_delta', 'tool_end'].includes(e.event)) applyBlockEvent(built, e.data);
