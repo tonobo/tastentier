@@ -344,7 +344,7 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     expect((await upload(Buffer.from('hello'), 'text/plain')).statusCode).toBe(415);
     expect((await upload(jpeg, 'image/jpeg', 'foto.jpg')).json()).toMatchObject({ mime: 'image/jpeg', name: 'foto.jpg' });
     const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.from([10, 0, 20, 0]), Buffer.alloc(20)]);
-    expect((await upload(gif, 'application/octet-stream', '')).json()).toMatchObject({ mime: 'image/gif', name: 'bild.gif', width: 10, height: 20 });
+    expect((await upload(gif, 'application/octet-stream', '')).json()).toMatchObject({ mime: 'image/gif', name: 'image.gif', width: 10, height: 20 });
     // 5 MB in base64 is what the model takes: the file may have 3.75 MB
     expect(MAX_ATTACHMENT_BYTES).toBe(3_932_160);
     const fits = await upload(Buffer.concat([png, Buffer.alloc(MAX_ATTACHMENT_BYTES - png.length)]), 'image/png', 'gross.png');

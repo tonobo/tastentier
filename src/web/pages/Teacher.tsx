@@ -167,7 +167,7 @@ export function TeacherPage() {
     () => CHAT_COMMANDS.filter((c) => (threadsMode || !THREAD_COMMANDS.includes(c)) && (c !== 'model' || !!choosable)),
     [threadsMode, choosable],
   );
-  const canAttach = chat.canAttach && enabled;
+  const canAttach = enabled;
   const nameOf = useCallback((id: string) => modelLabel(chat.models, id), [chat.models]);
   const messages = state.messages;
   // a run whose question is not known yet (picked up after a reload, before its first event)

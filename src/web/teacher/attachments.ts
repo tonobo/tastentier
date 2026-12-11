@@ -64,7 +64,7 @@ export function encodePlan(img: { mime: ImageMime; bytes: number; width: number;
 /** File name that fits the encoding ("Bildschirmfoto.png" re-encoded as WebP → "Bildschirmfoto.webp"). */
 export function renameFor(name: string, mime: ImageMime): string {
   const ext = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
-  const base = (name || 'bild').replace(/\.[a-z0-9]{1,5}$/i, '');
+  const base = (name || 'image').replace(/\.[a-z0-9]{1,5}$/i, '');
   return `${base}.${ext}`;
 }
 

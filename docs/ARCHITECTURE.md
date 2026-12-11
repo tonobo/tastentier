@@ -571,7 +571,9 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
 - **Threads** (`chat_threads`, migration 010): several conversations per learner, title automatic from the first
   message until the learner renames it, archive instead of delete (also `DELETE /teacher/threads/:id` and the old
   `DELETE /teacher/messages` only archive). The messages from before threads were put into one thread per learner
-  (`legacy`, shown as "Bisheriger Verlauf" / "Earlier chat"); their rows were only linked, not rewritten. An
+  (`legacy`, shown as "Bisheriger Verlauf" / "Earlier chat"); their rows were only linked, not rewritten. Rows that
+  a pod of the previous version still writes without a thread during a rolling update are linked to that thread by
+  the run engine's tick (`adoptOrphanMessages`, idempotent). An
   assistant message stores its `blocks` (text, thinking, tool cards, widgets); old rows without blocks are read as
   one text block. `reply_to` keeps every answer right after its question even when the next message was sent
   while the teacher was still answering.
@@ -593,16 +595,21 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
   `stop_requested`, read with the heartbeat); what was written so far is kept as the answer. A running run whose
   heartbeat (every 2 s) is older than 30 s is closed as an error with a friendly message by any process; queued
   runs are picked up by every process's tick (3 s). At most five queued runs per learner (`429`).
+  Housekeeping (hourly, in the tick): the events of runs that ended more than 7 days ago are deleted – the stored
+  answer holds what they built, and a client that still follows such a run (or a run whose `run_done` could not be
+  stored) gets a `run_done` rebuilt from the run row. Messages and SDK transcripts are never deleted.
 - **Visible work**: thinking is on for chat runs (`thinking: adaptive, display: summarized`; `TEACHER_THINKING=0`
   turns it off). `SdkEventMapper` (`server/teacher/sdkEvents.ts`) maps the SDK stream to block events: text and
   thinking deltas from the partial messages, a tool card per `tool_use` with the tool's `label` in the learner's
   language, closed by its `tool_result` with the tool's `summarize(result, lang)` (or "did not work"). Tools can
   place widgets with `ctx.emitWidget` (a `block_start` of a widget block at the current position).
 - **Images**: `POST /teacher/attachments?name=<file name>` takes the raw image as the body (`Content-Type`
-  `image/png|jpeg|webp|gif` or `application/octet-stream`, at most 3.75 MB – 5 MB in base64, the model's limit); the type comes from the magic bytes and
-  must match a claimed image type. Stored as `bytea` in `chat_attachments`, served to the owner only by
-  `GET /teacher/attachments/:id` (private, immutable cache). A message takes up to four `attachmentIds` (not sent
-  yet, or sent before in the same thread) and may then have no text. The run sends them to the model as image
+  `image/png|jpeg|webp|gif` or `application/octet-stream`, at most 3.75 MB – 5 MB in base64, the model's limit);
+  the type comes from the magic bytes and must match a claimed image type. Stored as `bytea` in `chat_attachments`, served to the owner only by
+  `GET /teacher/attachments/:id` (private, immutable cache). A message takes up to four `attachmentIds` (uploaded and
+  not sent yet; an image stays with the message it was sent with – only a retry of that same unanswered message
+  may name it again) and may then have no text. A learner keeps at most 12 unsent uploads, and unsent uploads are
+  deleted after 24 h. The run sends them to the model as image
   content blocks in front of the prompt (the SDK's streaming input: one `SDKUserMessage`), so they are part of the
   resumable session.
 - **Models**: `GET /teacher/models` lists the models of `TEACHER_CHAT_MODELS` (the default is `TEACHER_MODEL`) and

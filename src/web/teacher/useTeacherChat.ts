@@ -36,8 +36,6 @@ export interface TeacherChat {
   /** model and effort for the next message of the open chat */
   choice: ModelChoice;
   setChoice: (c: ModelChoice) => Promise<void>;
-  /** images can be sent */
-  canAttach: boolean;
   stop: (runId?: RunId) => Promise<void>;
   newThread: () => void;
   selectThread: (id: ThreadId) => void;
@@ -301,6 +299,6 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
 
   return {
     mode, threads, currentId, current, chat, loadingMessages, sending, sendError,
-    send, models, choice, setChoice, canAttach: true, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
+    send, models, choice, setChoice, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
   };
 }

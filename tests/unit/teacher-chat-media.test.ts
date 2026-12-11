@@ -69,7 +69,7 @@ describe('attachments: encoding', () => {
   it('names the file after its encoding', () => {
     expect(renameFor('Bildschirmfoto 2026-12-11.png', 'image/webp')).toBe('Bildschirmfoto 2026-12-11.webp');
     expect(renameFor('IMG_0001.HEIC', 'image/jpeg')).toBe('IMG_0001.jpg');
-    expect(renameFor('', 'image/png')).toBe('bild.png');
+    expect(renameFor('', 'image/png')).toBe('image.png');
   });
 });
 

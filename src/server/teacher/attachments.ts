@@ -54,7 +54,7 @@ export function imageSize(b: Buffer, mime: ImageMime): { width: number; height: 
 /** A file name that is safe to show and to put into a header. */
 export function cleanName(name: string | undefined, mime: ImageMime): string {
   const base = (name ?? '').split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f"]/g, '').trim().slice(0, 120);
-  return base || `bild.${mime.slice(6).replace('jpeg', 'jpg')}`;
+  return base || `image.${mime.slice(6).replace('jpeg', 'jpg')}`;
 }
 
 const COLS = 'id, mime, name, width, height, bytes';
