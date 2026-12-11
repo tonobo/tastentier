@@ -33,7 +33,9 @@ export const ModelPicker = forwardRef<ModelPickerHandle, { models: ChatModelsRes
     };
     useEffect(() => {
       if (!open) return;
-      panel.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+      panel.current?.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true });
+      // the panel opens upwards: bring all of it into view (clear of the top bar, see scroll-margin in teacher.css)
+      panel.current?.scrollIntoView({ block: 'nearest' });
       const onKey = (e: KeyboardEvent) => {
         if (e.key === 'Escape') {
           e.preventDefault();

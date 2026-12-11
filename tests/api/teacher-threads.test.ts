@@ -78,7 +78,7 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
   it('a run streams thinking, tool cards with labels, widgets and text; the stored message is what the events built', async () => {
     const u = newUser('harness');
     const thread = await newThread(u);
-    expect(thread).toMatchObject({ title: 'Neuer Chat', archived: false, activeRunId: null });
+    expect(thread).toMatchObject({ title: 'Neues Gespräch', archived: false, activeRunId: null });
     const { run, userMessage } = await send(u, thread.id, 'Wie halte ich die Hand in der C-Lage?');
     expect(run.status).toBe('queued');
     expect(userMessage).toMatchObject({ role: 'user', threadId: thread.id, content: 'Wie halte ich die Hand in der C-Lage?', blocks: [] });

@@ -253,7 +253,7 @@ export function TeacherPage() {
           <div className="quick-actions">
             <button type="button" className="btn primary" disabled={!enabled} onClick={() => void send('evaluation')} data-testid="evaluate">{t('evaluate')}</button>
             <button type="button" className="btn" disabled={!enabled} onClick={() => void send('weekly')} data-testid="weekly">{t('weekly')}</button>
-            <p className="muted small quick-help">{t('quickHelp')}</p>
+            {messages.length === 0 && <p className="muted small quick-help">{t('quickHelp')}</p>}
           </div>
           <div className="messages-wrap">
             <div className="messages" data-testid="messages" ref={listRef} aria-live="polite" aria-busy={!!running} data-thread={chat.currentId ?? ''} data-loading={String(chat.loadingMessages)}>
@@ -295,9 +295,10 @@ export function TeacherPage() {
             )}
           </div>
           {running && open.some((r) => r.status === 'queued') && <p className="muted small queue-hint" data-testid="queue-hint">{t('queueHint')}</p>}
-          {enabled && !busy && (
+          {/* example questions start a chat; once it runs, the room belongs to the conversation */}
+          {enabled && !busy && messages.length === 0 && !chat.loadingMessages && (
             <div className="suggestions" data-testid="suggestions">
-              <span className="muted small">{t(messages.length ? 'suggestMore' : 'suggestTitle')}</span>
+              <span className="muted small">{t('suggestTitle')}</span>
               {SUGGESTIONS.map((k) => (
                 <button key={k} type="button" className="suggestion" onClick={() => void send('chat', t(k))} data-suggestion={k}>{t(k)}</button>
               ))}

@@ -25,9 +25,11 @@ function ToolCard({ block, t }: { block: Extract<ChatBlock, { type: 'tool' }>; t
   const head = (
     <>
       <span className={`tool-icon ${block.status}`} aria-hidden="true">{block.status === 'running' ? <i className="tool-spinner" /> : block.status === 'ok' ? '✓' : '✗'}</span>
-      <span className="tool-label">{block.label || block.name}</span>
-      {block.summary && <span className="tool-summary">{block.summary}</span>}
-      <span className="visually-hidden">({state})</span>
+      <span className="tool-text">
+        <span className="tool-label">{block.label || block.name}</span>
+        {block.summary && <span className="tool-summary">{block.summary}</span>}
+        <span className="visually-hidden">({state})</span>
+      </span>
     </>
   );
   return (

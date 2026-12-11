@@ -48,7 +48,8 @@
 
 /* phone: the composer stays above the tab bar while the page scrolls; 16 px text so the browser does not zoom */
 @media (max-width: 720px) {
-  .teacher .quick-actions .btn { flex: 1 1 auto; }
+  .teacher .quick-actions { flex-wrap: wrap; }
+  .teacher .quick-actions .btn { flex: 1 1 0; justify-content: center; padding-inline: 0.6rem; }
   .teacher .quick-actions .quick-help { flex-basis: 100%; margin: 0; }
   .teacher .msg.user { max-width: 88%; }
   .teacher .msg.assistant { max-width: 100%; }
@@ -57,7 +58,9 @@
   .teacher .suggestions > span { display: none; }
   .teacher .suggestion { flex: none; white-space: nowrap; }
   .teacher .composer {
-    position: sticky; bottom: calc(var(--tabbar-h, 0px) + 0.4rem); z-index: 5;
+    /* <main> is what scrolls on a phone and it ends above the tab bar already; sticky offsets count from inside
+       its padding (1.5rem at the bottom, styles.css), so this leaves 0.4rem above the tab bar */
+    position: sticky; bottom: calc(0.4rem - 1.5rem); z-index: 5;
     background: var(--surface); padding: 0.5rem; margin: 0 -0.5rem; border-radius: 14px; box-shadow: 0 -6px 16px -10px rgba(0, 0, 0, 0.25);
   }
   .teacher .composer textarea { font-size: 16px; }
@@ -73,8 +76,8 @@
 .teacher .threads-title { font-weight: 650; font-size: 0.95rem; }
 .teacher .threads-close { display: none; }
 .teacher .thread-new { width: 100%; justify-content: center; }
-.teacher .thread-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
-.teacher .thread-list li { display: flex; align-items: center; gap: 0.3rem; }
+.teacher .thread-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15rem; }
+.teacher .thread-list li { display: flex; align-items: center; gap: 0.3rem; min-width: 0; }
 .teacher .thread-item {
   flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.05rem; text-align: left; cursor: pointer;
   font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: var(--radius-md); padding: 0.45rem 0.6rem;
@@ -82,7 +85,7 @@
 .teacher .thread-item:hover { background: var(--surface-2); }
 .teacher .thread-item.current { background: var(--accent-soft); color: var(--accent-strong); }
 .teacher .thread-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.teacher .thread-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; font-weight: 560; }
+.teacher .thread-name { align-self: stretch; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; font-weight: 560; }
 .teacher .thread-meta { display: flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: var(--ink-3); }
 .teacher .thread-meta .pulse { width: 7px; height: 7px; }
 .teacher .thread-list.archived .thread-item { opacity: 0.75; }
@@ -104,10 +107,12 @@
 .teacher .msg.assistant > * + * { margin-top: 0.6rem; }
 .teacher .tool-card { font-size: 0.86rem; color: var(--ink-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .teacher .tool-card + .tool-card { margin-top: 0.3rem; }
-.teacher .tool-card summary, .teacher .tool-card .tool-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.5rem; padding: 0.4rem 0.7rem; list-style: none; }
+.teacher .tool-card summary, .teacher .tool-card .tool-head { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.4rem 0.7rem; list-style: none; }
+/* label and outcome wrap as one text next to the icon */
+.teacher .tool-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .teacher .tool-card summary { cursor: pointer; }
 .teacher .tool-card summary::-webkit-details-marker { display: none; }
-.teacher .tool-card summary::after { content: '›'; margin-left: auto; color: var(--ink-3); transition: transform 0.15s; }
+.teacher .tool-card summary::after { content: '›'; flex: none; color: var(--ink-3); transition: transform 0.15s; }
 .teacher .tool-card details[open] summary::after { transform: rotate(90deg); }
 .teacher .tool-card summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius-md); }
 .teacher .tool-icon { flex: none; width: 1rem; text-align: center; font-weight: 700; }
@@ -115,7 +120,7 @@
 .teacher .tool-icon.error { color: var(--bad); }
 .teacher .tool-label { color: var(--ink); font-weight: 560; }
 .teacher .tool-summary { color: var(--ink-3); }
-.teacher .tool-summary::before { content: '· '; }
+.teacher .tool-summary::before { content: ' · '; }
 .teacher .tool-spinner { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: tool-spin 0.8s linear infinite; vertical-align: -0.1rem; }
 @keyframes tool-spin { to { transform: rotate(360deg); } }
 .teacher .tool-input { margin: 0; padding: 0.1rem 0.7rem 0.5rem 2.2rem; font-size: 0.8rem; color: var(--ink-3); overflow-wrap: anywhere; }
@@ -247,6 +252,8 @@
 .teacher .model-panel {
   position: absolute; right: 0; bottom: calc(100% + 0.4rem); z-index: 25; width: min(22rem, calc(100vw - 2rem)); padding: 0.7rem;
   display: grid; gap: 0.6rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow);
+  /* never taller than the window, and scrolled into view below the top bar when it opens */
+  max-height: calc(100dvh - 7rem); overflow-y: auto; scroll-margin: 4.5rem 0 0.5rem;
 }
 .teacher .model-panel fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
 .teacher .model-panel legend { font-size: 0.78rem; font-weight: 650; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 0.2rem; }
@@ -271,4 +278,9 @@
 @media (max-width: 720px) {
   .teacher .composer-row { flex-wrap: nowrap; }
   .teacher .model-panel { position: fixed; left: 0.6rem; right: 0.6rem; bottom: calc(var(--tabbar-h, 4rem) + 7rem); width: auto; }
+}
+
+/* desktop: the chat fits the window – header, quick actions and composer stay in view while the messages scroll */
+@media (min-width: 1181px) and (min-height: 501px) {
+  .teacher .messages { max-height: max(20rem, calc(100dvh - 31.5rem)); }
 }

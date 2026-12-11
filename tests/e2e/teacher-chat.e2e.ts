@@ -108,6 +108,9 @@ describe('teacher chat', () => {
   it('sends with Enter and shows thoughts, tool cards, the streamed text, a keyboard widget and the model', async () => {
     const page = nb.page;
     await newChat(page);
+    // an empty chat offers example questions and says what the quick actions are for
+    await page.getByTestId('suggestions').waitFor();
+    expect(await page.locator('.quick-help').count()).toBe(1);
     await typeAndSend(page, 'Wie lege ich die Hand in die C-Lage?');
     await page.locator('[data-testid="messages"] .msg.user', { hasText: 'Wie lege ich die Hand in die C-Lage?' }).waitFor();
     expect(await page.getByTestId('chat-input').inputValue()).toBe('');
@@ -137,6 +140,18 @@ describe('teacher chat', () => {
     // the chat got its title from the first message
     await expect.poll(() => page.locator('[data-testid="thread-item"][aria-current="true"]').innerText()).toContain('C-Lage');
     expect(await page.getByTestId('chat-stop').count()).toBe(0);
+    // once the chat runs, the room belongs to it: no example questions, no help line
+    expect(await page.getByTestId('suggestions').count()).toBe(0);
+    expect(await page.locator('.quick-help').count()).toBe(0);
+    // icon, text and chevron of a card sit on one line; a long outcome wraps inside the text
+    const head = show.locator('summary');
+    const [icon, text] = [(await head.locator('.tool-icon').boundingBox())!, (await head.locator('.tool-text').boundingBox())!];
+    expect(icon.x + icon.width).toBeLessThanOrEqual(text.x);
+    expect(Math.abs(icon.y - text.y)).toBeLessThan(8);
+    // the messages scroll inside the card, and the message box stays in the window with the page at the top
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const box = (await page.getByTestId('chat-input').boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(800);
   });
 
   it('Shift+Enter makes a new line instead of sending', async () => {
@@ -434,6 +449,11 @@ describe('teacher chat', () => {
     const panel = page.getByTestId('model-panel');
     await panel.waitFor();
     expect(await panel.innerText()).toContain(other.description.de);
+    // the whole panel is in the window and clear of the top bar
+    const topbar = (await page.locator('.topbar').boundingBox())!;
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThanOrEqual(topbar.y + topbar.height);
+    const pb = (await panel.boundingBox())!;
+    expect(pb.y + pb.height).toBeLessThanOrEqual(800);
     // keyboard: the checked model has the focus
     expect(await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value)).toBe(models.default);
     await panel.locator(`[data-model="${other.id}"]`).click();
@@ -534,9 +554,16 @@ describe('teacher chat', () => {
       await openChat(page);
       await typeAndSend(page, 'Erster Chat');
       await idle(page);
+      // the message box rests right above the tab bar and covers nothing but the chat behind it
+      // (at the top of the page its own place is below the fold: there it sticks)
+      await page.evaluate(() => document.querySelector('main')!.scrollTo(0, 0));
+      const tabbar = (await page.locator('.tabbar').boundingBox())!;
+      const gap = async () => tabbar.y - (await page.locator('.composer').evaluate((el) => el.getBoundingClientRect().bottom));
+      await expect.poll(gap).toBeGreaterThanOrEqual(0);
+      expect(await gap()).toBeLessThanOrEqual(10);
       await page.getByTestId('threads-toggle').click();
       await page.getByTestId('thread-new').click();
-      await typeAndSend(page, 'Zweiter Chat');
+      await typeAndSend(page, 'Zweiter Chat mit einem sehr langen Titel, der nicht in die Liste passt');
       await idle(page);
       const drawer = page.getByTestId('threads');
       await waitAttr(page, 'threads', 'data-open', (v) => v === 'false');
@@ -545,6 +572,10 @@ describe('teacher chat', () => {
       await waitAttr(page, 'threads', 'data-open', (v) => v === 'true');
       await expect.poll(async () => (await drawer.boundingBox())!.x).toBe(0);
       expect((await drawer.boundingBox())!.width).toBeLessThanOrEqual(390);
+      // a long title is cut with an ellipsis inside the drawer
+      const long = (await page.locator('[data-testid="thread-item"]', { hasText: 'Zweiter Chat' }).boundingBox())!;
+      const db = (await drawer.boundingBox())!;
+      expect(long.x + long.width).toBeLessThanOrEqual(db.x + db.width);
       const item = page.locator('[data-testid="thread-item"]', { hasText: 'Erster Chat' });
       expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await item.click();

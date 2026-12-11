@@ -65,6 +65,8 @@ describe('teacher', () => {
     const page = nb.page;
     await page.goto(`${server.url}/lehrer`);
     await waitAttr(page, 'teacher', 'data-enabled', (v) => v === 'true');
+    // example questions belong to an empty chat (they show once it is clear that there are no messages)
+    await page.getByTestId('suggestions').waitFor();
     const chips = page.locator('[data-testid="suggestions"] [data-suggestion]');
     expect(await chips.count()).toBe(4);
     const question = (await chips.first().textContent())!;
