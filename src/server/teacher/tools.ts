@@ -20,6 +20,7 @@ import { serverText } from '../messages.js';
 import * as store from '../store.js';
 import { ADAPTIVE_TOOLS } from './adaptive-tools.js';
 import { ToolInputError, def, instrumentSummary, languageSummary, learnerLocale, round, scoreTitles, type TeacherTool, type ToolContext } from './toolkit.js';
+import { count, field, quoted, toolText } from './tools.i18n.js';
 
 export { ToolInputError, type TeacherTool, type ToolContext } from './toolkit.js';
 
@@ -28,6 +29,8 @@ export const NO_GOALS = '(not stated – ask when the occasion arises)';
 
 const getProfile = def({
   name: 'get_profile',
+  label: { de: 'Liest dein Profil und die Notizen', en: 'Reading your profile and notes' },
+  summarize: (r, lang) => `${toolText(lang, 'profileRead')} · ${toolText(lang, 'notes', { n: count(field(r, 'notes')) })}`,
   description: 'Profile of the learner: name, language and note naming, goals, instrument (number of keys, range, touch sensitivity), settings (daily goal, weekly goal), practice habits of the last four weeks and all teacher notes (long-term memory).',
   shape: {},
   readOnly: true,
@@ -67,6 +70,8 @@ const getProfile = def({
 
 const getProgressOverview = def({
   name: 'get_progress_overview',
+  label: { de: 'Schaut auf deinen Lernstand', en: 'Looking at your progress' },
+  summarize: (r, lang) => toolText(lang, 'pieces', { n: count(field(r, 'pieces')) }),
   description: 'Overview of the progress: units/lessons with status, pieces with stars and tempo ladder, weekly streak, total time, milestones, mascot stage.',
   shape: {},
   readOnly: true,
@@ -131,6 +136,8 @@ interface Agg {
 
 const getRecentAttempts = def({
   name: 'get_recent_attempts',
+  label: { de: 'Schaut sich deine letzten Versuche an', en: 'Looking at your recent attempts' },
+  summarize: (r, lang) => { const n = Number(field(r, 'attempts_total') ?? 0); return n ? toolText(lang, 'attempts', { n }) : toolText(lang, 'noAttempts'); },
   description:
     'Attempts of the last days, condensed per piece: count, clean runs, clean rate per tempo, first run of each day (retention), error patterns per bar/note/hand, timing tendency (rushes/drags), chord spread, note length, ' +
     'sustain pedal at the pedal marks (ok/late/too early/missing, held without a mark; only runs in which a pedal was heard count) and fermatas (held/too short), ' +
@@ -302,6 +309,8 @@ const getRecentAttempts = def({
 
 const getReadingStats = def({
   name: 'get_reading_stats',
+  label: { de: 'Prüft den Notenlese-Trainer', en: 'Checking the note-reading trainer' },
+  summarize: (r, lang) => toolText(lang, 'readingStage', { stage: Number(field(r, 'stage', 'number') ?? 1), of: Number(field(r, 'stage', 'of') ?? 1), cards: Number(field(r, 'cards_seen') ?? 0) }),
   description: 'All trainers: note reading (spaced repetition: stage, due cards, weak notes with confusions, response times, trend), rhythm (level, timing per note value, weak patterns), intervals/chords and ear training per task type, sight-reading lines of the last four weeks.',
   shape: {},
   readOnly: true,
@@ -347,6 +356,8 @@ const getReadingStats = def({
 
 const getCurriculum = def({
   name: 'get_curriculum',
+  label: { de: 'Blättert im Lehrplan', en: 'Leafing through the curriculum' },
+  summarize: (r, lang) => toolText(lang, 'units', { n: count(field(r, 'units')) }),
   description: 'Curriculum with ids: units, lessons (strand, learning goals) and their exercises/pieces, plus the learner’s own pieces and those written by the teacher. With unit_id only one unit in detail.',
   shape: { unit_id: z.string().optional().describe('e.g. "u3"; without it a compact overview of all units') },
   readOnly: true,
@@ -390,6 +401,8 @@ const planItemShape = z.object({
 
 const setDailyPlan = def({
   name: 'set_daily_plan',
+  label: { de: 'Stellt deinen Tagesplan zusammen', en: 'Putting your daily plan together' },
+  summarize: (r, lang) => toolText(lang, 'plan', { blocks: count(field(r, 'blocks')), minutes: Number(field(r, 'minutes_total') ?? 0) }),
   description:
     `Sets a fixed daily plan (replaces an existing one; directives such as set_focus then no longer affect that day). At most ${MAX_PLAN_BLOCKS} blocks, none below ${MIN_BLOCK_MINUTES} minutes, together about the daily goal; ` +
     'usual are one drill, the current piece, one review and at most one block of new material. Only ids from the curriculum. Locked drills (get_curriculum: unlocked = false) are rejected unless locked_reason is given.',
@@ -451,6 +464,8 @@ const setDailyPlan = def({
 
 const addTeacherNote = def({
   name: 'add_teacher_note',
+  label: { de: 'Macht sich eine Notiz', en: 'Making a note' },
+  summarize: (_r, lang) => toolText(lang, 'noteSaved'),
   description: 'Stores a new note in the teacher’s long-term memory (e.g. an observation, an agreement, a goal, physical hints). Short and concrete; rather update existing notes than duplicate them.',
   shape: { topic: z.string().min(2).max(80).describe('Keyword, e.g. "Timing left hand"'), content: z.string().min(5).max(1500) },
   readOnly: false,
@@ -464,6 +479,8 @@ const addTeacherNote = def({
 
 const updateTeacherNote = def({
   name: 'update_teacher_note',
+  label: { de: 'Aktualisiert eine Notiz', en: 'Updating a note' },
+  summarize: (_r, lang) => toolText(lang, 'noteUpdated'),
   description: 'Replaces the content (and optionally the topic) of an existing teacher note. Ids are listed in get_profile.',
   shape: { id: z.number().int(), content: z.string().min(5).max(1500), topic: z.string().min(2).max(80).optional() },
   readOnly: false,
@@ -478,6 +495,8 @@ const updateTeacherNote = def({
 
 const awardMilestone = def({
   name: 'award_milestone',
+  label: { de: 'Vergibt einen Meilenstein', en: 'Awarding a milestone' },
+  summarize: (r, lang) => toolText(lang, field(r, 'awarded') ? 'milestoneAwarded' : 'milestoneHad'),
   description: `Awards a milestone from the fixed list. Award only with a basis – the app awards most of them automatically; meant for the teacher are: ${milestoneTexts('en').filter((m) => m.teacherOnly).map((m) => `${m.id} (${m.title})`).join(', ')}.`,
   shape: { id: z.enum(MILESTONE_IDS as [string, ...string[]]), reason: z.string().max(300).optional().describe('Short reason') },
   readOnly: false,
@@ -489,6 +508,8 @@ const awardMilestone = def({
 
 const assignExercise = def({
   name: 'assign_exercise',
+  label: { de: 'Schreibt dir eine Übung', en: 'Writing an exercise for you' },
+  summarize: (r, lang) => toolText(lang, 'exerciseSaved', { title: quoted(field(r, 'title'), lang) }),
   description:
     'Creates a targeted exercise in the text format and stores it for the learner (it appears among their pieces; the returned id can be used in set_daily_plan). ' +
     'Format: voices "R:" (right hand) and "L:" (left hand). The text format always uses German note names, whatever the learner’s language: c d e f g a h (h = B natural), b = B flat, fis/cis (sharps), es/as (flats); ' +

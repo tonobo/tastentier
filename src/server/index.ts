@@ -54,6 +54,8 @@ async function main() {
   await app.listen({ port: config.port, host: '0.0.0.0' });
   // the scheduler that notices ended sessions and lets the teacher review them
   app.jobs.start();
+  // chat runs: recover runs left behind by a previous process, pick up queued ones
+  app.chat.start();
 }
 
 main().catch((err) => {

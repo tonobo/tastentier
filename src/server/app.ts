@@ -18,6 +18,7 @@ import * as adaptive from './adaptive.js';
 import { registerTeacherRoutes } from './teacher/routes.js';
 import { createTeacherRunner, type TeacherRunner } from './teacher/agent.js';
 import { TeacherJobs } from './teacher/jobs.js';
+import { ChatRuns } from './teacher/runs.js';
 import { createStubRunner } from './teacher/stub.js';
 
 declare module 'fastify' {
@@ -32,6 +33,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** background jobs of the teacher (session review, weekly letter, checkpoint) */
     jobs: TeacherJobs;
+    /** detached runs of the teacher chat */
+    chat: ChatRuns;
   }
 }
 
@@ -180,7 +183,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const teacher = deps.teacher ?? (config.teacherStub ? createStubRunner(sql) : createTeacherRunner(sql, config));
   const jobs = new TeacherJobs(sql, teacher, config, app.log);
   app.decorate('jobs', jobs);
+  // detached chat runs share the learner lock with the jobs (one model run per learner)
+  const chat = new ChatRuns(sql, teacher, jobs.locks, app.log, { maxTurns: config.teacherMaxTurns });
+  app.decorate('chat', chat);
   app.addHook('onClose', async () => {
+    await chat.close();
     await jobs.close();
   });
 
@@ -317,7 +324,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.code(204).send();
     });
 
-    registerTeacherRoutes(api, { sql, teacher, jobs });
+    registerTeacherRoutes(api, { sql, teacher, jobs, chat });
 
     api.setNotFoundHandler((req, reply) => reply.code(404).send({ error: 'not_found', message: serverText(req.lang, 'unknownEndpoint') }));
   }, { prefix: '/api' });

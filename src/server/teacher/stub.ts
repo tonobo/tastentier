@@ -1,13 +1,20 @@
 // Deterministic stand-in for the model (TEACHER_STUB=1): exercises the same tool loop as the real teacher –
 // read the learner profile, write feedback, set a directive – without a token. Used by the end-to-end tests
 // and for trying the adaptive flow locally. Like the real teacher it writes in the learner's language.
+//
+// In the chat it drives the whole harness: summarised thinking, two tool cards, a keyboard widget (through
+// ctx.emitWidget, like a show_* tool would), a practice button for the main problem spot, streamed text, and
+// continuity – it keeps its "session" in the thread's SessionStore and quotes the previous message from there.
+// A message with "langsam" / "slowly" makes it slow (several seconds), so stop and queueing can be tested.
 
+import { randomUUID } from 'node:crypto';
 import { capitalize, quote } from '../../shared/format.js';
-import { defineMessages, translator } from '../../shared/i18n/core.js';
+import { defineMessages, translator, type Lang } from '../../shared/i18n/core.js';
 import type { Sql } from '../db.js';
 import * as store from '../store.js';
-import { toolContext, type TeacherRunner } from './agent.js';
-import { callTeacherTool } from './tools.js';
+import { toolContext, toolDescriber, type TeacherRunInput, type TeacherRunResult, type TeacherRunner } from './agent.js';
+import { BlockWriter } from './blocks.js';
+import { callTeacherTool, type ToolContext } from './tools.js';
 
 interface Briefing {
   profile: {
@@ -39,6 +46,11 @@ const msg = defineMessages({
     cleanTitle: 'Saubere Session',
     cleanBody: 'Ich habe mir deine Session angesehen und keine Stelle gefunden, die wiederholt danebenging. Bleib bei diesem Tempo, bis drei Durchläufe in Folge sauber sind.',
     natureWrong: 'falsche Tasten', natureMissed: 'ausgelassene Töne', natureEarly: 'zu früh', natureLate: 'zu spät', natureMixed: 'gemischt',
+    thinking1: 'Zuerst schaue ich mir das Lernprofil und die letzten Versuche an',
+    thinking2: ', dann zeige ich die C-Lage auf der Tastatur.',
+    continuity: 'Du hattest mich vorhin gefragt: {previous}',
+    keyboardCaption: 'C-Lage, rechte Hand: Daumen auf c¹',
+    practiceLabel: 'Jetzt üben: {spot}',
   },
   en: {
     chatSpot: 'The most to gain right now is {spot} in {piece}: {errors} of {notes} notes went wrong.',
@@ -61,6 +73,11 @@ const msg = defineMessages({
     cleanTitle: 'A clean session',
     cleanBody: 'I have looked at your session and found no spot that went wrong repeatedly. Stay at this tempo until three runs in a row are clean.',
     natureWrong: 'wrong keys', natureMissed: 'left-out notes', natureEarly: 'too early', natureLate: 'too late', natureMixed: 'mixed',
+    thinking1: 'First I look at the learner profile and the latest attempts',
+    thinking2: ', then I show the C position on the keyboard.',
+    continuity: 'Earlier you asked me: {previous}',
+    keyboardCaption: 'C position, right hand: thumb on middle C',
+    practiceLabel: 'Practise now: {spot}',
   },
 });
 
@@ -76,6 +93,7 @@ export function createStubRunner(sql: Sql): TeacherRunner {
       const t = translator(msg, lang);
       const ctx = toolContext(sql, { ...input, lang });
       const tools: string[] = [];
+      if (!input.jobId) return chat(input, lang, ctx);
       const call = async (name: string, args: unknown) => {
         tools.push(name);
         input.onEvent?.({ type: 'tool', name });
@@ -85,11 +103,6 @@ export function createStubRunner(sql: Sql): TeacherRunner {
       const spot = briefing.profile.problem_spots[0];
       const nature = spot ? t(NATURE_KEY[spot.nature as keyof typeof NATURE_KEY] ?? 'natureMixed') : '';
       const piece = spot ? quote(spot.piece, lang) : '';
-      if (!input.jobId) {
-        const text = spot ? t('chatSpot', { spot: spot.spot, piece, errors: spot.errors, notes: spot.notes }) : t('chatNoSpot');
-        input.onEvent?.({ type: 'delta', text });
-        return { text, tools, turns: 2 };
-      }
       if (input.feedbackKind === 'week') {
         const moved = briefing.profile.skills.filter((k) => k.trend_points !== null && Math.abs(k.trend_points) >= 3).sort((a, b) => b.trend_points! - a.trend_points!);
         const up = moved.filter((k) => k.trend_points! > 0).slice(0, 2);
@@ -123,4 +136,80 @@ export function createStubRunner(sql: Sql): TeacherRunner {
       return { text: t('done'), tools, turns: 3 };
     },
   };
+}
+
+const SESSION_KEY = (sessionId: string) => ({ projectKey: 'tastentier-stub', sessionId });
+
+/** The stub's chat answer, written block by block like the real teacher's stream. */
+async function chat(input: TeacherRunInput, lang: Lang, ctx: ToolContext): Promise<TeacherRunResult> {
+  const t = translator(msg, lang);
+  const out = input.blocks ?? new BlockWriter();
+  if (input.blocks) ctx.emitWidget = (w) => out.widget(w);
+  const describe = toolDescriber(lang);
+  const request = input.request ?? input.prompt;
+  const slow = /langsam|slowly/i.test(request);
+  const wait = (ms: number) =>
+    new Promise<void>((resolve, reject) => {
+      if (input.signal?.aborted) return reject(new Error('aborted'));
+      const timer = setTimeout(resolve, ms);
+      input.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(new Error('aborted'));
+      }, { once: true });
+    });
+  const tools: string[] = [];
+  const card = async (name: string, args: Record<string, unknown>) => {
+    tools.push(name);
+    const i = out.tool(`stub-${randomUUID()}`, name, describe.label(name), args);
+    await wait(slow ? 400 : 5);
+    try {
+      const result = await callTeacherTool(name, args, ctx);
+      out.endTool(i, 'ok', describe.summary(name, JSON.parse(JSON.stringify(result))));
+      return result;
+    } catch (err) {
+      out.endTool(i, 'error', describe.failed(name));
+      throw err;
+    }
+  };
+
+  // the "session": what the learner asked before in this thread, from the SessionStore
+  const session = input.session;
+  let previous: string | null = null;
+  if (session?.resume) {
+    const entries = (await session.store.load(SESSION_KEY(session.sessionId))) ?? [];
+    const lastUser = entries.filter((e) => e.type === 'user').at(-1) as { message?: { content?: string } } | undefined;
+    previous = lastUser?.message?.content ?? null;
+  }
+  if (session) await session.store.append(SESSION_KEY(session.sessionId), [{ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: request } }]);
+
+  const thinking = out.start({ type: 'thinking', text: t('thinking1') });
+  await wait(slow ? 300 : 5);
+  out.appendThinking(thinking, t('thinking2'));
+
+  const briefing = (await card('get_learner_profile', {})) as Briefing;
+  await card('get_recent_attempts', { days: 7 });
+  const spot = briefing.profile.problem_spots[0];
+
+  out.widget({ type: 'keyboard', notes: [60, 62, 64, 65, 67], fingers: [1, 2, 3, 4, 5], hand: 'right', caption: t('keyboardCaption') });
+  if (spot) {
+    out.widget({
+      type: 'practice', target: { kind: 'piece', scoreId: spot.piece_id }, ...(spot.hand !== 'both' ? { hand: spot.hand } : {}),
+      fromBar: spot.bars[0], toBar: spot.bars[1], tempoPercent: 60, mode: 'play', label: t('practiceLabel', { spot: capitalize(spot.spot) }),
+    });
+  }
+
+  const sentences = [
+    ...(previous ? [t('continuity', { previous: quote(previous, lang) })] : []),
+    spot ? t('chatSpot', { spot: spot.spot, piece: quote(spot.piece, lang), errors: spot.errors, notes: spot.notes }) : t('chatNoSpot'),
+  ];
+  const text = sentences.join(' ');
+  const words = text.split(/(?<= )/);
+  let index = -1;
+  for (const w of words) {
+    await wait(slow ? 350 : 3);
+    if (index < 0) index = out.text(w);
+    else out.appendText(index, w);
+  }
+  if (session) await session.store.append(SESSION_KEY(session.sessionId), [{ type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'assistant', content: out.plainText() } }]);
+  return { text: out.plainText(), tools, turns: 2, ...(session ? { sessionId: session.sessionId } : {}) };
 }

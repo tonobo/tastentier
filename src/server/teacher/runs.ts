@@ -1,0 +1,459 @@
+// Detached chat runs: a learner message queues a run; a worker of this process (or of any other replica) takes the
+// learner's lock (userLock.ts, shared with the background jobs), claims the oldest queued run and executes it,
+// no matter whether a client is connected. Every change of the answer is a numbered event, kept in memory for the
+// clients of this process and written to chat_run_events for everyone else (replay with ?after=seq).
+//
+// Lifecycle of a run: queued → running → done | error | stopped.
+// - queued runs wait for the lock (a background review may hold it for minutes) – they never fail with "busy"
+// - stop: a queued run is closed at once; a running one is aborted by its owner (directly, or via
+//   stop_requested which the owner reads with every heartbeat)
+// - a running run whose heartbeat stopped (crash, redeploy) is closed as an error by any process (tick)
+
+import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+import type { BlockEvent, WithoutSeq } from '../../shared/chatBlocks.js';
+import type { Lang } from '../../shared/i18n/core.js';
+import type { ChatKind, ChatMessage, ChatRun, RunEvent, RunStatus } from '../../shared/teacherChat.js';
+import type { Sql } from '../db.js';
+import { serverText } from '../messages.js';
+import { httpError } from '../store.js';
+import { TeacherError, teacherError, toolDescriber, type TeacherEvent, type TeacherRunner } from './agent.js';
+import { BlockWriter } from './blocks.js';
+import { buildTeacherPrompt, buildUpdatePrompt } from './chatContext.js';
+import { evaluationPrompt, weeklyPrompt } from './prompt.js';
+import { PgSessionStore } from './sessionStore.js';
+import { autoTitle, getMessage, getThreadRow, insertMessage, isUuid } from './threads.js';
+import type { Release, UserLocks } from './userLock.js';
+
+export interface ChatRunsOptions {
+  instanceId?: string;
+  /** how often every process looks for stale runs and for queued runs nobody works on */
+  tickMs?: number;
+  /** a running run without heartbeat for this long is considered dead */
+  staleMs?: number;
+  heartbeatMs?: number;
+  /** how often a queued run tries to get the learner's lock */
+  lockPollMs?: number;
+  /** how often a client of a run of another process polls the database */
+  pollMs?: number;
+  /** queued runs per learner */
+  maxQueued?: number;
+  /** turns of a chat run */
+  maxTurns?: number;
+}
+
+interface Log {
+  info: (obj: object, msg: string) => void;
+  warn: (obj: object, msg: string) => void;
+}
+
+type Row = Record<string, unknown>;
+type NewEvent = WithoutSeq<RunEvent>;
+
+/** A run executed by this process. */
+interface LiveRun {
+  id: string;
+  userId: string;
+  seq: number;
+  events: RunEvent[];
+  listeners: Set<(e: RunEvent) => void>;
+  abort: AbortController;
+  stopRequested: boolean;
+  /** the process is shutting down under the run */
+  interrupted: boolean;
+  pending: RunEvent[];
+  flushing: Promise<void>;
+  flushTimer: ReturnType<typeof setTimeout> | null;
+}
+
+/** What the learner sees as their message for the two fixed requests. */
+export const kindLabel = (kind: ChatKind, lang: Lang) => (kind === 'evaluation' ? serverText(lang, 'kindEvaluation') : kind === 'weekly' ? serverText(lang, 'kindWeekly') : '');
+
+export function runFromRow(r: Row): ChatRun {
+  return {
+    id: r.id as string,
+    threadId: r.thread_id as string,
+    status: r.status as RunStatus,
+    kind: r.kind as ChatKind,
+    userMessageId: String(r.user_message_id),
+    assistantMessageId: r.assistant_message_id === null || r.assistant_message_id === undefined ? null : String(r.assistant_message_id),
+    createdAt: new Date(r.created_at as string).toISOString(),
+  };
+}
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const t = setTimeout(done, ms);
+    function done() {
+      clearTimeout(t);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    }
+    signal?.addEventListener('abort', done, { once: true });
+  });
+
+export class ChatRuns {
+  readonly instanceId: string;
+  private readonly opts: Required<Omit<ChatRunsOptions, 'instanceId'>>;
+  private live = new Map<string, LiveRun>();
+  private draining = new Map<string, Promise<void>>();
+  private again = new Set<string>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private closing = false;
+
+  constructor(private sql: Sql, private runner: TeacherRunner, private locks: UserLocks, private log?: Log, opts: ChatRunsOptions = {}) {
+    this.instanceId = opts.instanceId ?? `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
+    this.opts = {
+      tickMs: opts.tickMs ?? 3_000, staleMs: opts.staleMs ?? 30_000, heartbeatMs: opts.heartbeatMs ?? 2_000, lockPollMs: opts.lockPollMs ?? 500,
+      pollMs: opts.pollMs ?? 400, maxQueued: opts.maxQueued ?? 5, maxTurns: opts.maxTurns ?? 12,
+    };
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+
+  /** Recover what a previous process left behind and keep looking for it. */
+  start(): void {
+    if (this.timer || this.opts.tickMs <= 0) return;
+    const tick = () => void this.tick().catch((err) => this.log?.warn({ err: String(err) }, 'chat run tick failed'));
+    this.timer = setInterval(tick, this.opts.tickMs);
+    this.timer.unref?.();
+    setTimeout(tick, 50).unref?.();
+  }
+
+  /** Stop taking runs; runs still working in this process end as interrupted. */
+  async close(): Promise<void> {
+    this.closing = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    for (const live of this.live.values()) {
+      live.interrupted = true;
+      live.abort.abort();
+    }
+    await this.idle();
+  }
+
+  /** Resolves when no run of this process is queued for execution or running (tests). */
+  async idle(): Promise<void> {
+    while (this.draining.size) await Promise.all([...this.draining.values()]);
+  }
+
+  /** One round of housekeeping: close dead runs, pick up queued runs nobody works on. */
+  async tick(): Promise<void> {
+    const mine = [...this.live.keys()];
+    const dead = await this.sql`
+      UPDATE chat_runs SET status = 'error', error_code = 'interrupted', error = 'heartbeat lost', finished_at = now()
+      WHERE status = 'running' AND (heartbeat_at IS NULL OR heartbeat_at < now() - ${this.opts.staleMs} * interval '1 millisecond')
+        ${mine.length ? this.sql`AND id NOT IN ${this.sql(mine)}` : this.sql``}
+      RETURNING id, lang`;
+    for (const r of dead) {
+      this.log?.warn({ runId: r.id }, 'chat run interrupted (no heartbeat)');
+      await this.appendEvent(r.id as string, { type: 'run_done', status: 'error', message: null, error: { code: 'interrupted', message: serverText(r.lang as Lang, 'runInterrupted') } });
+    }
+    if (this.closing) return;
+    const users = await this.sql`SELECT DISTINCT user_id FROM chat_runs WHERE status = 'queued'`;
+    for (const u of users) this.kick(u.user_id as string);
+  }
+
+  // ------------------------------------------------------------------ API
+
+  /** Queue a learner message on a thread. */
+  async send(userId: string, threadId: string, input: { kind: ChatKind; message?: string }, day: string, lang: Lang): Promise<{ run: ChatRun; userMessage: ChatMessage }> {
+    const thread = await getThreadRow(this.sql, userId, threadId);
+    if (!thread) throw httpError(404, 'not_found', 'threadNotFound');
+    const content = input.kind === 'chat' ? input.message!.trim() : kindLabel(input.kind, lang);
+    const [{ n }] = await this.sql`SELECT count(*)::int AS n FROM chat_runs WHERE user_id = ${userId} AND status = 'queued'`;
+    if (n >= this.opts.maxQueued) throw httpError(429, 'teacher_queue_full', 'teacherQueueFull');
+
+    const created = await this.sql.begin(async (t) => {
+      // A retry after a failed or stopped run: the same question is still the last, unanswered message – it is
+      // not stored a second time. A different question or an answered one gets a new row; nothing is removed.
+      const [last] = await t`
+        SELECT m.id FROM chat_messages m
+        WHERE m.thread_id = ${threadId} AND m.id = (SELECT max(id) FROM chat_messages WHERE thread_id = ${threadId})
+          AND m.role = 'user' AND m.kind = ${input.kind} AND m.content = ${content}
+          AND NOT EXISTS (SELECT 1 FROM chat_runs r WHERE r.user_message_id = m.id AND r.status IN ('queued', 'running', 'done'))`;
+      const messageId = last
+        ? last.id
+        : (await t`INSERT INTO chat_messages (user_id, thread_id, role, kind, content) VALUES (${userId}, ${threadId}, 'user', ${input.kind}, ${content}) RETURNING id`)[0].id;
+      const [run] = await t`
+        INSERT INTO chat_runs (user_id, thread_id, user_message_id, kind, day, lang) VALUES (${userId}, ${threadId}, ${messageId}, ${input.kind}, ${day}, ${lang})
+        RETURNING *`;
+      await t`
+        UPDATE chat_threads SET updated_at = now(), archived_at = NULL,
+          title = CASE WHEN title IS NULL AND NOT title_manual THEN ${autoTitle(content)} ELSE title END
+        WHERE id = ${threadId}`;
+      return { run, messageId };
+    });
+    const userMessage = (await getMessage(this.sql, created.messageId as string))!;
+    await this.appendEvent(created.run.id as string, { type: 'run_queued', userMessage });
+    this.kick(userId);
+    return { run: runFromRow(created.run), userMessage };
+  }
+
+  async getRun(userId: string, runId: string): Promise<ChatRun | null> {
+    if (!isUuid(runId)) return null;
+    const [row] = await this.sql`SELECT * FROM chat_runs WHERE id = ${runId} AND user_id = ${userId}`;
+    return row ? runFromRow(row) : null;
+  }
+
+  async activeRuns(userId: string, threadId?: string): Promise<ChatRun[]> {
+    const rows = await this.sql`
+      SELECT * FROM chat_runs WHERE user_id = ${userId} AND status IN ('queued', 'running') ${threadId ? this.sql`AND thread_id = ${threadId}` : this.sql``}
+      ORDER BY created_at`;
+    return rows.map(runFromRow);
+  }
+
+  /** Stop a run: a queued one never starts, a running one is aborted (what it wrote so far is kept). */
+  async stop(userId: string, runId: string): Promise<ChatRun | null> {
+    if (!isUuid(runId)) return null;
+    const [queued] = await this.sql`
+      UPDATE chat_runs SET status = 'stopped', stop_requested = true, finished_at = now()
+      WHERE id = ${runId} AND user_id = ${userId} AND status = 'queued' RETURNING *`;
+    if (queued) {
+      await this.appendEvent(runId, { type: 'run_done', status: 'stopped', message: null });
+      return runFromRow(queued);
+    }
+    const [row] = await this.sql`
+      UPDATE chat_runs SET stop_requested = (status = 'running') OR stop_requested WHERE id = ${runId} AND user_id = ${userId} RETURNING *`;
+    if (!row) return null;
+    const live = this.live.get(runId);
+    if (live && row.status === 'running') this.requestStop(live);
+    return runFromRow(row);
+  }
+
+  /** Events of a run after `after`, from the database. */
+  async eventsAfter(runId: string, after = 0): Promise<RunEvent[]> {
+    const rows = await this.sql`SELECT seq, data FROM chat_run_events WHERE run_id = ${runId} AND seq > ${after} ORDER BY seq`;
+    return rows.map((r) => ({ ...(r.data as object), seq: r.seq as number, runId }) as RunEvent);
+  }
+
+  /**
+   * Deliver the events of a run after `after` to `onEvent`: the replay, then live events until run_done (or until
+   * `signal` aborts). Live from memory when this process executes the run, else by polling the database.
+   */
+  async follow(runId: string, after: number, onEvent: (e: RunEvent) => void, signal?: AbortSignal): Promise<void> {
+    let last = after;
+    let finished = false;
+    const deliver = (e: RunEvent) => {
+      if (finished || e.seq <= last) return;
+      last = e.seq;
+      onEvent(e);
+      if (e.type === 'run_done') finished = true;
+    };
+    while (!finished && !signal?.aborted) {
+      const live = this.live.get(runId);
+      if (live) {
+        // memory holds every event of the run from seq 1
+        for (const e of live.events) deliver(e);
+        if (finished) break;
+        await new Promise<void>((resolve) => {
+          const listener = (e: RunEvent | null) => {
+            if (e) deliver(e);
+            if (!e || finished) end();
+          };
+          const end = () => {
+            live.listeners.delete(listener as (e: RunEvent) => void);
+            signal?.removeEventListener('abort', end);
+            resolve();
+          };
+          live.listeners.add(listener as (e: RunEvent) => void);
+          signal?.addEventListener('abort', end, { once: true });
+        });
+        continue;
+      }
+      for (const e of await this.eventsAfter(runId, last)) deliver(e);
+      if (finished) break;
+      await sleep(this.opts.pollMs, signal);
+    }
+  }
+
+  // ------------------------------------------------------------------ execution
+
+  /** Make sure this process works through the learner's queue. */
+  kick(userId: string): void {
+    if (this.closing) return;
+    if (this.draining.has(userId)) {
+      this.again.add(userId);
+      return;
+    }
+    const p = this.drain(userId)
+      .catch((err) => this.log?.warn({ err: String(err) }, 'chat run worker failed'))
+      .finally(() => {
+        this.draining.delete(userId);
+        if (this.again.delete(userId)) this.kick(userId);
+      });
+    this.draining.set(userId, p);
+  }
+
+  private async hasQueued(userId: string): Promise<boolean> {
+    const [row] = await this.sql`SELECT 1 FROM chat_runs WHERE user_id = ${userId} AND status = 'queued' LIMIT 1`;
+    return !!row;
+  }
+
+  /** Wait for the learner's lock while a queued run exists; null when there is nothing left to do. */
+  private async waitLock(userId: string): Promise<Release | null> {
+    while (!this.closing) {
+      if (!(await this.hasQueued(userId))) return null;
+      try {
+        const release = await this.locks.tryAcquire(userId);
+        if (release) return release;
+      } catch (err) {
+        this.log?.warn({ err: String(err) }, 'chat run: user lock unavailable');
+      }
+      await sleep(this.opts.lockPollMs);
+    }
+    return null;
+  }
+
+  private async drain(userId: string): Promise<void> {
+    while (!this.closing) {
+      const release = await this.waitLock(userId);
+      if (!release) return;
+      try {
+        const [row] = await this.sql`
+          UPDATE chat_runs SET status = 'running', owner = ${this.instanceId}, heartbeat_at = now(), started_at = now()
+          WHERE id = (SELECT id FROM chat_runs WHERE user_id = ${userId} AND status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+          RETURNING *`;
+        if (!row) continue;
+        await this.execute(row);
+      } finally {
+        await release();
+      }
+    }
+  }
+
+  private requestStop(live: LiveRun): void {
+    if (live.stopRequested) return;
+    live.stopRequested = true;
+    live.abort.abort();
+  }
+
+  private emit(live: LiveRun, e: NewEvent): RunEvent {
+    const ev = { ...e, seq: ++live.seq, runId: live.id } as RunEvent;
+    live.events.push(ev);
+    live.pending.push(ev);
+    for (const l of live.listeners) l(ev);
+    // deltas are written in small batches; everything else right away
+    if (e.type === 'text_delta' || e.type === 'thinking_delta') {
+      live.flushTimer ??= setTimeout(() => void this.flush(live), 100);
+    } else void this.flush(live);
+    return ev;
+  }
+
+  private flush(live: LiveRun): Promise<void> {
+    if (live.flushTimer) clearTimeout(live.flushTimer);
+    live.flushTimer = null;
+    live.flushing = live.flushing.then(async () => {
+      const batch = live.pending.splice(0);
+      if (!batch.length) return;
+      const rows = batch.map(({ seq, runId, ...data }) => ({ run_id: runId, seq, type: data.type, data: this.sql.json(data as never) }));
+      try {
+        await this.sql`INSERT INTO chat_run_events ${this.sql(rows as never, 'run_id', 'seq', 'type', 'data')} ON CONFLICT DO NOTHING`;
+      } catch (err) {
+        this.log?.warn({ err: String(err), runId: live.id }, 'chat run: events not stored');
+      }
+    });
+    return live.flushing;
+  }
+
+  /** Add an event to a run that no process executes (queued, stopped, dead). */
+  private async appendEvent(runId: string, e: NewEvent): Promise<void> {
+    const { type } = e;
+    await this.sql`
+      INSERT INTO chat_run_events (run_id, seq, type, data)
+      SELECT ${runId}, coalesce(max(seq), 0) + 1, ${type}, ${this.sql.json(e as never)} FROM chat_run_events WHERE run_id = ${runId}`;
+  }
+
+  private async execute(row: Row): Promise<void> {
+    const runId = row.id as string;
+    const userId = row.user_id as string;
+    const threadId = row.thread_id as string;
+    const kind = row.kind as ChatKind;
+    const lang = row.lang as Lang;
+    const day = row.day as string;
+    const before = await this.eventsAfter(runId, 0);
+    const live: LiveRun = {
+      id: runId, userId, seq: before.at(-1)?.seq ?? 0, events: before, listeners: new Set(), abort: new AbortController(),
+      stopRequested: !!row.stop_requested, interrupted: false, pending: [], flushing: Promise.resolve(), flushTimer: null,
+    };
+    this.live.set(runId, live);
+    const heartbeat = setInterval(() => {
+      void this.sql`UPDATE chat_runs SET heartbeat_at = now() WHERE id = ${runId} AND owner = ${this.instanceId} AND status = 'running' RETURNING stop_requested`
+        .then(([r]) => {
+          if (r?.stop_requested) this.requestStop(live);
+        })
+        .catch((err) => this.log?.warn({ err: String(err) }, 'chat run: heartbeat failed'));
+    }, this.opts.heartbeatMs);
+    const writer = new BlockWriter((e: BlockEvent) => this.emit(live, e));
+    const started = Date.now();
+    try {
+      const userMessage = (await getMessage(this.sql, row.user_message_id as string))!;
+      this.emit(live, { type: 'run_started', userMessage });
+      if (live.stopRequested) throw new Error('stopped before the start');
+      const thread = (await getThreadRow(this.sql, userId, threadId))!;
+      const request = kind === 'chat' ? userMessage.content : kind === 'evaluation' ? evaluationPrompt(lang) : weeklyPrompt(lang);
+
+      // the thread's SDK session: resumed when the store holds it, else started with the thread's id for it
+      const store = new PgSessionStore(this.sql, userId);
+      const sessionId = (thread.sdk_session_id as string | null) ?? randomUUID();
+      if (!thread.sdk_session_id) await this.sql`UPDATE chat_threads SET sdk_session_id = ${sessionId} WHERE id = ${threadId} AND sdk_session_id IS NULL`;
+      const resume = await store.exists(sessionId);
+      let prompt: string;
+      if (resume) prompt = await buildUpdatePrompt(this.sql, userId, day, request, thread.last_answer_at ? new Date(thread.last_answer_at as string) : null);
+      else {
+        const [earlier] = await this.sql`SELECT 1 FROM chat_messages WHERE thread_id = ${threadId} AND coalesce(reply_to, id) < ${userMessage.id} LIMIT 1`;
+        prompt = await buildTeacherPrompt(this.sql, userId, day, request, lang, undefined, { threadId, beforeId: userMessage.id, briefing: !earlier });
+      }
+
+      const describe = toolDescriber(lang);
+      const onEvent = (e: TeacherEvent) => {
+        if (e.type === 'delta') writer.delta(e.text);
+        else writer.endTool(writer.tool(randomUUID(), e.name, describe.label(e.name), {}), 'ok');
+      };
+      const result = await this.runner.run({
+        userId, day, prompt, lang, signal: live.abort.signal, maxTurns: this.opts.maxTurns, feedbackKind: kind === 'weekly' ? 'week' : 'session',
+        blocks: writer, onEvent, session: { store, sessionId, resume }, ...(kind === 'chat' ? { request: userMessage.content } : {}),
+      });
+      if (!writer.blocks.some((b) => b.type === 'text') && result.text.trim()) writer.text(result.text.trim());
+      writer.failOpenTools(describe.failed(''));
+      const status: RunStatus = live.stopRequested ? 'stopped' : 'done';
+      const message = await this.finish(live, row, writer, result.tools, status, result.sessionId);
+      if (kind === 'weekly' && status === 'done') await this.sql`UPDATE users SET stats = stats || ${this.sql.json({ lastWeeklyReview: day })} WHERE id = ${userId}`;
+      this.log?.info({ runId, kind, tools: result.tools.length, turns: result.turns, costUsd: result.costUsd, ms: Date.now() - started }, 'chat run finished');
+      this.emit(live, { type: 'run_done', status, message });
+    } catch (err) {
+      writer.failOpenTools(toolDescriber(lang).failed(''));
+      if (live.stopRequested && !live.interrupted) {
+        const message = await this.finish(live, row, writer, [], 'stopped').catch(() => null);
+        this.emit(live, { type: 'run_done', status: 'stopped', message });
+      } else {
+        const te = live.interrupted ? null : err instanceof TeacherError ? err : teacherError('unavailable', String(err));
+        const code = te?.code ?? 'interrupted';
+        const text = te ? te.localized(lang) : serverText(lang, 'runInterrupted');
+        this.log?.warn({ runId, code, detail: te?.message ?? 'shutdown' }, 'chat run failed');
+        await this.sql`UPDATE chat_runs SET status = 'error', error_code = ${code}, error = ${(te?.message ?? 'shutdown').slice(0, 2000)}, finished_at = now() WHERE id = ${runId}`
+          .catch((e) => this.log?.warn({ err: String(e) }, 'chat run: status not stored'));
+        this.emit(live, { type: 'run_done', status: 'error', message: null, error: { code, message: text } });
+      }
+    } finally {
+      clearInterval(heartbeat);
+      await this.flush(live);
+      this.live.delete(runId);
+      for (const l of live.listeners) (l as (e: RunEvent | null) => void)(null);
+    }
+  }
+
+  /** Store the answer (also a stopped one, when something was written) and close the run. */
+  private async finish(live: LiveRun, row: Row, writer: BlockWriter, tools: string[], status: 'done' | 'stopped', sessionId?: string): Promise<ChatMessage | null> {
+    const names = [...new Set([...tools, ...writer.blocks.flatMap((b) => (b.type === 'tool' ? [b.name] : []))])];
+    const message = status === 'done' || writer.hasContent()
+      ? await insertMessage(this.sql, { userId: live.userId, threadId: row.thread_id as string, role: 'assistant', kind: row.kind as ChatKind, content: writer.plainText(), blocks: writer.blocks, tools: names, replyTo: row.user_message_id as string })
+      : null;
+    await this.sql`UPDATE chat_runs SET status = ${status}, assistant_message_id = ${message ? message.id : null}, finished_at = now() WHERE id = ${live.id}`;
+    await this.sql`
+      UPDATE chat_threads SET updated_at = now(), last_answer_at = now(), sdk_session_id = coalesce(${sessionId ?? null}::uuid, sdk_session_id)
+      WHERE id = ${row.thread_id as string}`;
+    return message;
+  }
+}

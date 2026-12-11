@@ -10,6 +10,7 @@ import { DEFAULT_LANG, type Lang } from '../../shared/i18n/core.js';
 import { scoreTitle } from '../../shared/localTitles.js';
 import { noteName, type NoteNaming } from '../../shared/music.js';
 import { instrumentRange, type Settings } from '../../shared/settings.js';
+import type { ChatWidget } from '../../shared/teacherChat.js';
 import type { Sql } from '../db.js';
 import * as store from '../store.js';
 
@@ -26,6 +27,11 @@ export interface ToolContext {
   lang?: Lang;
   /** the learner's note naming (default: the settings); filled in by `learnerLocale` */
   naming?: NoteNaming;
+  /**
+   * Chat runs only: place a widget into the answer, right after what the teacher has written so far (the tool's
+   * own card). Undefined in background jobs and scripted tests – tools must work without it.
+   */
+  emitWidget?: (w: ChatWidget) => void;
 }
 
 export interface TeacherTool<Shape extends z.ZodRawShape = z.ZodRawShape> {
@@ -33,6 +39,10 @@ export interface TeacherTool<Shape extends z.ZodRawShape = z.ZodRawShape> {
   description: string;
   shape: Shape;
   readOnly: boolean;
+  /** what the tool card in the chat says while the tool runs, in the learner's language ("Liest dein Lernprofil") */
+  label?: { de: string; en: string };
+  /** one-line outcome for the tool card ("12 Versuche in 7 Tagen"); gets what `run` returned, as JSON (no Dates) */
+  summarize?: (result: unknown, lang: Lang) => string;
   run: (args: z.infer<z.ZodObject<Shape>>, ctx: ToolContext) => Promise<unknown>;
 }
 

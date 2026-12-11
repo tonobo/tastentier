@@ -544,13 +544,13 @@ Gamification (motto "clean rather than a lot"):
     exercise for a problem spot),
   - plus the tools of the adaptive layer (next section): `get_learner_profile`, `set_focus`, `set_pace`,
     `set_tempo_target`, `prescribe_drill`, `pause_new`, `revoke_directive`, `give_feedback`.
-- **Stateless**: the memory lives in the database (notes + the last N chat messages + tools). No dependency on SDK
-  session files. System prompt (in the learner's language): an experienced, patient piano teacher for adults –
+- **Memory**: long-term memory lives in the database (notes + tools). Background jobs are stateless
+  (`persistSession: false`). A chat thread keeps a real Agent SDK session (see "Chat harness" below). System prompt (in the learner's language): an experienced, patient piano teacher for adults –
   honest, concrete, brief; uses data instead of guessing; justifies the plan with practice research (few errors,
   slowly, distributed practice, fading aids); asks about tension and posture because MIDI cannot see them; no praise
   without evidence.
 - Functions in the UI:
-  - **Chat** with the teacher (streaming over SSE), history in the database.
+  - **Chat** with the teacher in threads (detached runs, events over SSE), history in the database.
   - **"Review session"** after a practice session: the teacher analyses the attempts, writes feedback, updates its
     notes and sets the plan for tomorrow.
   - **Weekly review** (can be triggered by hand; automatically as the weekly letter, see below).
@@ -562,6 +562,46 @@ Gamification (motto "clean rather than a lot"):
 - The Agent SDK starts the Claude CLI as a subprocess (a native binary from an optional npm dependency) which needs
   a writable `HOME`. The subprocess only receives a small allow-list of environment variables; `DATABASE_URL` is not
   among them.
+
+### Chat harness (threads, sessions, detached runs)
+
+The protocol shared with the web is `src/shared/teacherChat.ts`; the reducer that turns events into the blocks of an
+answer is `src/shared/chatBlocks.ts` (server and client use the same one).
+
+- **Threads** (`chat_threads`, migration 010): several conversations per learner, title automatic from the first
+  message until the learner renames it, archive instead of delete (also `DELETE /teacher/threads/:id` and the old
+  `DELETE /teacher/messages` only archive). The messages from before threads were put into one thread per learner
+  (`legacy`, shown as "Bisheriger Verlauf" / "Earlier chat"); their rows were only linked, not rewritten. An
+  assistant message stores its `blocks` (text, thinking, tool cards, widgets); old rows without blocks are read as
+  one text block. `reply_to` keeps every answer right after its question even when the next message was sent
+  while the teacher was still answering.
+- **Real session**: every thread has an SDK session id. `PgSessionStore` (`teacher_sdk_entries`) implements the
+  SDK's `SessionStore` (append idempotent by entry uuid, load in append order, scoped to the learner); the run
+  starts the session with `sessionId` and later runs `resume` it, so the teacher remembers its own tool results and
+  reasoning. The first run of a fresh thread gets the learner briefing (the same data as `get_learner_profile`);
+  a thread without a session (the backfilled one) gets its conversation as text once; a resumed run only gets a
+  short `<update>` of what was practised since the last answer. The CLI subprocess writes its transcript under
+  `/tmp` (working directory `/tmp/tastentier-teacher`); a resumed session is materialised by the SDK into a temporary
+  config dir, the local copy of a new session is removed after the run.
+- **Detached runs** (`chat_runs`, `chat_run_events`, `server/teacher/runs.ts`): `POST /teacher/threads/:id/messages`
+  queues a run and returns at once (202). A worker of the process takes the learner's lock (shared with the jobs –
+  a queued run waits for it, there is no `409` any more), claims the oldest queued run and executes it whether or
+  not a client is connected. Every change is a numbered event (`seq`), pushed in-process to the followers and
+  written to the database (deltas in batches of 100 ms). `GET /teacher/runs/:id/events?after=<seq>` (or
+  `Last-Event-ID`) replays and then follows live – from memory on the process that runs it, by polling the database
+  on any other. Stop: a queued run is closed at once, a running one is aborted by its owner (directly or through
+  `stop_requested`, read with the heartbeat); what was written so far is kept as the answer. A running run whose
+  heartbeat (every 2 s) is older than 30 s is closed as an error with a friendly message by any process; queued
+  runs are picked up by every process's tick (3 s). At most five queued runs per learner (`429`).
+- **Visible work**: thinking is on for chat runs (`thinking: adaptive, display: summarized`; `TEACHER_THINKING=0`
+  turns it off). `SdkEventMapper` (`server/teacher/sdkEvents.ts`) maps the SDK stream to block events: text and
+  thinking deltas from the partial messages, a tool card per `tool_use` with the tool's `label` in the learner's
+  language, closed by its `tool_result` with the tool's `summarize(result, lang)` (or "did not work"). Tools can
+  place widgets with `ctx.emitWidget` (a `block_start` of a widget block at the current position).
+- **Old endpoints**: `POST /teacher/run` queues on the most recent thread and streams the run in the old event
+  format (`start`, `delta`, `tool`, `done`, `error`); `GET /teacher/messages` shows the most recent thread.
+- **Stub**: `TEACHER_STUB=1` drives the whole flow (thinking, two tool cards, keyboard and practice widgets, streamed
+  text, continuity through the session store; "langsam"/"slowly" in the message makes it slow for stop/queue tests).
 
 ## Adaptive layer
 
@@ -636,9 +676,10 @@ Two layers. Layer 1 needs no token; layer 2 puts the Claude teacher on top. Ever
 - **One model run per learner**: the chat and the jobs both write notes, directives and feedback. Before a model
   run both take the learner's lock (`server/teacher/userLock.ts`): within the process a set of user IDs, across
   replicas a PostgreSQL advisory lock (`pg_try_advisory_lock` on a hash of the user ID), held on one connection per
-  process that is reserved from the pool – a process that dies loses its connection and with it its locks. The chat
-  answers `409 teacher_busy` while the learner is locked; a job that finds the learner busy is postponed by a minute
-  (not counted as a run). The lock is released when the run ends, fails or the client goes away.
+  process that is reserved from the pool – a process that dies loses its connection and with it its locks. A chat
+  message sent while the learner is locked is queued and runs once the lock is free; a job that finds the learner
+  busy is postponed by a minute (not counted as a run). The lock is released when the run ends, fails or is stopped
+  (a chat run no longer depends on the client staying connected).
 - **Weekly letter**: when the app is first opened in a new week, if there was practice in the week before – what
   has measurably improved, where it sticks, the plan for the week, a question about posture, tension or motivation;
   the teacher also writes one or two short reading pieces within the learner's range.

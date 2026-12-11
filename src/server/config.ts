@@ -63,6 +63,8 @@ export interface Config {
   teacherJobRateLimitRetryMs: number;
   /** deterministic stand-in for the model (end-to-end tests) */
   teacherStub: boolean;
+  /** chat runs show the teacher's (summarised) thinking; TEACHER_THINKING=0 turns thinking off */
+  teacherThinking?: boolean;
   webDir: string | null;
 }
 
@@ -163,6 +165,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     teacherJobRetryMs: minutesList(env.TEACHER_JOB_RETRY_MIN, [2, 15]),
     teacherJobRateLimitRetryMs: (Number(env.TEACHER_JOB_RATE_LIMIT_RETRY_MIN ?? 60) || 60) * 60_000,
     teacherStub: env.TEACHER_STUB === '1',
+    teacherThinking: env.TEACHER_THINKING !== '0',
     webDir: env.WEB_DIR || null,
   };
 }

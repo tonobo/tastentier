@@ -25,6 +25,19 @@ export type ChatKind = 'chat' | 'evaluation' | 'weekly';
 
 export type RunStatus = 'queued' | 'running' | 'done' | 'error' | 'stopped';
 
+/** A run as the REST endpoints return it (GET /teacher/runs/:id, POST /teacher/threads/:id/messages, …). */
+export interface ChatRun {
+  id: RunId;
+  threadId: ThreadId;
+  status: RunStatus;
+  kind: ChatKind;
+  /** the learner message the run answers */
+  userMessageId: string;
+  /** the stored answer, once the run is done (or stopped after writing something) */
+  assistantMessageId: string | null;
+  createdAt: string;
+}
+
 /** Widgets the agent can place into its answer (see the show_* / suggest_* teacher tools). */
 export type ChatWidget =
   | {

@@ -21,6 +21,7 @@ import {
 } from './directives.js';
 import { feedbackOfJob, insertFeedback, listFeedback } from './feedback.js';
 import { ToolInputError, def, instrumentSummary, languageSummary, learnerLocale, scoreTitles, type ToolContext } from './toolkit.js';
+import { count, directiveSummary, field, toolText } from './tools.i18n.js';
 
 const pctOf = (x: number | null) => (x === null ? null : Math.round(x * 100));
 const HAND_NAME = { L: 'left', R: 'right', both: 'both' } as const;
@@ -107,6 +108,8 @@ export async function teacherBriefing(sql: Sql, userId: string, day: string, loc
 
 const getLearnerProfile = def({
   name: 'get_learner_profile',
+  label: { de: 'Liest dein Lernprofil', en: 'Reading your learner profile' },
+  summarize: (r, lang) => { const n = count(field(r, 'profile', 'problem_spots')); return n ? toolText(lang, 'spots', { n }) : toolText(lang, 'noSpots'); },
   description:
     'The learner profile from all data recorded in the last 28 days: ability per skill (reading treble/bass, accidentals, ledger lines, rhythm, timing per hand, both hands, touch, tempo, ear, sight-reading, retention) with trend, ' +
     'problem spots (piece, bar, hand, kind of error), confused notes, practice behaviour, pace, plus the learner’s language, the active directives and your recent feedback. First choice for every review – usually this one tool is enough.',
@@ -152,6 +155,8 @@ async function store_(ctx: ToolContext, kind: DirectiveKind, payload: DirectiveP
 
 const setFocus = def({
   name: 'set_focus',
+  label: { de: 'Setzt einen Schwerpunkt', en: 'Setting a focus' },
+  summarize: directiveSummary,
   description:
     `Sets the focus of the next days: a piece, optionally a spot (bars as printed in the music) and a hand. The plan schedules it as the first piece block, with bars as a loop. There is only ever one focus; a new one replaces the old. Valid for ${DEFAULT_DIRECTIVE_DAYS.focus} days unless stated otherwise.`,
   shape: {
@@ -178,6 +183,8 @@ const setFocus = def({
 
 const setPace = def({
   name: 'set_pace',
+  label: { de: 'Passt das Lerntempo an', en: 'Adjusting the learning pace' },
+  summarize: directiveSummary,
   description:
     `Steers how fast new material comes: "slower" = new lessons already wait with two insecure pieces, "faster" = the path continues despite unfinished pieces, "normal" lifts an earlier directive. Valid for ${DEFAULT_DIRECTIVE_DAYS.pace} days unless stated otherwise.`,
   shape: { pace: z.enum(['slower', 'normal', 'faster']), reason: reasonShape, days: daysShape },
@@ -187,6 +194,8 @@ const setPace = def({
 
 const setTempoTarget = def({
   name: 'set_tempo_target',
+  label: { de: 'Legt ein Übetempo fest', en: 'Setting a practice tempo' },
+  summarize: directiveSummary,
   description: `Fixes the practice tempo of a piece (in percent of the target tempo) instead of the step of the tempo ladder – e.g. one step back after two days with hardly any clean runs. Valid for ${DEFAULT_DIRECTIVE_DAYS.tempo} days unless stated otherwise.`,
   shape: { score_id: z.string(), tempo_pct: z.number().int().min(40).max(120), reason: reasonShape, days: daysShape },
   readOnly: false,
@@ -198,6 +207,8 @@ const setTempoTarget = def({
 
 const prescribeDrill = def({
   name: 'prescribe_drill',
+  label: { de: 'Verordnet einen Trainer', en: 'Prescribing a trainer' },
+  summarize: directiveSummary,
   description:
     `Prescribes a trainer as a fixed block of the next days (instead of the rotation) and can aim the task generator: notes that should come up more often (sight-reading, ear training, note reading), a rhythm pattern family for sight-reading, interval/chord tasks. Unlocked trainers only. Valid for ${DEFAULT_DIRECTIVE_DAYS.drill} days unless stated otherwise.`,
   shape: {
@@ -230,6 +241,8 @@ const prescribeDrill = def({
 
 const pauseNew = def({
   name: 'pause_new',
+  label: { de: 'Setzt Neues aus', en: 'Pausing new material' },
+  summarize: directiveSummary,
   description: `Suspends new lesson material (e.g. with three or more insecure pieces or after a long break). Valid for ${DEFAULT_DIRECTIVE_DAYS.pauseNew} days unless stated otherwise.`,
   shape: { reason: reasonShape, days: daysShape },
   readOnly: false,
@@ -238,6 +251,8 @@ const pauseNew = def({
 
 const revoke = def({
   name: 'revoke_directive',
+  label: { de: 'Hebt eine Vorgabe auf', en: 'Lifting a directive' },
+  summarize: (_r, lang) => toolText(lang, 'directiveRevoked'),
   description: `Lifts an active directive (ids are listed in get_learner_profile under active_directives). At most ${MAX_TEACHER_DIRECTIVES} directives of your own can be active at the same time.`,
   shape: { id: z.number().int() },
   readOnly: false,
@@ -258,6 +273,8 @@ const tipShape = z.object({
 
 const giveFeedback = def({
   name: 'give_feedback',
+  label: { de: 'Schreibt dir eine Rückmeldung', en: 'Writing feedback for you' },
+  summarize: (r, lang) => { const n = Number(field(r, 'tips') ?? 0); return n ? toolText(lang, 'feedbackTips', { n }) : toolText(lang, 'feedbackSaved'); },
   description:
     'Writes your feedback so that the learner reads it on the start page, at the end of the session and on the teacher page (session review, weekly letter or checkpoint – depending on the task). ' +
     'Mandatory for every review; in the normal chat only when the learner wants feedback for the start page. A second call in the same run replaces the first. Title, text, tips and question are in the learner’s language.',

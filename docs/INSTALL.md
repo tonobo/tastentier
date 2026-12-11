@@ -427,6 +427,7 @@ them with comments); the compose-only variables are `POSTGRES_PASSWORD`, `TASTEN
 | `TEACHER_JOB_RETRY_MIN` | Minutes to wait before the next run after a transient failure (timeout, not reachable), comma-separated, the last value repeats; default `2,15` |
 | `TEACHER_JOB_RATE_LIMIT_RETRY_MIN` | Minutes to wait after the usage limit was reached (other jobs of the learner wait as well), default `60` |
 | `TEACHER_STUB` | `1`: deterministic stand-in for the model (end-to-end tests, trying things out locally) |
+| `TEACHER_THINKING` | `0`: no extended thinking in chat answers (default: adaptive thinking, shown summarised and collapsed in the chat) |
 | `TEACHER_LOCAL_AUTH` | `1`: use the sign-in of a locally logged-in Claude CLI (development without a container only) |
 | `APP_TIMEZONE` | Time zone for "usual practice time" in the learner profile, default `Europe/Berlin` |
 | `LOG_LEVEL` | `info` (default), `debug`, `warn`, `silent` |
