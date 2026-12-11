@@ -10,6 +10,7 @@ import { followRun } from '../../src/web/teacher/follow';
 import { inputLines } from '../../src/web/teacher/MessageView';
 import { createSseParser, type SseMessage } from '../../src/web/teacher/sse';
 import { createLegacyTransport } from '../../src/web/teacher/transport';
+import { teacherMsg } from '../../src/web/pages/Teacher.i18n';
 
 describe('SSE parser', () => {
   const parse = (chunks: string[]) => {
@@ -55,6 +56,11 @@ describe('slash commands', () => {
       expect(parseCommand(old), old).toBeNull();
       expect(matchCommands(old), old).toEqual([]);
     }
+  });
+
+  it('the composer hint names an English command in both languages', () => {
+    expect(teacherMsg.de.commandHint).toContain('/review');
+    expect(teacherMsg.en.commandHint).toContain('/review');
   });
 
   it('recognises a sent command, everything else is a message', () => {
