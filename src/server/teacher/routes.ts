@@ -252,13 +252,14 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
     if (runner.mode === 'aus') throw httpError(503, 'teacher_disabled', 'teacherDisabled');
     const userId = req.user.id;
     const thread = (await latestThread(sql, userId)) ?? (await createThread(sql, userId));
-    const { run } = await chat.send(userId, thread.id as string, body, clientDay(req), req.lang);
+    const { run, userMessage } = await chat.send(userId, thread.id as string, body, clientDay(req), req.lang);
     const sse = openSse(reply);
+    sse.write('start', { userMessage });
     let texts = 0;
     try {
       await chat.follow(run.id, 0, (e) => {
-        if (e.type === 'run_queued') sse.write('start', { userMessage: e.userMessage });
-        else if (e.type === 'block_start' && e.block.type === 'tool') sse.write('tool', { type: 'tool', name: e.block.name });
+        if (e.type === 'run_queued') return;
+        if (e.type === 'block_start' && e.block.type === 'tool') sse.write('tool', { type: 'tool', name: e.block.name });
         else if (e.type === 'block_start' && e.block.type === 'text') {
           const text = (texts++ > 0 ? '\n\n' : '') + e.block.text;
           if (text) sse.write('delta', { type: 'delta', text });
