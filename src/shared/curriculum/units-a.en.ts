@@ -74,7 +74,14 @@ The C in the middle of the keyboard – on most digital pianos roughly below the
 
 ${f('First fingers 1–2–3 on C D E. During the rest the thumb moves to F, then 1–2–3–4–5 on F G A B C.')}
 
-“Find every C” takes both hands far apart; simply follow the marked keys.
+**“Find every C” – how it works:**
+
+- Play every C with the **middle finger (3)** – the small 3 above or below the note. The hand does not stay put here, it **jumps** from C to C, and the middle finger hits most reliably.
+- When jumping, don't look for the C, look for the **twins**: eyes on the next pair of black keys, middle finger just left of it.
+- Jump early: let go on the “2” of a half note and move – then you are there on the next “1”.
+- **c** and **C** are both a C, one octave (eight white keys) apart. Small letter = higher.
+- At the end on the left: first a **half note** (hollow, with stem – 2 beats), last a **whole note** (hollow, no stem – 4 beats). Same key, just held longer. You do not need to read this yet – more on it right after in “Pulse, quarter, half and whole notes”.
+- First in learn mode without time pressure until every jump lands without a wrong key – then with the metronome.
 
 This is not about speed. The goal is that one glance at the black keys is enough to name any white key.`),
 

@@ -697,7 +697,7 @@ function Practice({ score }: { score: Score }) {
   const resultClean = play ? play.clean : !!learn?.lowError;
   const actions = result
     ? resultActions({
-      mode: result.mode, clean: resultClean, finished: learn ? learn.finished : true, full: result.full,
+      mode: result.mode, wrong: learn?.wrongNotes ?? 0, clean: resultClean, finished: learn ? learn.finished : true, full: result.full,
       tempoPct: result.mode === 'play' ? result.tempoPct : tempoPct, progress: outcome?.progress, events: outcome?.events ?? [],
     })
     : [];
@@ -1056,7 +1056,7 @@ function Practice({ score }: { score: Score }) {
                   {t('hintsBlocked', { shown: learnOut.hintsShown, limit: learnOut.hintLimit })}
                 </p>
               )}
-              {learn.finished && learn.lowError && result.full && !outcome?.events.includes('hintsBlocked') && <p className="next-step">{t('learnNowPlay', { pct: step })}</p>}
+              {learn.finished && learn.lowError && result.full && !outcome?.events.includes('hintsBlocked') && <p className="next-step">{learn.wrongNotes > 0 ? t('learnAlmost', { n: learn.wrongNotes, pct: step }) : t('learnNowPlay', { pct: step })}</p>}
               {learn.finished && !learn.lowError && <p className="next-step">{t('firstStarNeeds', { keys: lowErrorLimit(learn.totalNotes), hints: hintLimit(learn.totalEvents), guided: guided ? 1 : 0 })}</p>}
               {resultButtons}
               {learn.finished && learn.pedal && learn.pedal.total > 0 && (

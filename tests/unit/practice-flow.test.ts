@@ -38,6 +38,11 @@ describe('the way on from a result', () => {
     expect(kinds(resultActions({ mode: 'learn', clean: false, finished: true, full: true, tempoPct: 60, events: [] }))).toEqual(['again', 'plan']);
   });
 
+  it('a low-error learn run with a slip: once more without a wrong key first, the metronome stays on offer', () => {
+    const a = resultActions({ mode: 'learn', wrong: 1, clean: true, finished: true, full: true, tempoPct: 60, progress: prog({ learnDone: true, ladderIdx: 1 }), events: ['learnDone'] });
+    expect(a).toEqual([{ kind: 'again', tempo: 60 }, { kind: 'play', tempo: 70 }, { kind: 'plan' }]);
+  });
+
   it('after a play run: next step, again, slower or back to the plan', () => {
     const base = { mode: 'play' as const, finished: true, full: true, tempoPct: 60 };
     expect(resultActions({ ...base, clean: true, progress: prog({ ladderIdx: 1 }), events: ['cleanRun', 'ladderUp'] })[0]).toEqual({ kind: 'tempo', tempo: 70 });

@@ -112,7 +112,14 @@ namen: markiert
 text: Erst Finger 1–2–3 auf C D E. In der Pause rückt der Daumen aufs F, dann 1–2–3–4–5 auf F G A H C.
 `)}
 
-„Alle C finden“ führt beide Hände weit auseinander; folge einfach den markierten Tasten.
+**„Alle C finden“ – so geht's:**
+
+- Jedes C spielst du mit dem **Mittelfinger (3)** – das ist die kleine 3 über bzw. unter der Note. Die Hand bleibt hier nicht liegen, sie **springt** von C zu C, und mit dem Mittelfinger triffst du am sichersten.
+- Such beim Springen nicht das C, sondern die **Zwillinge**: Blick auf die nächste Zweiergruppe, Mittelfinger links daneben.
+- Spring früh: Auf die „2“ einer Halben loslassen und schon rüber – dann bist du auf der nächsten „1“ da.
+- **c** und **C** sind beide ein C, eine Oktave (acht weiße Tasten) auseinander. Kleiner Buchstabe = höher.
+- Links am Ende: erst eine **Halbe** (hohl, mit Hals – 2 Schläge), zuletzt eine **Ganze** (hohl, ohne Hals – 4 Schläge). Dieselbe Taste, nur länger halten. Lesen musst du das noch nicht – genauer kommt es gleich in „Puls, Viertel, Halbe, Ganze“.
+- Erst im Lernmodus ohne Zeitdruck, bis jeder Sprung ohne Fehlgriff sitzt – dann mit Metronom.
 
 Es geht nicht um Tempo, sondern darum, dass ein Blick auf die schwarzen Tasten reicht, um jede weiße zu benennen.`,
       ['u1-c-finden', 'u1-weisse-tasten'],

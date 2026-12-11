@@ -228,6 +228,7 @@ export const practiceMsg = defineMessages({
     loopWorthwhile: 'Hier lohnt eine Schleife',
     hintsBlocked: (p) => `Fast ohne Fehler – aber ${p.shown}-mal hat die Tastenmarkierung geholfen. Für den ersten Stern: höchstens ${plural('de', num(p, 'limit'), { one: '{n} Hinweis', other: '{n} Hinweise' })}. Erst die Note lesen, dann greifen – oder „Tasten zeigen“ ausschalten.`,
     learnNowPlay: 'Die Töne sitzen. Jetzt im Spielmodus mit Metronom bei {pct} %.',
+    learnAlmost: (p) => plural('de', num(p), { one: 'Fast: ein Ton daneben. Spiel es noch einmal ohne Fehlgriff – dann mit Metronom bei {pct} %.', other: 'Fast: {n} Töne daneben. Spiel es noch einmal ohne Fehlgriff – dann mit Metronom bei {pct} %.' }, p),
     firstStarNeeds: (p) =>
       `Für den ersten Stern: das ganze Stück mit höchstens ${plural('de', num(p, 'keys'), { one: '{n} falschen Taste', other: '{n} falschen Tasten' })}${
         num(p, 'guided') ? '' : ` und höchstens ${plural('de', num(p, 'hints'), { one: '{n} Tastenhinweis', other: '{n} Tastenhinweisen' })}`
@@ -466,6 +467,7 @@ export const practiceMsg = defineMessages({
     hintsBlocked: (p) =>
       `Almost no mistakes – but the key highlight helped ${plural('en', num(p, 'shown'), { one: '{n} time', other: '{n} times' })}. For the first star: at most ${plural('en', num(p, 'limit'), { one: '{n} hint', other: '{n} hints' })}. Read the note first, then play – or switch off “Show keys”.`,
     learnNowPlay: 'You know the notes. Now in play mode with the metronome at {pct}%.',
+    learnAlmost: (p) => plural('en', num(p), { one: 'Almost: one wrong key. Play it once more without a slip – then with the metronome at {pct}%.', other: 'Almost: {n} wrong keys. Play it once more without a slip – then with the metronome at {pct}%.' }, p),
     firstStarNeeds: (p) =>
       `For the first star: the whole piece with at most ${plural('en', num(p, 'keys'), { one: '{n} wrong key', other: '{n} wrong keys' })}${
         num(p, 'guided') ? '' : ` and at most ${plural('en', num(p, 'hints'), { one: '{n} key hint', other: '{n} key hints' })}`

@@ -50,6 +50,8 @@ export type ResultAction =
 
 export interface ResultInput {
   mode: Mode;
+  /** learn mode: wrong keys in the run – with any, playing it once more without a slip comes before the metronome */
+  wrong?: number;
   /** the run counted as clean (play) or low-error and finished (learn) */
   clean: boolean;
   finished: boolean;
@@ -61,12 +63,16 @@ export interface ResultInput {
 }
 
 /** The way on from a result: the first action is the primary one; "back to the plan" is always last. */
-export function resultActions({ mode, clean, finished, full, tempoPct, progress, events }: ResultInput): ResultAction[] {
+export function resultActions({ mode, wrong = 0, clean, finished, full, tempoPct, progress, events }: ResultInput): ResultAction[] {
   const step = progress ? ladderTempo(progress) : tempoPct;
   const acts: ResultAction[] = [];
   const again = { kind: 'again' as const, tempo: tempoPct };
   if (mode === 'learn') {
-    if (finished && clean && full && !events.includes('hintsBlocked')) acts.push({ kind: 'play', tempo: step }, again);
+    if (finished && clean && full && !events.includes('hintsBlocked')) {
+      // a slip or two still counts as low-error, but the keys are not found yet: once more first, the metronome stays on offer
+      if (wrong > 0) acts.push(again, { kind: 'play', tempo: step });
+      else acts.push({ kind: 'play', tempo: step }, again);
+    }
     else acts.push(again);
   } else if (!full) {
     if (events.includes('passageReady')) acts.push({ kind: 'whole', tempo: step }, again);
