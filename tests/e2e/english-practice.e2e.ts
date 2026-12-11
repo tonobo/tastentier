@@ -174,7 +174,8 @@ describe('practice page and trainers in English', () => {
     expect(chips[3]).toMatch(/^\d+ s$/);
     const text = (await result.textContent())!;
     expect(text).toContain('A loop is worthwhile here');
-    expect(text).toMatch(/You know the notes\. Now in play mode with the metronome at \d+%\./);
+    // one slip: once more without a mistake first, the metronome stays on offer
+    expect(text).toMatch(/Almost: one wrong key\. Play it once more without a slip – then with the metronome at \d+%\./);
     expect(text).not.toMatch(GERMAN);
     await expectEnglishPage(page, 'Practice with learn result');
   });
