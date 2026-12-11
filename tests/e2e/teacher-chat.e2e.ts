@@ -119,31 +119,32 @@ describe('teacher chat UI (scripted endpoints)', () => {
     await input.fill('/');
     const popup = page.getByTestId('command-popup');
     await popup.waitFor();
-    expect(await popup.locator('[role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['auswerten', 'woche', 'neu', 'notizen', 'stopp']);
+    expect(await popup.locator('[role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['review', 'weekly', 'new', 'notes', 'stop']);
+    expect(await popup.innerText()).toContain('Wochenrückblick');
     expect(await input.getAttribute('aria-expanded')).toBe('true');
     const selected = () => popup.locator('[aria-selected="true"]').getAttribute('data-command');
-    expect(await selected()).toBe('auswerten');
+    expect(await selected()).toBe('review');
     await input.press('ArrowDown');
-    expect(await selected()).toBe('woche');
+    expect(await selected()).toBe('weekly');
     await input.press('ArrowUp');
     await input.press('ArrowUp');
-    expect(await selected()).toBe('stopp');
-    expect(await input.getAttribute('aria-activedescendant')).toMatch(/-stopp$/);
+    expect(await selected()).toBe('stop');
+    expect(await input.getAttribute('aria-activedescendant')).toMatch(/-stop$/);
     await input.press('Escape');
     expect(await popup.count()).toBe(0);
     // filtering, then Enter runs the weekly review
-    await input.fill('/wo');
+    await input.fill('/we');
     expect(await popup.locator('[role="option"]').count()).toBe(1);
     await input.press('Enter');
     await page.locator('[data-testid="messages"] .msg.user[data-kind="weekly"]').waitFor();
     await idle(page);
     expect(mock.requests.find((r) => r.method === 'POST' && r.path.endsWith('/messages'))?.body).toEqual({ kind: 'weekly' });
-    // /notizen jumps to the teacher's notes
-    await input.fill('/notizen');
+    // /notes jumps to the teacher's notes
+    await input.fill('/notes');
     await input.press('Enter');
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('notes');
     // a typed full command with Enter, too
-    await input.fill('/auswerten');
+    await input.fill('/review');
     await input.press('Enter');
     await page.locator('[data-testid="messages"] .msg.user[data-kind="evaluation"]').waitFor();
     await idle(page);
@@ -164,13 +165,13 @@ describe('teacher chat UI (scripted endpoints)', () => {
     expect(await assistant(page).last().getByTestId('chat-widget').count()).toBe(0);
   });
 
-  it('/stopp stops too', async () => {
+  it('/stop stops too', async () => {
     await fresh();
     const page = nb.page;
     mock.script = heldScript;
     await typeAndSend(page, 'Noch eine lange Antwort');
     await page.locator('[data-testid="teacher-pending"] [data-testid="tool-card"]').waitFor();
-    await typeAndSend(page, '/stopp');
+    await typeAndSend(page, '/stop');
     await page.getByTestId('teacher-stopped').waitFor();
     await idle(page);
   });
@@ -293,10 +294,10 @@ describe('teacher chat UI (scripted endpoints)', () => {
     await page.locator('[data-testid="thread-item"][data-archived="true"]', { hasText: 'Handhaltung' }).waitFor();
     await page.getByTestId('thread-restore').click();
     await expect.poll(() => items.count()).toBe(2);
-    // /neu starts a new chat too
+    // /new starts a new chat too
     await items.filter({ hasText: 'Handhaltung' }).click();
     await page.locator('[data-testid="messages"] .msg.user').first().waitFor();
-    await typeAndSend(page, '/neu');
+    await typeAndSend(page, '/new');
     await expect.poll(() => msgs(page).count()).toBe(0);
     expect(await page.getByTestId('thread-title').textContent()).toBe('Neues Gespräch');
   });
@@ -399,7 +400,11 @@ describe('teacher chat UI (scripted endpoints)', () => {
       expect(await page.getByTestId('thread-new').textContent()).toBe('+ New chat');
       expect(await page.getByTestId('thread-title').textContent()).toBe('New chat');
       await page.getByTestId('chat-input').fill('/');
-      expect(await page.getByTestId('command-popup').innerText()).toContain('Weekly review');
+      const popup = page.getByTestId('command-popup');
+      expect(await popup.innerText()).toContain('Weekly review');
+      // the same command names as in German, only the descriptions are translated
+      expect(await popup.locator('[role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['review', 'weekly', 'new', 'notes', 'stop']);
+      expect(await popup.locator('code').allTextContents()).toEqual(['/review', '/weekly', '/new', '/notes', '/stop']);
       await page.getByTestId('chat-input').fill('');
       mock.script = heldScript;
       await typeAndSend(page, 'Hi');
@@ -479,7 +484,7 @@ describe('teacher chat on a server without threads', () => {
     // one conversation: no chat list
     expect(await page.getByTestId('threads').count()).toBe(0);
     await page.getByTestId('chat-input').fill('/');
-    expect(await page.locator('[data-testid="command-popup"] [role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['auswerten', 'woche', 'notizen', 'stopp']);
+    expect(await page.locator('[data-testid="command-popup"] [role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['review', 'weekly', 'notes', 'stop']);
     await page.getByTestId('chat-input').fill('');
     const before = await assistant(page).count();
     await typeAndSend(page, 'Wo fange ich heute an?');

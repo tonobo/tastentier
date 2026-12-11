@@ -10,7 +10,7 @@ export function matchCommands(input: string): ChatCommand[] {
   return CHAT_COMMANDS.filter((c) => c.startsWith(typed));
 }
 
-/** The command a sent text is ("/woche", " /Stopp "), or null for an ordinary message. */
+/** The command a sent text is ("/weekly", " /Stop "), or null for an ordinary message. */
 export function parseCommand(text: string): ChatCommand | null {
   const m = /^\/(\p{L}+)$/u.exec(text.trim());
   if (!m) return null;

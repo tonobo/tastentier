@@ -42,7 +42,7 @@ const TOOL_LABEL: Record<string, Key> = {
 };
 const DIRECTIVE_TOOLS = ['set_focus', 'set_pace', 'set_tempo_target', 'prescribe_drill', 'pause_new', 'revoke_directive'];
 /** Commands that need threads (a server without them has one conversation). */
-const THREAD_COMMANDS: ChatCommand[] = ['neu'];
+const THREAD_COMMANDS: ChatCommand[] = ['new'];
 const DIRECTIVE_LABEL: Record<Directive['kind'], Key> = { focus: 'directiveFocus', pace: 'directivePace', tempo: 'directiveTempo', drill: 'directiveDrill', pauseNew: 'directivePauseNew' };
 const DRILL_LABEL: Record<string, Key> = { noten: 'drillNoten', rhythmus: 'drillRhythmus', intervalle: 'drillIntervalle', blattspiel: 'drillBlattspiel', gehoer: 'drillGehoer' };
 
@@ -134,13 +134,13 @@ export function TeacherPage() {
     [chat, scrollToEnd],
   );
   const command = (c: ChatCommand) => {
-    if (c === 'auswerten') void send('evaluation');
-    else if (c === 'woche') void send('weekly');
-    else if (c === 'stopp') void chat.stop();
-    else if (c === 'neu') {
+    if (c === 'review') void send('evaluation');
+    else if (c === 'weekly') void send('weekly');
+    else if (c === 'stop') void chat.stop();
+    else if (c === 'new') {
       chat.newThread();
       inputRef.current?.focus();
-    } else if (c === 'notizen') {
+    } else if (c === 'notes') {
       notesRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       notesRef.current?.focus({ preventScroll: true });
     }

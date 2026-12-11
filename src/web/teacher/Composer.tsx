@@ -10,7 +10,7 @@ import { matchCommands, moveSelection, parseCommand } from './commands';
 type T = Translate<typeof teacherMsg.de>;
 
 const COMMAND_TEXT: Record<ChatCommand, keyof typeof teacherMsg.de> = {
-  auswerten: 'cmdAuswerten', woche: 'cmdWoche', neu: 'cmdNeu', notizen: 'cmdNotizen', stopp: 'cmdStopp',
+  review: 'cmdReview', weekly: 'cmdWeekly', new: 'cmdNew', notes: 'cmdNotes', stop: 'cmdStop',
 };
 
 export interface ComposerProps {

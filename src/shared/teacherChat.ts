@@ -116,6 +116,9 @@ export type RunEvent = { seq: number; runId: RunId } & (
   | { type: 'run_done'; status: Exclude<RunStatus, 'queued' | 'running'>; message: ChatMessage | null; error?: { code: string; message: string } }
 );
 
-/** Slash commands of the composer. `/neu` and `/notizen` are handled by the client. */
-export const CHAT_COMMANDS = ['auswerten', 'woche', 'neu', 'notizen', 'stopp'] as const;
+/**
+ * Slash commands of the composer. The names are identifiers, English and the same in every UI language (only
+ * their descriptions are translated). `/new` and `/notes` are handled by the client.
+ */
+export const CHAT_COMMANDS = ['review', 'weekly', 'new', 'notes', 'stop'] as const;
 export type ChatCommand = (typeof CHAT_COMMANDS)[number];

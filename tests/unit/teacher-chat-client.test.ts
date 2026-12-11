@@ -41,21 +41,28 @@ describe('SSE parser', () => {
 
 describe('slash commands', () => {
   it('offers the commands that start with what is typed', () => {
-    expect(matchCommands('/')).toEqual(['auswerten', 'woche', 'neu', 'notizen', 'stopp']);
-    expect(matchCommands('/n')).toEqual(['neu', 'notizen']);
-    expect(matchCommands('/NO')).toEqual(['notizen']);
+    expect(matchCommands('/')).toEqual(['review', 'weekly', 'new', 'notes', 'stop']);
+    expect(matchCommands('/n')).toEqual(['new', 'notes']);
+    expect(matchCommands('/NO')).toEqual(['notes']);
     expect(matchCommands('/x')).toEqual([]);
-    expect(matchCommands('/woche bitte')).toEqual([]);
+    expect(matchCommands('/weekly please')).toEqual([]);
     expect(matchCommands('Hallo /')).toEqual([]);
     expect(matchCommands('')).toEqual([]);
   });
 
+  it('command names are English identifiers; the old German names are ordinary messages', () => {
+    for (const old of ['/auswerten', '/woche', '/neu', '/notizen', '/stopp']) {
+      expect(parseCommand(old), old).toBeNull();
+      expect(matchCommands(old), old).toEqual([]);
+    }
+  });
+
   it('recognises a sent command, everything else is a message', () => {
-    expect(parseCommand('/woche')).toBe('woche');
-    expect(parseCommand('  /Stopp ')).toBe('stopp');
-    expect(parseCommand('/wo')).toBeNull();
-    expect(parseCommand('/woche und mehr')).toBeNull();
-    expect(parseCommand('woche')).toBeNull();
+    expect(parseCommand('/weekly')).toBe('weekly');
+    expect(parseCommand('  /Stop ')).toBe('stop');
+    expect(parseCommand('/we')).toBeNull();
+    expect(parseCommand('/weekly and more')).toBeNull();
+    expect(parseCommand('weekly')).toBeNull();
   });
 
   it('arrow keys wrap around', () => {
