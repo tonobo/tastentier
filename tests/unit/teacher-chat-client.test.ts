@@ -41,7 +41,7 @@ describe('SSE parser', () => {
 
 describe('slash commands', () => {
   it('offers the commands that start with what is typed', () => {
-    expect(matchCommands('/')).toEqual(['review', 'weekly', 'new', 'notes', 'stop']);
+    expect(matchCommands('/')).toEqual(['review', 'weekly', 'new', 'notes', 'stop', 'model']);
     expect(matchCommands('/n')).toEqual(['new', 'notes']);
     expect(matchCommands('/NO')).toEqual(['notes']);
     expect(matchCommands('/x')).toEqual([]);

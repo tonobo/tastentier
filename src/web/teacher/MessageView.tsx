@@ -6,6 +6,7 @@ import type { ChatBlock, ChatMessage } from '../../shared/teacherChat';
 import { SafeMarkdown } from '../components/bits';
 import type { Translate } from '../../shared/i18n/core';
 import type { teacherMsg } from '../pages/Teacher.i18n';
+import { MessageImages } from './Attachments';
 import { ChatWidgetView } from './widgets';
 
 type T = Translate<typeof teacherMsg.de>;
@@ -78,11 +79,12 @@ export function Blocks({ blocks, t, streaming = false }: { blocks: ChatBlock[]; 
   );
 }
 
-export function MessageView({ m, t, children }: { m: ChatMessage; t: T; children?: React.ReactNode }) {
+export function MessageView({ m, t, children, modelName }: { m: ChatMessage; t: T; children?: React.ReactNode; modelName?: (id: string) => string }) {
   if (m.role === 'user')
     return (
       <div className={`msg user${m.queued ? ' queued' : ''}`} data-id={m.id} data-role="user" data-kind={m.kind} data-queued={m.queued ? 'true' : undefined}>
-        <p>{m.content}</p>
+        {m.attachments?.length ? <MessageImages attachments={m.attachments} t={t} /> : null}
+        {m.content && <p>{m.content}</p>}
         {children}
       </div>
     );
@@ -90,6 +92,7 @@ export function MessageView({ m, t, children }: { m: ChatMessage; t: T; children
     <div className="msg assistant" data-id={m.id} data-role="assistant" data-kind={m.kind} data-tools={m.tools.join(',')}>
       <Blocks blocks={m.blocks} t={t} />
       {children}
+      {m.model && <p className="msg-model" data-testid="msg-model" data-model={m.model}>{t('modelUsed', { model: modelName ? modelName(m.model) : m.model })}</p>}
     </div>
   );
 }

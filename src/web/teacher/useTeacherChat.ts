@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../api';
-import type { ChatKind, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
+import type { ChatEffort, ChatKind, ChatModels, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
 import { applyRunEvent, emptyChat, hasGap, isTerminal, loadMessages, openRuns, registerRun, watchRun, type ChatState } from './chatState';
 import { followRun } from './follow';
 import type { ChatTransport } from './transport';
@@ -12,7 +12,12 @@ const STORAGE_KEY = 'tastentier.teacher.thread';
 
 export interface SendError {
   message: string;
-  request: { kind: ChatKind; message?: string };
+  request: { kind: ChatKind; message?: string; attachmentIds?: string[] };
+}
+
+export interface ModelChoice {
+  model: string | null;
+  effort: ChatEffort | null;
 }
 
 export interface TeacherChat {
@@ -25,7 +30,14 @@ export interface TeacherChat {
   loadingMessages: boolean;
   sending: boolean;
   sendError: SendError | null;
-  send: (kind: ChatKind, message?: string) => Promise<boolean>;
+  send: (kind: ChatKind, message?: string, attachmentIds?: string[]) => Promise<boolean>;
+  /** what the server offers to choose from (null: no choice) */
+  models: ChatModels | null;
+  /** model and effort for the next message of the open chat */
+  choice: ModelChoice;
+  setChoice: (c: ModelChoice) => Promise<void>;
+  /** images can be sent */
+  canAttach: boolean;
   stop: (runId?: RunId) => Promise<void>;
   newThread: () => void;
   selectThread: (id: ThreadId) => void;
@@ -59,6 +71,12 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
   const [loadingMessages, setLoadingMessages] = useState(true);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<SendError | null>(null);
+  const [models, setModels] = useState<ChatModels | null>(null);
+  const [canAttach, setCanAttach] = useState(false);
+  /** a choice made before the chat exists (new chat): set on the thread when the first message creates it */
+  const [pendingChoice, setPendingChoice] = useState<ModelChoice>({ model: null, effort: null });
+  const pendingRef = useRef(pendingChoice);
+  pendingRef.current = pendingChoice;
   const transportRef = useRef<ChatTransport | null>(null);
   // the chat state lives in a ref so stream callbacks always see the latest version; render reads the copy
   const chatRef = useRef<ChatState>(emptyChat());
@@ -162,6 +180,8 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
       .then(async (tr) => {
         if (!alive) return;
         transportRef.current = tr;
+        setCanAttach(tr.attachments);
+        void tr.models().then((m) => alive && setModels(m));
         const list = (await tr.listThreads().catch(() => [] as ChatThread[])).slice().sort(byUpdated);
         if (!alive) return;
         setThreads(list);
@@ -185,7 +205,7 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
   }, []);
 
   const send = useCallback(
-    async (kind: ChatKind, message?: string): Promise<boolean> => {
+    async (kind: ChatKind, message?: string, attachmentIds?: string[]): Promise<boolean> => {
       const tr = transportRef.current;
       if (!tr) return false;
       setSending(true);
@@ -193,19 +213,21 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
       try {
         let id = currentRef.current;
         if (!id) {
-          const thread = await tr.createThread();
+          let thread = await tr.createThread();
+          const pick = pendingRef.current;
+          if (pick.model || pick.effort) thread = await tr.updateThread(thread.id, { model: pick.model, effort: pick.effort }).catch(() => thread);
           setThreads((ts) => [thread, ...ts.filter((t) => t.id !== thread.id)]);
           await open(thread.id, [thread]);
           id = thread.id;
         }
-        const { runId, userMessage } = await tr.send(id, kind, message);
+        const { runId, userMessage } = await tr.send(id, kind, message, attachmentIds);
         if (currentRef.current !== id) return true;
-        update((s) => registerRun(s, runId, userMessage, { kind, ...(message !== undefined ? { message } : {}) }));
+        update((s) => registerRun(s, runId, userMessage, { kind, ...(message !== undefined ? { message } : {}), ...(attachmentIds?.length ? { attachmentIds } : {}) }));
         follow(runId);
         void refreshThreads();
         return true;
       } catch (e) {
-        setSendError({ message: e instanceof ApiError ? e.message : String(e), request: { kind, ...(message !== undefined ? { message } : {}) } });
+        setSendError({ message: e instanceof ApiError ? e.message : String(e), request: { kind, ...(message !== undefined ? { message } : {}), ...(attachmentIds?.length ? { attachmentIds } : {}) } });
         return false;
       } finally {
         setSending(false);
@@ -252,9 +274,20 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
   );
 
   const current = useMemo(() => threads.find((t) => t.id === currentId) ?? null, [threads, currentId]);
+  const choice = useMemo<ModelChoice>(() => (current ? { model: current.model ?? null, effort: current.effort ?? null } : pendingChoice), [current, pendingChoice]);
+
+  const setChoice = useCallback(async (c: ModelChoice) => {
+    const tr = transportRef.current;
+    const id = currentRef.current;
+    if (!tr || !id) return setPendingChoice(c);
+    // shown at once; the server's answer is the truth
+    setThreads((ts) => ts.map((x) => (x.id === id ? { ...x, ...c } : x)));
+    const t = await tr.updateThread(id, { model: c.model, effort: c.effort });
+    setThreads((ts) => ts.map((x) => (x.id === id ? { ...x, ...t } : x)));
+  }, []);
 
   return {
     mode, threads, currentId, current, chat, loadingMessages, sending, sendError,
-    send, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
+    send, models, choice, setChoice, canAttach, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
   };
 }

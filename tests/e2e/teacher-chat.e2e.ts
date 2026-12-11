@@ -50,10 +50,53 @@ async function typeAndSend(page: Page, text: string) {
 }
 
 /** The default answer, held after its tool card until the test releases it. */
-const heldScript = (kind: Parameters<typeof defaultScript>[0], text: string): Step[] => {
-  const s = defaultScript(kind, text);
+const heldScript = (kind: Parameters<typeof defaultScript>[0], text: string, ctx?: Parameters<typeof defaultScript>[2]): Step[] => {
+  const s = defaultScript(kind, text, ctx);
   return [...s.slice(0, 7), { type: 'hold' }, ...s.slice(7)];
 };
+
+
+/** Make a PNG in the page and paste it into the message box like a screenshot (Ctrl+V). */
+async function pastePng(page: Page, width: number, height: number, name = 'Bildschirmfoto.png') {
+  await page.getByTestId('chat-input').evaluate(
+    async (el, { width, height, name }) => {
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#2b6';
+      g.fillRect(0, 0, width, height);
+      g.fillStyle = '#fff';
+      g.fillRect(width / 4, height / 4, width / 2, height / 2);
+      const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], name, { type: 'image/png' }));
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    },
+    { width, height, name },
+  );
+}
+
+/** Drop files onto the chat card (made in the page: PNGs of the given sizes, plus text files). */
+async function dropFiles(page: Page, files: ({ png: [number, number] } | { text: string })[]) {
+  await page.locator('section.chat').evaluate(async (el, files) => {
+    const dt = new DataTransfer();
+    let i = 0;
+    for (const f of files) {
+      i++;
+      if ('text' in f) {
+        dt.items.add(new File([f.text], `notiz${i}.txt`, { type: 'text/plain' }));
+        continue;
+      }
+      const c = document.createElement('canvas');
+      [c.width, c.height] = f.png;
+      c.getContext('2d')!.fillRect(0, 0, 10, 10);
+      const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'));
+      dt.items.add(new File([blob], `foto${i}.png`, { type: 'image/png' }));
+    }
+    for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, files);
+}
 
 describe('teacher chat UI (scripted endpoints)', () => {
   let mock: TeacherMock;
@@ -119,7 +162,7 @@ describe('teacher chat UI (scripted endpoints)', () => {
     await input.fill('/');
     const popup = page.getByTestId('command-popup');
     await popup.waitFor();
-    expect(await popup.locator('[role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['review', 'weekly', 'new', 'notes', 'stop']);
+    expect(await popup.locator('[role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['review', 'weekly', 'new', 'notes', 'stop', 'model']);
     expect(await popup.innerText()).toContain('Wochenrückblick');
     expect(await input.getAttribute('aria-expanded')).toBe('true');
     const selected = () => popup.locator('[aria-selected="true"]').getAttribute('data-command');
@@ -127,6 +170,8 @@ describe('teacher chat UI (scripted endpoints)', () => {
     await input.press('ArrowDown');
     expect(await selected()).toBe('weekly');
     await input.press('ArrowUp');
+    await input.press('ArrowUp');
+    expect(await selected()).toBe('model');
     await input.press('ArrowUp');
     expect(await selected()).toBe('stop');
     expect(await input.getAttribute('aria-activedescendant')).toMatch(/-stop$/);
@@ -340,6 +385,116 @@ describe('teacher chat UI (scripted endpoints)', () => {
     expect(await page.getByTestId('new-messages').count()).toBe(0);
   });
 
+  it('images: a pasted screenshot is scaled, uploaded with progress, sent without text and opens large', async () => {
+    await fresh();
+    const page = nb.page;
+    await pastePng(page, 3000, 1200);
+    const item = page.getByTestId('attach-item');
+    await waitAttr(page, 'attach-item', 'data-status', (v) => v === 'done');
+    expect(await item.count()).toBe(1);
+    // scaled to 2000 px on the long edge, still PNG (a screenshot under 5 MB), name kept
+    const upload = mock.requests.find((r) => r.path === '/teacher/attachments')!.body as { mime: string; width: number; height: number; name: string };
+    expect(upload).toMatchObject({ mime: 'image/png', width: 2000, height: 800, name: 'Bildschirmfoto.png' });
+    // an image alone is a message: Enter with an empty box sends it
+    expect(await page.getByTestId('chat-send').isEnabled()).toBe(true);
+    await page.getByTestId('chat-input').press('Enter');
+    const sent = page.locator('[data-testid="messages"] .msg.user [data-testid="msg-image"] img');
+    await sent.waitFor();
+    await expect.poll(() => sent.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2000);
+    expect(await page.getByTestId('attach-tray').count()).toBe(0);
+    const post = mock.requests.find((r) => r.method === 'POST' && r.path.endsWith('/messages'))!.body as { kind: string; message?: string; attachmentIds: string[] };
+    expect(post.kind).toBe('chat');
+    expect(post.message).toBeUndefined();
+    expect(post.attachmentIds).toHaveLength(1);
+    await idle(page);
+    expect(await assistant(page).last().innerText()).toContain('1 Bild angesehen');
+    // the lightbox: opens on click, Escape closes it, the focus goes back to the thumbnail
+    await page.getByTestId('msg-image').click();
+    const box = page.getByTestId('lightbox');
+    await box.waitFor();
+    expect(await box.evaluate((d: HTMLDialogElement) => d.open)).toBe(true);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('lightbox-close');
+    await page.keyboard.press('Escape');
+    await box.waitFor({ state: 'detached' });
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('msg-image');
+    // a reload shows the stored images again
+    await page.reload();
+    await waitAttr(page, 'messages', 'data-loading', (v) => v === 'false');
+    await page.locator('[data-testid="msg-image"] img').waitFor();
+  });
+
+  it('images: drop onto the chat, only images, at most four, remove with ✕, send with text', async () => {
+    await fresh();
+    const page = nb.page;
+    await dropFiles(page, [{ png: [400, 300] }, { text: 'kein Bild' }, { png: [300, 400] }]);
+    await expect.poll(() => page.locator('[data-testid="attach-item"][data-status="done"]').count()).toBe(2);
+    expect(await page.getByTestId('attach-note').innerText()).toContain('Nur Bilder');
+    await page.getByTestId('attach-remove').first().click();
+    expect(await page.getByTestId('attach-item').count()).toBe(1);
+    await dropFiles(page, [{ png: [50, 50] }, { png: [60, 60] }, { png: [70, 70] }, { png: [80, 80] }]);
+    await expect.poll(() => page.locator('[data-testid="attach-item"][data-status="done"]').count()).toBe(4);
+    expect(await page.getByTestId('attach-note').innerText()).toContain('Höchstens 4 Bilder');
+    // the attach button is there for picking files (and the camera on phones)
+    expect(await page.getByTestId('attach-input').getAttribute('accept')).toBe('image/*');
+    await typeAndSend(page, 'Sind das die richtigen Tasten?');
+    await page.locator('[data-testid="messages"] .msg.user', { hasText: 'Sind das die richtigen Tasten?' }).waitFor();
+    expect(await page.locator('[data-testid="messages"] .msg.user [data-testid="msg-image"]').count()).toBe(4);
+    await idle(page);
+    expect(await assistant(page).last().innerText()).toContain('4 Bilder angesehen');
+  });
+
+  it('model: the picker shows the model and effort, a change applies to the next answer, /model opens it', async () => {
+    await fresh((m) => m.seedThread('Bisheriger Verlauf', [{ role: 'user', text: 'Hallo' }]));
+    const page = nb.page;
+    const button = page.getByTestId('model-button');
+    expect(await button.innerText()).toMatch(/Sonnet\s*· mittel/);
+    await button.click();
+    const panel = page.getByTestId('model-panel');
+    await panel.waitFor();
+    expect(await panel.innerText()).toContain('Am gründlichsten');
+    // keyboard: the checked model has the focus, arrows move the choice
+    expect(await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value)).toBe('claude-sonnet-test');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => mock.requests.filter((r) => r.method === 'PATCH').map((r) => r.body)).toEqual([{ model: 'claude-opus-test', effort: null }]);
+    await panel.locator('[data-effort="high"]').click();
+    await expect.poll(() => mock.requests.filter((r) => r.method === 'PATCH').length).toBe(2);
+    expect(mock.requests.filter((r) => r.method === 'PATCH')[1]!.body).toEqual({ model: 'claude-opus-test', effort: 'high' });
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached' });
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('model-button');
+    expect(await button.innerText()).toMatch(/Opus\s*· gründlich/);
+    await typeAndSend(page, 'Was ist ein Akkord?');
+    await idle(page);
+    const tag = assistant(page).last().getByTestId('msg-model');
+    expect(await tag.getAttribute('data-model')).toBe('claude-opus-test');
+    expect(await tag.textContent()).toBe('Geschrieben von Opus');
+    await typeAndSend(page, '/model');
+    await panel.waitFor();
+    await page.keyboard.press('Escape');
+  });
+
+  it('model: chosen in a new chat, it is set on the chat the first message creates', async () => {
+    await fresh();
+    const page = nb.page;
+    await page.getByTestId('model-button').click();
+    await page.locator('[data-testid="model-panel"] [data-model="claude-opus-test"]').click();
+    await page.keyboard.press('Escape');
+    expect(await page.getByTestId('model-button').innerText()).toContain('Opus');
+    await typeAndSend(page, 'Hallo');
+    await idle(page);
+    expect(mock.requests.filter((r) => r.method === 'PATCH').map((r) => r.body)).toEqual([{ model: 'claude-opus-test', effort: null }]);
+    expect(await assistant(page).last().getByTestId('msg-model').getAttribute('data-model')).toBe('claude-opus-test');
+  });
+
+  it('model: without a choice from the server there is no picker and no /model', async () => {
+    await fresh((m) => (m.models = null));
+    const page = nb.page;
+    expect(await page.getByTestId('model-picker').count()).toBe(0);
+    await page.getByTestId('chat-input').fill('/m');
+    expect(await page.getByTestId('command-popup').count()).toBe(0);
+    await page.getByTestId('chat-input').fill('');
+  });
+
   it('phone: the chat list is a drawer, the page does not scroll sideways, sending works', async () => {
     const phone = await openNotebook(server.url, { sub: `e2e-chat-phone-${randomUUID()}`, name: 'Phone' }, { midi: false, viewport: { width: 390, height: 844 }, mobile: true });
     try {
@@ -403,8 +558,8 @@ describe('teacher chat UI (scripted endpoints)', () => {
       const popup = page.getByTestId('command-popup');
       expect(await popup.innerText()).toContain('Weekly review');
       // the same command names as in German, only the descriptions are translated
-      expect(await popup.locator('[role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['review', 'weekly', 'new', 'notes', 'stop']);
-      expect(await popup.locator('code').allTextContents()).toEqual(['/review', '/weekly', '/new', '/notes', '/stop']);
+      expect(await popup.locator('[role="option"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-command')))).toEqual(['review', 'weekly', 'new', 'notes', 'stop', 'model']);
+      expect(await popup.locator('code').allTextContents()).toEqual(['/review', '/weekly', '/new', '/notes', '/stop', '/model']);
       await page.getByTestId('chat-input').fill('');
       mock.script = heldScript;
       await typeAndSend(page, 'Hi');
@@ -452,6 +607,40 @@ describe('teacher chat on the server engine (TEACHER_STUB)', () => {
     await practice.locator('a, button').first().click();
     await page.waitForURL(/\/ueben\//);
     expect(page.url()).toMatch(/\/ueben\//);
+  });
+
+  it('[engine] a pasted screenshot reaches the teacher: the stub answer names "1 Bild"', async (ctx) => {
+    needEngine(ctx.skip);
+    const page = nb.page;
+    await nb.context.unrouteAll({ behavior: 'ignoreErrors' });
+    await openChat(page);
+    await page.getByTestId('thread-new').click();
+    await pastePng(page, 1200, 800);
+    await waitAttr(page, 'attach-item', 'data-status', (v) => v === 'done');
+    await typeAndSend(page, 'Schau mal');
+    await page.locator('[data-testid="messages"] .msg.user [data-testid="msg-image"] img').waitFor();
+    await idle(page);
+    expect(await assistant(page).last().innerText()).toContain('1 Bild');
+    await expect.poll(() => page.locator('[data-testid="msg-image"] img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  });
+
+  it('[engine] switching the model: the stub answer names the model id and carries its tag', async (ctx) => {
+    needEngine(ctx.skip);
+    const page = nb.page;
+    await openChat(page);
+    await page.getByTestId('thread-new').click();
+    const picker = page.getByTestId('model-picker');
+    if (!(await picker.count())) ctx.skip();
+    await page.getByTestId('model-button').click();
+    const other = page.locator('[data-testid="model-panel"] .model-option:not(.current)').first();
+    const id = (await other.getAttribute('data-model'))!;
+    await other.click();
+    await page.keyboard.press('Escape');
+    await typeAndSend(page, 'Welches Modell bist du?');
+    await idle(page);
+    const answer = assistant(page).last();
+    expect(await answer.innerText()).toContain(id);
+    expect(await answer.getByTestId('msg-model').getAttribute('data-model')).toBe(id);
   });
 
   it('[engine] reload mid-run reattaches; queue; stop', async (ctx) => {

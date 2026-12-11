@@ -4,16 +4,22 @@
 // it turns that stream into RunEvents and keeps them in memory, so the UI has one code path.
 
 import { api, ApiError, type TeacherStreamEvent } from '../api';
-import type { ChatBlock, ChatKind, ChatMessage, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
+import type { ChatBlock, ChatEffort, ChatKind, ChatMessage, ChatModels, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
 import { normalizeMessage } from './chatState';
+
+export type ThreadPatch = { title?: string; archived?: boolean; model?: string | null; effort?: ChatEffort | null };
 
 export interface ChatTransport {
   kind: 'threads' | 'legacy';
   listThreads(): Promise<ChatThread[]>;
   createThread(): Promise<ChatThread>;
-  updateThread(id: ThreadId, patch: { title?: string; archived?: boolean }): Promise<ChatThread>;
+  updateThread(id: ThreadId, patch: ThreadPatch): Promise<ChatThread>;
   messages(threadId: ThreadId): Promise<ChatMessage[]>;
-  send(threadId: ThreadId, kind: ChatKind, message?: string): Promise<{ runId: RunId; userMessage: ChatMessage }>;
+  send(threadId: ThreadId, kind: ChatKind, message?: string, attachmentIds?: string[]): Promise<{ runId: RunId; userMessage: ChatMessage }>;
+  /** models the learner can pick; null: the server offers no choice */
+  models(): Promise<ChatModels | null>;
+  /** images can be sent with a message */
+  attachments: boolean;
   /** replay after `after`, then live; resolves when the stream closes, rejects on errors (ApiError) */
   events(runId: RunId, after: number, onEvent: (e: RunEvent) => void, signal: AbortSignal): Promise<void>;
   stop(runId: RunId): Promise<void>;
@@ -25,12 +31,14 @@ export const threadTransport: ChatTransport = {
   createThread: async () => (await api.createTeacherThread()).thread,
   updateThread: async (id, patch) => (await api.updateTeacherThread(id, patch)).thread,
   messages: async (id) => (await api.threadMessages(id)).messages.map((m) => normalizeMessage(m, id)),
-  send: async (id, kind, message) => {
-    const r = await api.sendThreadMessage(id, kind, message);
+  send: async (id, kind, message, attachmentIds) => {
+    const r = await api.sendThreadMessage(id, kind, message, attachmentIds);
     return { runId: r.runId, userMessage: normalizeMessage(r.userMessage, id) };
   },
   events: (runId, after, onEvent, signal) => api.runEvents(runId, after, onEvent, signal),
   stop: (runId) => api.stopRun(runId),
+  models: () => api.teacherModels().catch(() => null),
+  attachments: true,
 };
 
 /** Is the harness there? A server without it answers 404 for the thread list. */
@@ -152,7 +160,9 @@ export function createLegacyTransport(opts: { toolLabel?: (name: string) => stri
 
   return {
     kind: 'legacy',
-    listThreads: async () => [{ id: LEGACY_THREAD, title: '', createdAt: '', updatedAt: '', archived: false, activeRunId: null }],
+    attachments: false,
+    models: async () => null,
+    listThreads: async () => [{ id: LEGACY_THREAD, title: '', createdAt: '', updatedAt: '', archived: false, activeRunId: null, model: null, effort: null }],
     createThread: async () => {
       throw new ApiError(404, 'not_found', '');
     },

@@ -177,7 +177,6 @@
   .teacher .thread-item { min-height: 44px; }
 }
 @media (max-width: 720px) {
-  .teacher .composer { flex-wrap: wrap; }
   .teacher .composer-buttons { margin-left: auto; }
   /* the stop button is its square: the text box keeps its width */
   .teacher [data-testid="chat-stop"] { font-size: 0; gap: 0; min-width: 44px; justify-content: center; }
@@ -193,4 +192,83 @@
 @media (prefers-reduced-motion: reduce) {
   .teacher .tool-spinner { animation: none; }
   .teacher .threads { transition: none; }
+}
+
+/* ---------- composer layout: images on top, text box with send/stop, a bar with image and model choice */
+.teacher .composer { flex-direction: column; align-items: stretch; gap: 0.45rem; }
+.teacher .composer-row { display: flex; gap: 0.6rem; align-items: flex-end; }
+.teacher .composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.teacher .attach-button { display: inline-flex; align-items: center; gap: 0.35rem; }
+
+/* images waiting to be sent */
+.teacher .attach-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.teacher .attach-item { position: relative; width: 4.5rem; height: 4.5rem; border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
+.teacher .attach-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.teacher .attach-item.preparing img, .teacher .attach-item.uploading img { opacity: 0.6; }
+.teacher .attach-item.error { border-color: var(--bad); }
+.teacher .attach-progress { position: absolute; left: 0.3rem; right: 0.3rem; bottom: 0.3rem; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.25); overflow: hidden; }
+.teacher .attach-progress i { display: block; height: 100%; background: var(--accent); transition: width 0.15s; }
+.teacher .attach-error { position: absolute; inset: auto 0 0 0; padding: 0.1rem 0.2rem; font-size: 0.65rem; line-height: 1.2; color: #fff; background: var(--bad); }
+.teacher .attach-remove {
+  position: absolute; top: 0.15rem; right: 0.15rem; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; cursor: pointer;
+  border: 0; border-radius: 50%; font-size: 0.75rem; color: #fff; background: rgba(0, 0, 0, 0.6);
+}
+.teacher .attach-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.teacher .attach-note { margin: 0.3rem 0 0; }
+
+/* images of a sent message */
+.teacher .msg-images { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; margin-bottom: 0.4rem; }
+.teacher .msg-images:last-child { margin-bottom: 0; }
+.teacher .msg-image { padding: 0; border: 0; border-radius: 8px; overflow: hidden; cursor: zoom-in; background: rgba(255, 255, 255, 0.2); }
+.teacher .msg-image img { display: block; width: auto; height: auto; max-width: 11rem; max-height: 8rem; object-fit: cover; }
+.teacher .msg-image:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.lightbox { max-width: 96vw; max-height: 92vh; padding: 0.6rem; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.lightbox::backdrop { background: rgba(0, 0, 0, 0.7); }
+.lightbox img { display: block; max-width: calc(96vw - 1.2rem); max-height: calc(92vh - 4rem); object-fit: contain; margin: 0 auto; }
+.lightbox .lightbox-close { display: block; margin: 0.5rem auto 0; }
+
+/* dropping an image onto the chat */
+.teacher .chat.dragging { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.teacher .drop-overlay {
+  position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; pointer-events: none; border-radius: var(--radius);
+  font-weight: 650; color: var(--accent-strong); background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+
+/* model and effort */
+.teacher .model-picker { position: relative; margin-left: auto; }
+.teacher .model-button {
+  display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer; font: inherit; font-size: 0.82rem; color: var(--ink-2);
+  background: transparent; border: 1px solid var(--border); border-radius: 999px; padding: 0.3rem 0.75rem;
+}
+.teacher .model-button:hover, .teacher .model-button[aria-expanded='true'] { color: var(--ink); border-color: var(--ink-3); }
+.teacher .model-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.teacher .model-effort { color: var(--ink-3); }
+.teacher .model-caret { font-size: 0.7rem; }
+.teacher .model-panel {
+  position: absolute; right: 0; bottom: calc(100% + 0.4rem); z-index: 25; width: min(22rem, calc(100vw - 2rem)); padding: 0.7rem;
+  display: grid; gap: 0.6rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow);
+}
+.teacher .model-panel fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
+.teacher .model-panel legend { font-size: 0.78rem; font-weight: 650; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 0.2rem; }
+.teacher .model-option { display: flex; gap: 0.55rem; align-items: flex-start; padding: 0.4rem 0.5rem; border-radius: 8px; cursor: pointer; }
+.teacher .model-option.current { background: var(--accent-soft); }
+.teacher .model-option input { margin-top: 0.25rem; accent-color: var(--accent); }
+.teacher .model-option strong { display: block; font-size: 0.9rem; }
+.teacher .model-desc { display: block; font-size: 0.8rem; color: var(--ink-3); }
+.teacher .effort-options { display: flex; gap: 0.3rem; }
+.teacher .effort-options label { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.3rem; padding: 0.35rem 0.4rem; font-size: 0.85rem; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.teacher .effort-options label.current { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.teacher .effort-options input { accent-color: var(--accent); margin: 0; }
+.teacher .model-note { margin: 0; }
+.teacher .model-panel > .btn { justify-self: end; }
+.teacher .msg-model { margin: 0.4rem 0 0 !important; font-size: 0.72rem; color: var(--ink-3); }
+
+@media (pointer: coarse) {
+  .teacher .model-button, .teacher .attach-button { min-height: 44px; }
+  .teacher .model-option, .teacher .effort-options label { min-height: 44px; }
+  .teacher .attach-remove { width: 2rem; height: 2rem; }
+}
+@media (max-width: 720px) {
+  .teacher .composer-row { flex-wrap: nowrap; }
+  .teacher .model-panel { position: fixed; left: 0.6rem; right: 0.6rem; bottom: calc(var(--tabbar-h, 4rem) + 7rem); width: auto; }
 }

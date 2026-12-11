@@ -7,7 +7,7 @@ import type { AppState, AttemptInput, AttemptListItem, AttemptOutcome, CustomSco
 import { consumeReported } from './lib/activeTime';
 import type { ChatMessage, TeacherKind } from '../server/teacher/routes';
 import type { RawEvent } from '../shared/midi';
-import type { ChatKind, ChatMessage as ThreadMessage, ChatThread, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
+import type { ChatAttachment, ChatEffort, ChatKind, ChatMessage as ThreadMessage, ChatModels, ChatThread, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
 import { createSseParser } from './teacher/sse';
 import type { Coach, ProfileHistoryPoint } from '../server/adaptive';
 import type { CheckpointState } from '../server/teacher/checkpoint';
@@ -35,7 +35,7 @@ export type { AutoStatus, CheckpointState, Coach, Directive, Feedback, LearnerPr
 
 export type { AppState, AttemptOutcome, AttemptListItem, CustomScore, DrillInput, DrillOutcome, LearnResult, TrainerInsights, MilestoneRow, Statistics, ChatMessage, TeacherKind };
 
-export type { ChatKind, ChatThread, RunEvent, RunId, ThreadId, ThreadMessage };
+export type { ChatAttachment, ChatEffort, ChatKind, ChatModels, ChatThread, RunEvent, RunId, ThreadId, ThreadMessage };
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -152,10 +152,46 @@ export const api = {
   // ---- teacher chat harness: threads and detached runs (protocol in src/shared/teacherChat.ts)
   teacherThreads: () => request<{ threads: ChatThread[] }>('GET', '/teacher/threads'),
   createTeacherThread: (title?: string) => request<{ thread: ChatThread }>('POST', '/teacher/threads', title ? { title } : {}),
-  updateTeacherThread: (id: ThreadId, patch: { title?: string; archived?: boolean }) => request<{ thread: ChatThread }>('PATCH', `/teacher/threads/${encodeURIComponent(id)}`, patch),
+  updateTeacherThread: (id: ThreadId, patch: { title?: string; archived?: boolean; model?: string | null; effort?: ChatEffort | null }) => request<{ thread: ChatThread }>('PATCH', `/teacher/threads/${encodeURIComponent(id)}`, patch),
   threadMessages: (id: ThreadId) => request<{ messages: ThreadMessage[] }>('GET', `/teacher/threads/${encodeURIComponent(id)}/messages`),
-  sendThreadMessage: (id: ThreadId, kind: ChatKind, message?: string) =>
-    request<{ runId: RunId; userMessage: ThreadMessage }>('POST', `/teacher/threads/${encodeURIComponent(id)}/messages`, message !== undefined ? { kind, message } : { kind }),
+  sendThreadMessage: (id: ThreadId, kind: ChatKind, message?: string, attachmentIds?: string[]) =>
+    request<{ runId: RunId; userMessage: ThreadMessage }>('POST', `/teacher/threads/${encodeURIComponent(id)}/messages`, {
+      kind,
+      ...(message !== undefined ? { message } : {}),
+      ...(attachmentIds?.length ? { attachmentIds } : {}),
+    }),
+  teacherModels: () => request<ChatModels>('GET', '/teacher/models'),
+  attachmentUrl: (id: string) => `/api/teacher/attachments/${encodeURIComponent(id)}`,
+
+  /** Upload one image (raw body), reporting progress 0..1. XHR because fetch cannot report upload progress. */
+  uploadAttachment(blob: Blob, mime: string, name: string, onProgress?: (p: number) => void, signal?: AbortSignal): Promise<ChatAttachment> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/teacher/attachments');
+      for (const [k, v] of Object.entries(baseHeaders())) xhr.setRequestHeader(k, v);
+      xhr.setRequestHeader('content-type', mime);
+      // header values must be ASCII: the name travels URI-encoded
+      xhr.setRequestHeader('x-filename', encodeURIComponent(name));
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+      xhr.onload = () => {
+        let data: { error?: string; message?: string } & Partial<ChatAttachment> = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          /* not JSON */
+        }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data as ChatAttachment);
+        else {
+          if (xhr.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+          reject(new ApiError(xhr.status, data.error ?? 'error', data.message ?? t('httpError', { status: xhr.status })));
+        }
+      };
+      xhr.onerror = () => reject(new ApiError(0, 'network', t('noConnection')));
+      xhr.onabort = () => reject(new ApiError(0, 'aborted', ''));
+      signal?.addEventListener('abort', () => xhr.abort());
+      xhr.send(blob);
+    });
+  },
   stopRun: (id: RunId) => request<void>('POST', `/teacher/runs/${encodeURIComponent(id)}/stop`),
 
   /**

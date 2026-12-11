@@ -19,7 +19,7 @@ export interface RunView {
   pending: RunEvent[];
   error?: { code: string; message: string };
   /** what to send again for "try again" */
-  request?: { kind: ChatKind; message?: string };
+  request?: { kind: ChatKind; message?: string; attachmentIds?: string[] };
 }
 
 export interface ChatState {
@@ -43,6 +43,8 @@ export function normalizeMessage(m: Partial<ChatMessage> & Pick<ChatMessage, 'id
     content: m.content,
     blocks,
     tools: m.tools ?? [],
+    ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+    ...(m.model ? { model: m.model } : {}),
     ...(m.queued ? { queued: true } : {}),
     createdAt: m.createdAt ?? new Date().toISOString(),
   };
@@ -211,9 +213,10 @@ export function failedRun(state: ChatState): RunView | null {
 }
 
 /** What "try again" sends for a run: the original request, or what its learner message says. */
-export function retryRequest(state: ChatState, run: RunView): { kind: ChatKind; message?: string } | null {
+export function retryRequest(state: ChatState, run: RunView): { kind: ChatKind; message?: string; attachmentIds?: string[] } | null {
   if (run.request) return run.request;
   const msg = state.messages.find((m) => m.id === run.userMessageId);
   if (!msg) return null;
-  return msg.kind === 'chat' ? { kind: 'chat', message: msg.content } : { kind: msg.kind };
+  const ids = msg.attachments?.map((a) => a.id) ?? [];
+  return msg.kind === 'chat' ? { kind: 'chat', message: msg.content, ...(ids.length ? { attachmentIds: ids } : {}) } : { kind: msg.kind };
 }
