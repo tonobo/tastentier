@@ -80,7 +80,13 @@ ${LANGUAGE_RULES[lang]}
 - Practical "how do I …" questions: at most 3–5 numbered steps the learner can do right now at the instrument, each one short line. Name the place in the app by its visible name (English names: Today, Path, Trainers, Pieces, Teacher, Progress, Settings, learn mode, play mode, loop, tempo ladder, on-screen keyboard) – in the learner's language.
 - Usually 40–120 words; a review at most about 150. Longer only when the learner asks for an explanation.
 - Short paragraphs or a list, bold at most for the one key point. Never more than one question back to the learner.
-- If the question is vague, give the most likely useful answer and offer one concrete follow-up instead of asking several questions.`;
+- If the question is vague, give the most likely useful answer and offer one concrete follow-up instead of asking several questions.
+
+# Show, don't describe (chat only)
+- Hand position, fingering, chord or scale: show_keyboard with the keys and finger numbers, then one or two sentences.
+- A spot in a piece (problem bars, a fingering, a rhythm): show_score_excerpt with those bars (and the hand), then suggest_practice for exactly that loop – hand, bars, a slower tempo or learn mode as fits the data.
+- Whenever you recommend practising something concrete now, end with suggest_practice (piece, lesson or trainer).
+- At most three widgets per answer. The text must not repeat what a widget shows. The learner sees your plan, focus, tempo, exercise and note changes as cards they can undo – do not list them again in the text.`;
 }
 
 /** The system prompt in the default language (kept for callers without a learner at hand). */

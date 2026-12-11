@@ -41,7 +41,8 @@ describe('teacher prompt and error mapping (no database needed)', () => {
   it('exposes exactly the tools from the spec', () => {
     expect(TEACHER_TOOLS.map((t) => t.name).sort()).toEqual([
       'add_teacher_note', 'assign_exercise', 'award_milestone', 'get_curriculum', 'get_learner_profile', 'get_profile', 'get_progress_overview', 'get_reading_stats',
-      'get_recent_attempts', 'give_feedback', 'pause_new', 'prescribe_drill', 'revoke_directive', 'set_daily_plan', 'set_focus', 'set_pace', 'set_tempo_target', 'update_teacher_note',
+      'get_recent_attempts', 'give_feedback', 'pause_new', 'prescribe_drill', 'revoke_directive', 'set_daily_plan', 'set_focus', 'set_pace', 'set_tempo_target', 'show_keyboard',
+      'show_score_excerpt', 'suggest_practice', 'update_teacher_note',
     ]);
     for (const t of TEACHER_TOOLS) expect(t.description.length).toBeGreaterThan(40);
   });

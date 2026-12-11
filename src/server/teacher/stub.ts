@@ -15,6 +15,7 @@ import type { Sql } from '../db.js';
 import * as store from '../store.js';
 import { toolContext, toolDescriber, type TeacherRunInput, type TeacherRunResult, type TeacherRunner } from './agent.js';
 import { BlockWriter } from './blocks.js';
+import { stubWidgets } from './stub-widgets.js';
 import { callTeacherTool, type ToolContext } from './tools.js';
 
 interface Briefing {
@@ -196,6 +197,8 @@ async function chat(input: TeacherRunInput, lang: Lang, ctx: ToolContext): Promi
   const briefing = (await card('get_learner_profile', {})) as Briefing;
   await card('get_recent_attempts', { days: 7 });
   const spot = briefing.profile.problem_spots[0];
+  // "C-Lage" / "Takt 7–8 links": the widget tools themselves, through tool cards like the real teacher
+  await stubWidgets(request, (name, args) => card(name, args as Record<string, unknown>), lang, spot?.piece_id);
 
   out.widget({ type: 'keyboard', notes: [60, 62, 64, 65, 67], fingers: [1, 2, 3, 4, 5], hand: 'right', caption: t('keyboardCaption') });
   if (spot) {

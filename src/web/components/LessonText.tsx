@@ -54,7 +54,7 @@ function NotenFigureView({ fig, naming }: { fig: NotenFigure; naming: NoteNaming
   );
 }
 
-function KeyboardFigureView({ fig, naming }: { fig: KeyboardFigure; naming: NoteNaming }) {
+export function KeyboardFigureView({ fig, naming }: { fig: KeyboardFigure; naming: NoteNaming }) {
   const t = useT(figureMsg);
   const th = useT(handFigureMsg);
   const { marks, names } = useMemo(() => {

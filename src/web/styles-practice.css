@@ -116,3 +116,6 @@
 @media (orientation: landscape) and (max-height: 500px) {
   .practice > .practice-now.above-score, .practice .controls > .practice-now { display: none; }
 }
+
+/* the teacher's "practise now" button opened the page: what was preset */
+.practice .practice-preset { border-left: 3px solid var(--accent); padding-left: 0.5rem; color: var(--ink); }
