@@ -12,7 +12,8 @@ import type { TeacherRunInput, TeacherRunner } from '../../src/server/teacher/ag
 import { ChatRuns } from '../../src/server/teacher/runs';
 import { createStubRunner } from '../../src/server/teacher/stub';
 import { applyBlockEvent } from '../../src/shared/chatBlocks';
-import type { ChatBlock, RunEvent } from '../../src/shared/teacherChat';
+import { MAX_ATTACHMENT_BYTES, type ChatBlock, type RunEvent } from '../../src/shared/teacherChat';
+import { MAX_UNSENT_UPLOADS } from '../../src/server/teacher/attachments';
 import { hasDb, newUser, playPayload, setupApp, type TestEnv } from '../helpers';
 
 type User = ReturnType<typeof newUser>;
@@ -344,8 +345,13 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     expect((await upload(jpeg, 'image/jpeg', 'foto.jpg')).json()).toMatchObject({ mime: 'image/jpeg', name: 'foto.jpg' });
     const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.from([10, 0, 20, 0]), Buffer.alloc(20)]);
     expect((await upload(gif, 'application/octet-stream', '')).json()).toMatchObject({ mime: 'image/gif', name: 'bild.gif', width: 10, height: 20 });
-    const big = Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)]);
-    expect((await upload(big, 'image/png')).json()).toMatchObject({ error: 'attachment_too_large' });
+    // 5 MB in base64 is what the model takes: the file may have 3.75 MB
+    expect(MAX_ATTACHMENT_BYTES).toBe(3_932_160);
+    const fits = await upload(Buffer.concat([png, Buffer.alloc(MAX_ATTACHMENT_BYTES - png.length)]), 'image/png', 'gross.png');
+    expect(fits.statusCode, fits.body).toBe(201);
+    expect(Buffer.alloc(fits.json().bytes).toString('base64').length).toBeLessThanOrEqual(5 * 1024 * 1024);
+    const big = Buffer.concat([png, Buffer.alloc(MAX_ATTACHMENT_BYTES)]);
+    expect((await upload(big, 'image/png')).json()).toMatchObject({ error: 'attachment_too_large', message: 'Das Bild ist zu groß (höchstens 3,7 MB).' });
 
     // a message with only an image
     const thread = await newThread(u);
@@ -370,10 +376,87 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     expect((await call(u, 'POST', `/teacher/threads/${other.id}/messages`, { kind: 'chat', message: 'x', attachmentIds: [foreign.id] })).statusCode).toBe(400);
     expect((await call(u, 'POST', `/teacher/threads/${other.id}/messages`, { kind: 'chat', message: 'x', attachmentIds: ['a', 'b', 'c', 'd', 'e'] })).statusCode).toBe(400);
     expect((await call(u, 'POST', `/teacher/threads/${other.id}/messages`, { kind: 'chat', message: '', attachmentIds: [] })).statusCode).toBe(400);
-    // the same image again in its thread, with a question
+    // an image belongs to the message it was sent with: it cannot be sent again with another question
     const again = await call(u, 'POST', `/teacher/threads/${thread.id}/messages`, { kind: 'chat', message: 'Und was heißt das?', attachmentIds: [att.id] });
-    expect(again.statusCode).toBe(202);
-    await follow(u, again.json().run.id);
+    expect(again.json()).toMatchObject({ error: 'attachment_invalid' });
+    expect((await call(u, 'GET', `/teacher/threads/${thread.id}`)).json().messages[0].attachments).toEqual([att]);
+  });
+
+  it('a retry of a stopped question with an image reuses the stored message and its image', async () => {
+    const u = newUser('imgretry');
+    const thread = await newThread(u);
+    const att = (await env.app.inject({ method: 'POST', url: '/api/teacher/attachments?name=takt.png', headers: { ...u.headers, 'content-type': 'image/png' }, payload: pngBytes(10, 10) })).json();
+    const slow = await send(u, thread.id, 'langsam bitte');
+    const body = { kind: 'chat', message: 'Was ist das?', attachmentIds: [att.id] };
+    const first = (await call(u, 'POST', `/teacher/threads/${thread.id}/messages`, body)).json();
+    // stopped before it ran: the question stays, unanswered
+    expect((await call(u, 'POST', `/teacher/runs/${first.run.id}/stop`)).json().run.status).toBe('stopped');
+    await call(u, 'POST', `/teacher/runs/${slow.run.id}/stop`);
+    await env.app.chat.idle();
+    const retry = await call(u, 'POST', `/teacher/threads/${thread.id}/messages`, body);
+    expect(retry.statusCode, retry.body).toBe(202);
+    expect(retry.json().userMessage).toMatchObject({ id: first.userMessage.id, attachments: [att] });
+    expect((await follow(u, retry.json().run.id)).at(-1)!.data).toMatchObject({ status: 'done' });
+    const view = (await call(u, 'GET', `/teacher/threads/${thread.id}`)).json();
+    expect(view.messages.filter((m: any) => m.content === 'Was ist das?')).toHaveLength(1);
+    expect(view.messages.find((m: any) => m.content === 'Was ist das?').attachments).toEqual([att]);
+    // answered now: the same text and image again is a new question, and the image stays where it is
+    expect((await call(u, 'POST', `/teacher/threads/${thread.id}/messages`, body)).json()).toMatchObject({ error: 'attachment_invalid' });
+  }, 30_000);
+
+  it('housekeeping: unsent uploads are capped and expire, old run events go, answers and sent images stay', async () => {
+    const u = newUser('prune');
+    const thread = await newThread(u);
+    const upload = async (name: string) =>
+      (await env.app.inject({ method: 'POST', url: `/api/teacher/attachments?name=${name}`, headers: { ...u.headers, 'content-type': 'image/png' }, payload: pngBytes(4, 4) })).json();
+    const sentImage = await upload('gesendet.png');
+    const sent = (await call(u, 'POST', `/teacher/threads/${thread.id}/messages`, { kind: 'chat', message: 'Schau mal', attachmentIds: [sentImage.id] })).json();
+    const events = await follow(u, sent.run.id);
+    await env.app.chat.idle();
+    // more drafts than a learner can have open: only the newest stay
+    const drafts = [];
+    for (let i = 0; i < MAX_UNSENT_UPLOADS + 3; i++) drafts.push(await upload(`entwurf-${i}.png`));
+    const unsent = await env.sql`SELECT name FROM chat_attachments WHERE user_id = ${u.sub} AND message_id IS NULL ORDER BY created_at`;
+    expect(unsent.map((r) => r.name)).toEqual(drafts.slice(3).map((d) => d.name));
+    expect((await call(u, 'GET', `/teacher/attachments/${drafts[0].id}`)).statusCode).toBe(404);
+    expect((await call(u, 'GET', `/teacher/attachments/${sentImage.id}`)).statusCode).toBe(200);
+
+    // nothing is old enough yet
+    const mine = async () => ({
+      events: (await env.sql`SELECT count(*)::int AS n FROM chat_run_events WHERE run_id = ${sent.run.id}`)[0].n,
+      uploads: (await env.sql`SELECT count(*)::int AS n FROM chat_attachments WHERE user_id = ${u.sub}`)[0].n,
+    });
+    await env.app.chat.prune();
+    expect(await mine()).toEqual({ events: events.length, uploads: MAX_UNSENT_UPLOADS + 1 });
+    // a week later (and a draft from yesterday)
+    await env.sql`UPDATE chat_runs SET finished_at = now() - interval '8 days' WHERE id = ${sent.run.id}`;
+    await env.sql`UPDATE chat_attachments SET created_at = now() - interval '25 hours' WHERE id IN ${env.sql([drafts[5].id, sentImage.id])}`;
+    await env.app.chat.prune();
+    expect(await mine()).toEqual({ events: 0, uploads: MAX_UNSENT_UPLOADS });
+    expect((await call(u, 'GET', `/teacher/attachments/${sentImage.id}`)).statusCode).toBe(200);
+    // the conversation is complete, and a client that still follows the old run gets its outcome
+    const view = (await call(u, 'GET', `/teacher/threads/${thread.id}`)).json();
+    expect(view.messages.map((m: any) => m.role)).toEqual(['user', 'assistant']);
+    expect(view.messages[0].attachments).toEqual([sentImage]);
+    const late = await follow(u, sent.run.id, 3);
+    expect(late).toMatchObject([{ event: 'run_done', id: 4, data: { status: 'done', message: { id: view.messages[1].id, blocks: view.messages[1].blocks } } }]);
+  }, 30_000);
+
+  it('a run that ended without its last event (not stored) still closes the stream with the outcome', async () => {
+    const u = newUser('noend');
+    await store.ensureUser(env.sql, u.sub, 'n');
+    const thread = await newThread(u);
+    const [m] = await env.sql`INSERT INTO chat_messages (user_id, thread_id, role, kind, content) VALUES (${u.sub}, ${thread.id}, 'user', 'chat', 'Hallo?') RETURNING id`;
+    const [run] = await env.sql`
+      INSERT INTO chat_runs (user_id, thread_id, user_message_id, kind, status, day, lang, error_code, finished_at)
+      VALUES (${u.sub}, ${thread.id}, ${m.id}, 'chat', 'error', CURRENT_DATE, 'de', 'rate_limit', now()) RETURNING id`;
+    await env.sql`INSERT INTO chat_run_events (run_id, seq, type, data) VALUES (${run.id}, 1, 'run_started', '{"type":"run_started"}')`;
+    const got = await follow(u, run.id);
+    expect(got.map((e) => e.event)).toEqual(['run_started', 'run_done']);
+    expect(got[1]).toMatchObject({ id: 2, data: { status: 'error', message: null, error: { code: 'rate_limit', message: expect.any(String) } } });
+    const [stopped] = await env.sql`
+      INSERT INTO chat_runs (user_id, thread_id, user_message_id, kind, status, day, lang, finished_at) VALUES (${u.sub}, ${thread.id}, ${m.id}, 'chat', 'stopped', CURRENT_DATE, 'en', now()) RETURNING id`;
+    expect(await follow(u, stopped.id)).toMatchObject([{ event: 'run_done', id: 1, data: { status: 'stopped', message: null } }]);
   });
 
   it('after a restart: a run whose process died ends as an error, a queued run is picked up', async () => {

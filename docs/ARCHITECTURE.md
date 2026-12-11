@@ -599,7 +599,7 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
   language, closed by its `tool_result` with the tool's `summarize(result, lang)` (or "did not work"). Tools can
   place widgets with `ctx.emitWidget` (a `block_start` of a widget block at the current position).
 - **Images**: `POST /teacher/attachments?name=<file name>` takes the raw image as the body (`Content-Type`
-  `image/png|jpeg|webp|gif` or `application/octet-stream`, at most 5 MB); the type comes from the magic bytes and
+  `image/png|jpeg|webp|gif` or `application/octet-stream`, at most 3.75 MB – 5 MB in base64, the model's limit); the type comes from the magic bytes and
   must match a claimed image type. Stored as `bytea` in `chat_attachments`, served to the owner only by
   `GET /teacher/attachments/:id` (private, immutable cache). A message takes up to four `attachmentIds` (not sent
   yet, or sent before in the same thread) and may then have no text. The run sends them to the model as image

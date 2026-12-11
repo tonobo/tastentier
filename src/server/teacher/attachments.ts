@@ -1,12 +1,13 @@
 // Images the learner attaches to a chat message (a photo of the sheet music, a screenshot of the app). The type is
 // decided by the file's magic bytes, never by what the client claims; the bytes live in Postgres (bytea).
 
-import type { ChatAttachment } from '../../shared/teacherChat.js';
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE, type ChatAttachment } from '../../shared/teacherChat.js';
 import type { Sql } from '../db.js';
 import { isUuid } from './threads.js';
 
-export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
-export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
+export { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE };
+/** Uploads of a learner that are not sent yet: more than a few messages' worth are leftovers of removed drafts. */
+export const MAX_UNSENT_UPLOADS = 3 * MAX_ATTACHMENTS_PER_MESSAGE;
 
 export type ImageMime = ChatAttachment['mime'];
 
@@ -71,6 +72,11 @@ export async function storeAttachment(sql: Sql, userId: string, data: Buffer, mi
     INSERT INTO chat_attachments (user_id, mime, name, width, height, bytes, data)
     VALUES (${userId}, ${mime}, ${name}, ${size?.width ?? null}, ${size?.height ?? null}, ${data.length}, ${data})
     RETURNING ${sql.unsafe(COLS)}`;
+  // There is no "remove draft" request: the oldest unsent uploads beyond the cap go when a new one arrives, so a
+  // learner (or a script with their login) cannot fill the database with images that are never sent.
+  await sql`
+    DELETE FROM chat_attachments WHERE user_id = ${userId} AND message_id IS NULL
+      AND id NOT IN (SELECT id FROM chat_attachments WHERE user_id = ${userId} AND message_id IS NULL ORDER BY created_at DESC, id LIMIT ${MAX_UNSENT_UPLOADS})`;
   return attachmentFromRow(row);
 }
 

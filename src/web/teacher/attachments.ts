@@ -2,13 +2,13 @@
 // scaled down before the upload, and the upload itself. The decisions are pure functions (unit-tested); the
 // canvas work runs in the browser only.
 
-import type { ChatAttachment } from '../../shared/teacherChat';
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE, type ChatAttachment } from '../../shared/teacherChat';
 
-export const MAX_ATTACHMENTS = 4;
+export const MAX_ATTACHMENTS = MAX_ATTACHMENTS_PER_MESSAGE;
 /** longest edge after scaling */
 export const MAX_EDGE = 2000;
-/** a PNG (screenshot: sharp text) stays PNG below this size, larger ones are re-encoded */
-export const PNG_KEEP_BYTES = 5 * 1024 * 1024;
+/** a file stays as it is (a PNG screenshot: sharp text) up to the size the server takes, larger ones are re-encoded */
+export const PNG_KEEP_BYTES = MAX_ATTACHMENT_BYTES;
 /** quality of re-encoded JPEG/WebP */
 export const QUALITY = 0.85;
 
@@ -42,7 +42,7 @@ export type EncodePlan = { keep: true } | { keep: false; mime: ImageMime; qualit
 
 /**
  * How to encode an image for the upload. Small enough and of the right size: send the file as it is.
- * PNG (screenshots) stays PNG under 5 MB, bigger ones become WebP (or JPEG where the browser cannot write WebP);
+ * PNG (screenshots) stays PNG up to the upload limit, bigger ones become WebP (or JPEG where the browser cannot write WebP);
  * photos become JPEG/WebP at 0.85; a GIF is kept unless it must be scaled (then the first frame as PNG).
  */
 export function encodePlan(img: { mime: ImageMime; bytes: number; width: number; height: number }, canWebp = true): EncodePlan {
@@ -109,7 +109,10 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
     }
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bitmap, 0, 0, size.width, size.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, plan.mime, plan.quality));
+    const encode = (type: ImageMime, quality?: number) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+    let blob = await encode(plan.mime, plan.quality);
+    // a scaled PNG of a photo can still be too large for the upload: then it is sent lossy
+    if (blob && blob.size > MAX_ATTACHMENT_BYTES && plan.mime === 'image/png') blob = await encode(canEncodeWebp() ? 'image/webp' : 'image/jpeg', QUALITY);
     if (!blob) throw new Error('encode');
     const out = blob.type && isImageMime(blob.type) ? blob.type : plan.mime;
     return { blob, mime: out, name: renameFor(file.name, out), width: size.width, height: size.height };

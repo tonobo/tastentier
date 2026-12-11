@@ -43,7 +43,7 @@ describe('attachments: scaling', () => {
 });
 
 describe('attachments: encoding', () => {
-  it('keeps a screenshot as PNG below 5 MB, scaled if needed', () => {
+  it('keeps a screenshot as PNG up to the upload limit, scaled if needed', () => {
     expect(encodePlan({ mime: 'image/png', bytes: 800_000, width: 1920, height: 1080 })).toEqual({ keep: true });
     expect(encodePlan({ mime: 'image/png', bytes: 3 * MB, width: 2880, height: 1800 })).toEqual({ keep: false, mime: 'image/png' });
     expect(encodePlan({ mime: 'image/png', bytes: PNG_KEEP_BYTES, width: 1000, height: 1000 })).toEqual({ keep: true });

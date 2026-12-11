@@ -49,6 +49,13 @@ export interface ChatAttachment {
   bytes: number;
 }
 
+/**
+ * Largest image the server takes. The model API accepts 5 MB per image counted in base64 (4 bytes for every 3),
+ * so the file itself must stay below 3.75 MB.
+ */
+export const MAX_ATTACHMENT_BYTES = Math.floor((5 * 1024 * 1024 * 3) / 4);
+export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
+
 /** What a learner message asks for: free chat or one of the built-in commands. */
 export type ChatKind = 'chat' | 'evaluation' | 'weekly';
 

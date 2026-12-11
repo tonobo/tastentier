@@ -17,7 +17,7 @@ import type { ChatEffort, ChatKind, ChatMessage, ChatRun, RunEvent, RunStatus } 
 import type { Sql } from '../db.js';
 import { serverText } from '../messages.js';
 import { httpError } from '../store.js';
-import { TeacherError, teacherError, toolDescriber, type TeacherEvent, type TeacherRunner } from './agent.js';
+import { TEACHER_ERROR_CODES, TeacherError, teacherError, teacherErrorMessage, toolDescriber, type TeacherErrorCode, type TeacherEvent, type TeacherRunner } from './agent.js';
 import { MAX_ATTACHMENTS_PER_MESSAGE, messageImages } from './attachments.js';
 import { BlockWriter } from './blocks.js';
 import { buildTeacherPrompt, buildUpdatePrompt } from './chatContext.js';
@@ -41,6 +41,12 @@ export interface ChatRunsOptions {
   maxQueued?: number;
   /** turns of a chat run */
   maxTurns?: number;
+  /** events of a run are kept this long after it ended (the stored answer holds what they built) */
+  eventRetentionMs?: number;
+  /** an uploaded image that was never sent is removed after this long */
+  uploadRetentionMs?: number;
+  /** how often old events and unsent uploads are removed */
+  pruneEveryMs?: number;
   /** models a thread may use; a thread's model outside this list falls back to `defaultModel` */
   models?: string[];
   /** model of threads without a choice (undefined: the runner's default) */
@@ -108,12 +114,14 @@ export class ChatRuns {
   private again = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private closing = false;
+  private prunedAt = 0;
 
   constructor(private sql: Sql, private runner: TeacherRunner, private locks: UserLocks, private log?: Log, opts: ChatRunsOptions = {}) {
     this.instanceId = opts.instanceId ?? `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
     this.opts = {
       tickMs: opts.tickMs ?? 3_000, staleMs: opts.staleMs ?? 30_000, heartbeatMs: opts.heartbeatMs ?? 2_000, lockPollMs: opts.lockPollMs ?? 500,
       pollMs: opts.pollMs ?? 400, maxQueued: opts.maxQueued ?? 5, maxTurns: opts.maxTurns ?? 12, models: opts.models, defaultModel: opts.defaultModel,
+      eventRetentionMs: opts.eventRetentionMs ?? 7 * 24 * 3600_000, uploadRetentionMs: opts.uploadRetentionMs ?? 24 * 3600_000, pruneEveryMs: opts.pruneEveryMs ?? 3600_000,
     };
   }
 
@@ -160,9 +168,28 @@ export class ChatRuns {
     // rows a pod of the version before threads still wrote (rolling update) join the "earlier chat" thread
     const adopted = await adoptOrphanMessages(this.sql);
     if (adopted) this.log?.info({ adopted }, 'chat messages without a thread put into the earlier-chat thread');
+    if (Date.now() - this.prunedAt >= this.opts.pruneEveryMs) {
+      this.prunedAt = Date.now();
+      await this.prune();
+    }
     if (this.closing) return;
     const users = await this.sql`SELECT DISTINCT user_id FROM chat_runs WHERE status = 'queued'`;
     for (const u of users) this.kick(u.user_id as string);
+  }
+
+  /**
+   * Remove what only served the live stream: the events of runs that ended long ago (the answer is stored as a
+   * message; a late client gets the outcome from the run itself, see follow) and images that were uploaded but
+   * never sent. Messages, sent images and the SDK transcripts are never touched.
+   */
+  async prune(): Promise<{ events: number; uploads: number }> {
+    const ms = (n: number) => this.sql`${n} * interval '1 millisecond'`;
+    const events = await this.sql`
+      DELETE FROM chat_run_events e USING chat_runs r
+      WHERE r.id = e.run_id AND r.status IN ('done', 'error', 'stopped') AND r.finished_at < now() - ${ms(this.opts.eventRetentionMs)}`;
+    const uploads = await this.sql`DELETE FROM chat_attachments WHERE message_id IS NULL AND created_at < now() - ${ms(this.opts.uploadRetentionMs)}`;
+    if (events.count || uploads.count) this.log?.info({ events: events.count, uploads: uploads.count }, 'chat housekeeping: old run events and unsent uploads removed');
+    return { events: events.count, uploads: uploads.count };
   }
 
   // ------------------------------------------------------------------ API
@@ -182,25 +209,31 @@ export class ChatRuns {
     if (n >= this.opts.maxQueued) throw httpError(429, 'teacher_queue_full', 'teacherQueueFull');
 
     const created = await this.sql.begin(async (t) => {
-      // the images: the learner's, not sent yet – or sent before in this thread (a retry)
+      // the images: the learner's own, uploaded and not sent yet – or those of the very message a retry repeats
       const images = attachmentIds.length
-        ? await t`SELECT id, name, message_id, thread_id FROM chat_attachments WHERE id IN ${t(attachmentIds)} AND user_id = ${userId} ORDER BY created_at, id FOR UPDATE`
+        ? await t`SELECT id, name, message_id FROM chat_attachments WHERE id IN ${t(attachmentIds)} AND user_id = ${userId} ORDER BY created_at, id FOR UPDATE`
         : [];
-      if (images.length !== attachmentIds.length || images.some((a) => a.message_id !== null && a.thread_id !== threadId)) {
+      if (images.length !== attachmentIds.length) throw httpError(400, 'attachment_invalid', 'attachmentInvalid');
+      // A retry after a failed or stopped run: the same question (same text, same images) is still the learner's last
+      // message and has no answer – it is not stored a second time. A different question or an answered one gets a new
+      // row; nothing is removed, and an image never moves away from the message it was sent with.
+      const [last] = await t`
+        SELECT m.id, (SELECT coalesce(array_agg(a.id::text), '{}') FROM chat_attachments a WHERE a.message_id = m.id) AS attachment_ids
+        FROM chat_messages m
+        WHERE m.thread_id = ${threadId} AND m.id = (SELECT max(id) FROM chat_messages WHERE thread_id = ${threadId} AND role = 'user')
+          AND m.kind = ${input.kind} AND m.content = ${content}
+          AND NOT EXISTS (SELECT 1 FROM chat_runs r WHERE r.user_message_id = m.id AND r.status IN ('queued', 'running', 'done'))
+          -- no answer to it: not a partial one of a stopped run, and (rows from before threads) none after it
+          AND NOT EXISTS (SELECT 1 FROM chat_messages a WHERE a.thread_id = m.thread_id AND a.role = 'assistant' AND (a.reply_to = m.id OR (a.reply_to IS NULL AND a.id > m.id)))`;
+      const lastIds = (last?.attachment_ids as string[] | undefined) ?? [];
+      const retry = !!last && lastIds.length === attachmentIds.length && attachmentIds.every((id) => lastIds.includes(id));
+      if (images.some((a) => a.message_id !== null && !(retry && String(a.message_id) === String(last.id)))) {
         throw httpError(400, 'attachment_invalid', 'attachmentInvalid');
       }
-      // A retry after a failed or stopped run: the same question is still the last, unanswered message – it is
-      // not stored a second time. A different question or an answered one gets a new row; nothing is removed.
-      const [last] = await t`
-        SELECT m.id FROM chat_messages m
-        WHERE m.thread_id = ${threadId} AND m.id = (SELECT max(id) FROM chat_messages WHERE thread_id = ${threadId})
-          AND m.role = 'user' AND m.kind = ${input.kind} AND m.content = ${content}
-          AND NOT EXISTS (SELECT 1 FROM chat_runs r WHERE r.user_message_id = m.id AND r.status IN ('queued', 'running', 'done'))
-          AND ${attachmentIds.length === 0} AND NOT EXISTS (SELECT 1 FROM chat_attachments a WHERE a.message_id = m.id)`;
-      const messageId = last
+      const messageId = retry
         ? last.id
         : (await t`INSERT INTO chat_messages (user_id, thread_id, role, kind, content) VALUES (${userId}, ${threadId}, 'user', ${input.kind}, ${content}) RETURNING id`)[0].id;
-      if (images.length) await t`UPDATE chat_attachments SET message_id = ${messageId}, thread_id = ${threadId} WHERE id IN ${t(attachmentIds)}`;
+      if (images.length && !retry) await t`UPDATE chat_attachments SET message_id = ${messageId}, thread_id = ${threadId} WHERE id IN ${t(attachmentIds)} AND message_id IS NULL`;
       const [run] = await t`
         INSERT INTO chat_runs (user_id, thread_id, user_message_id, kind, day, lang) VALUES (${userId}, ${threadId}, ${messageId}, ${input.kind}, ${day}, ${lang})
         RETURNING *`;
@@ -289,8 +322,27 @@ export class ChatRuns {
       }
       for (const e of await this.eventsAfter(runId, last)) deliver(e);
       if (finished) break;
+      // The run ended but its last event is not there (its events were pruned, or could not be stored): tell the
+      // client the outcome from the run itself instead of letting it wait forever.
+      const [run] = await this.sql`SELECT status, assistant_message_id, error_code, lang FROM chat_runs WHERE id = ${runId}`;
+      if (!run) break;
+      if (run.status !== 'queued' && run.status !== 'running' && !this.live.has(runId)) {
+        for (const e of await this.eventsAfter(runId, last)) deliver(e);
+        if (!finished) deliver(await this.closingEvent(runId, last + 1, run));
+        break;
+      }
       await sleep(this.opts.pollMs, signal);
     }
+  }
+
+  /** run_done of an ended run, rebuilt from its row. */
+  private async closingEvent(runId: string, seq: number, run: Row): Promise<RunEvent> {
+    const status = run.status as Exclude<RunStatus, 'queued' | 'running'>;
+    const message = run.assistant_message_id != null ? await getMessage(this.sql, run.assistant_message_id as string) : null;
+    const code = (run.error_code as string | null) ?? 'unavailable';
+    const lang = run.lang as Lang;
+    const text = code === 'interrupted' ? serverText(lang, 'runInterrupted') : teacherErrorMessage((code in TEACHER_ERROR_CODES ? code : 'unavailable') as TeacherErrorCode, lang);
+    return { type: 'run_done', seq, runId, status, message, ...(status === 'error' ? { error: { code, message: text } } : {}) };
   }
 
   // ------------------------------------------------------------------ execution

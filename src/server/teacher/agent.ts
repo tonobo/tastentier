@@ -133,6 +133,9 @@ const MESSAGE_KEYS: Record<TeacherErrorCode, ServerMsgKey> = {
   disabled: 'teacherDisabled', rate_limit: 'teacherRateLimit', auth: 'teacherAuth', billing: 'teacherBilling', timeout: 'teacherTimeout', unavailable: 'teacherUnavailable', busy: 'teacherBusy',
 };
 
+/** The failure categories (keys: every TeacherErrorCode). */
+export const TEACHER_ERROR_CODES: Readonly<Record<TeacherErrorCode, ServerMsgKey>> = MESSAGE_KEYS;
+
 /** The friendly message for a failure category, in `lang`. */
 export function teacherErrorMessage(code: TeacherErrorCode, lang: Lang = DEFAULT_LANG): string {
   return serverText(lang, MESSAGE_KEYS[code]);
