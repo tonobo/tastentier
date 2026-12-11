@@ -1,6 +1,6 @@
 // Pure helpers of the chat widgets (unit-tested): where the teacher's "practise now" button leads – for a piece the
 // practice page applies the presets from the URL (see practicePresets in pages/practiceFlow.ts): bars as printed
-// (`takt`), hand, tempo, mode – and the keyboard widget as a lesson keyboard figure.
+// (`bars`), hand, tempo, mode – and the keyboard widget as a lesson keyboard figure.
 
 import type { KeyboardFigure, KeyMark } from '../../../shared/lessonBlocks';
 import { fittedRange } from '../../../shared/noteInput';
@@ -15,12 +15,12 @@ export function practiceHref(w: PracticeWidget): string {
   if (t.kind === 'lesson') return `/lernpfad/${encodeURIComponent(t.lessonId)}`;
   if (t.kind === 'trainer') return `/trainer/${TRAINER_PATH[t.trainer]}`;
   const q = new URLSearchParams();
-  if (w.mode) q.set('modus', w.mode === 'play' ? 'spiel' : 'lern');
-  if (w.hand === 'left') q.set('haende', 'L');
-  if (w.hand === 'right') q.set('haende', 'R');
-  if (w.fromBar !== undefined) q.set('takt', w.toBar !== undefined && w.toBar !== w.fromBar ? `${w.fromBar}-${w.toBar}` : String(w.fromBar));
+  if (w.mode) q.set('mode', w.mode);
+  if (w.hand === 'left') q.set('hands', 'L');
+  if (w.hand === 'right') q.set('hands', 'R');
+  if (w.fromBar !== undefined) q.set('bars', w.toBar !== undefined && w.toBar !== w.fromBar ? `${w.fromBar}-${w.toBar}` : String(w.fromBar));
   if (w.tempoPercent !== undefined) q.set('tempo', String(w.tempoPercent));
-  q.set('vorgabe', 'lehrer');
+  q.set('preset', 'teacher');
   return `/ueben/${encodeURIComponent(t.scoreId)}?${q.toString()}`;
 }
 

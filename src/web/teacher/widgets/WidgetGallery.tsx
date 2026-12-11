@@ -1,4 +1,4 @@
-// Reference page of the teacher's chat widgets (/lehrer-widgets): not linked in the navigation; used by the E2E tests
+// Reference page of the teacher's chat widgets (/teacher-widgets): not linked in the navigation; used by the E2E tests
 // and for screenshots. `?change=<id>` adds the card of a real change of the signed-in learner (with a working undo).
 
 import { useSearchParams } from 'react-router-dom';

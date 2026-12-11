@@ -1,4 +1,4 @@
-// The widgets of the teacher's chat answers in the browser (gallery page /lehrer-widgets): keyboard diagram with
+// The widgets of the teacher's chat answers in the browser (gallery page /teacher-widgets): keyboard diagram with
 // finger numbers, score excerpt engraved with VexFlow, the "practise now" button that opens the practice page with
 // hand, bars, tempo and mode preset (desktop and phone), and the change card with a working undo.
 
@@ -20,7 +20,7 @@ beforeAll(async () => {
   nb = await openNotebook(server.url, { sub: SUB, name: 'Wim Widget' }, { midi: false });
   nb.page.on('pageerror', (e) => server.logs.push(`PAGEERROR ${e.message}\n`));
   sql = connect(process.env.DATABASE_URL!, 2);
-  await nb.page.goto(`${server.url}/lehrer-widgets`);
+  await nb.page.goto(`${server.url}/teacher-widgets`);
   await nb.page.getByTestId('widget-gallery').waitFor();
   // the teacher works with the learner's local day, as the page does
   ctx = { sql, userId: SUB, today: localDay() };
@@ -65,7 +65,7 @@ describe('teacher widgets', () => {
     expect(await page.getByTestId('widget-practice').first().textContent()).toContain('Takt 7–8 · linke Hand · Spielmodus · 60 %');
     await button.click();
     await page.waitForURL(/\/ueben\/u4-haenschen\?/);
-    expect(new URL(page.url()).search).toBe('?modus=spiel&haende=L&takt=7-8&tempo=60&vorgabe=lehrer');
+    expect(new URL(page.url()).search).toBe('?mode=play&hands=L&bars=7-8&tempo=60&preset=teacher');
     const preset = page.getByTestId('practice-preset');
     await preset.waitFor();
     expect(await preset.isVisible()).toBe(true);
@@ -82,7 +82,7 @@ describe('teacher widgets', () => {
     const phone = await openNotebook(server.url, { sub: SUB, name: 'Wim Widget' }, { midi: false, viewport: { width: 390, height: 844 }, mobile: true });
     try {
       const page = phone.page;
-      await page.goto(`${server.url}/lehrer-widgets`);
+      await page.goto(`${server.url}/teacher-widgets`);
       const button = page.getByTestId('widget-practice').first().getByTestId('widget-practice-open');
       const box = (await button.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
@@ -101,7 +101,7 @@ describe('teacher widgets', () => {
     const page = nb.page;
     const focus = (await callTeacherTool('set_focus', { score_id: 'u4-haenschen', from_measure: 7, to_measure: 8, hand: 'left', reason: 'Takt 7–8 links: 5 von 12 Tönen daneben.' }, ctx)) as { id: number };
     const [change] = await sql`SELECT id, summary FROM teacher_changes WHERE user_id = ${SUB} ORDER BY id DESC LIMIT 1`;
-    await page.goto(`${server.url}/lehrer-widgets?change=${change.id}&summary=${encodeURIComponent(change.summary as string)}`);
+    await page.goto(`${server.url}/teacher-widgets?change=${change.id}&summary=${encodeURIComponent(change.summary as string)}`);
     const card = page.locator(`[data-testid="widget-change"][data-change-id="${change.id}"]`);
     expect(await card.textContent()).toContain('Fokus bis');
     await card.getByTestId('widget-change-undo').click();
@@ -116,7 +116,7 @@ describe('teacher widgets', () => {
     const [second] = await sql`SELECT id FROM teacher_changes WHERE user_id = ${SUB} ORDER BY id DESC LIMIT 1`;
     const lifted = await page.request.delete(`${server.url}/api/directives/${pace.id}`, { headers: { 'x-local-day': localDay(), 'x-requested-with': 'tastentier' } });
     expect(lifted.status()).toBe(204);
-    await page.goto(`${server.url}/lehrer-widgets?change=${second.id}&summary=Tempo`);
+    await page.goto(`${server.url}/teacher-widgets?change=${second.id}&summary=Tempo`);
     const card2 = page.locator(`[data-testid="widget-change"][data-change-id="${second.id}"]`);
     await card2.getByTestId('widget-change-undo').click();
     const error = card2.getByTestId('widget-change-error');

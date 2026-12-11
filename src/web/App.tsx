@@ -136,7 +136,7 @@ function Shell() {
             <Route path="/einstellungen" element={<SettingsPage />} />
             <Route path="/notation" element={<NotationDemoPage />} />
             <Route path="/maskottchen" element={<MascotGalleryPage />} />
-            <Route path="/lehrer-widgets" element={<WidgetGalleryPage />} />
+            <Route path="/teacher-widgets" element={<WidgetGalleryPage />} />
             <Route path="*" element={<div className="page narrow"><h1>{t('notFound')}</h1><NavLink className="btn" to="/">{t('toHome')}</NavLink></div>} />
           </Routes>
           </ErrorBoundary>

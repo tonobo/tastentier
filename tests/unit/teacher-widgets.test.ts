@@ -107,8 +107,8 @@ describe('practice deep link', () => {
     type: 'practice', target: { kind: 'piece', scoreId: 'u4-haenschen' }, hand: 'left', fromBar: 7, toBar: 8, tempoPercent: 60, mode: 'play', label: 'Takt 7–8 links üben',
   };
   it('builds the URL of the practice page with the presets', () => {
-    expect(practiceHref(w)).toBe('/ueben/u4-haenschen?modus=spiel&haende=L&takt=7-8&tempo=60&vorgabe=lehrer');
-    expect(practiceHref({ ...w, hand: 'both', fromBar: 3, toBar: 3, mode: 'learn', tempoPercent: undefined })).toBe('/ueben/u4-haenschen?modus=lern&takt=3&vorgabe=lehrer');
+    expect(practiceHref(w)).toBe('/ueben/u4-haenschen?mode=play&hands=L&bars=7-8&tempo=60&preset=teacher');
+    expect(practiceHref({ ...w, hand: 'both', fromBar: 3, toBar: 3, mode: 'learn', tempoPercent: undefined })).toBe('/ueben/u4-haenschen?mode=learn&bars=3&preset=teacher');
     expect(practiceHref({ type: 'practice', target: { kind: 'lesson', lessonId: 'u3-c-lage-links' }, label: 'x' })).toBe('/lernpfad/u3-c-lage-links');
     expect(practiceHref({ type: 'practice', target: { kind: 'trainer', trainer: 'sightread' }, label: 'x' })).toBe('/trainer/blattspiel');
     expect(practiceHref({ type: 'practice', target: { kind: 'trainer', trainer: 'reading' }, label: 'x' })).toBe('/trainer/noten');
@@ -122,19 +122,22 @@ describe('practice deep link', () => {
     const p = practicePresets(new URLSearchParams('modus=lern&tempo=80&von=4&bis=2&haende=R&hilfen=aus'), haenschen);
     expect(p).toEqual({ mode: 'learn', hands: 'R', tempoPct: 80, loop: [1, 3], aidsOff: true, fromTeacher: false });
     expect(practicePresets(new URLSearchParams('von=3'), haenschen).loop).toEqual([2, 7]);
+    // the English names give the same presets as the older ones
+    expect(practicePresets(new URLSearchParams('mode=learn&tempo=80&von=4&bis=2&hands=R&hilfen=aus'), haenschen)).toEqual(p);
+    expect(practicePresets(new URLSearchParams('vorgabe=lehrer&takt=3'), haenschen)).toEqual({ aidsOff: false, fromTeacher: false });
     expect(practicePresets(new URLSearchParams(''), haenschen)).toEqual({ aidsOff: false, fromTeacher: false });
   });
   it('ignores presets that do not fit the piece', () => {
-    const p = practicePresets(new URLSearchParams('tempo=300&takt=12-40&haende=X&modus=foo'), haenschen);
+    const p = practicePresets(new URLSearchParams('tempo=300&bars=12-40&hands=X&mode=foo'), haenschen);
     expect(p.tempoPct).toBeUndefined();
     expect(p.hands).toBeUndefined();
     expect(p.mode).toBeUndefined();
     expect(p.bars).toEqual([8, 8]);
     const oneHand = parseScoreText("R: c'4 d' e' f' |", { id: 'one', title: 'One' });
-    expect(practicePresets(new URLSearchParams('haende=L'), oneHand).hands).toBeUndefined();
+    expect(practicePresets(new URLSearchParams('hands=L'), oneHand).hands).toBeUndefined();
     // bars as printed with repeats: bar 3 is the fifth played measure
     const rep = parseScoreText("R: |: c'4 d' e' f' | g'1 :| a'1 |", { id: 'rep', title: 'Rep' });
-    expect(practicePresets(new URLSearchParams('takt=3'), rep).loop).toEqual([4, 4]);
+    expect(practicePresets(new URLSearchParams('bars=3'), rep).loop).toEqual([4, 4]);
   });
 });
 

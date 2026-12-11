@@ -119,16 +119,18 @@ export function looksMemorized(progress: PieceProgress | undefined, recent: Atte
 }
 
 /**
- * Presets of a link into the practice page. Plan links and tips: ?modus=lern|spiel &tempo=80 &von=1 &bis=4 (played
- * measures, 1-based) &haende=R|L &hilfen=aus. The teacher's "practise now" button: &takt=7-8 (bars as printed in the
- * music – also with repeat signs) and &vorgabe=lehrer (the page says what was preset). `takt` wins over von/bis.
+ * Presets of a link into the practice page:
+ *   mode=play|learn, hands=L|R, tempo=60, bars=7-8 (bars as printed in the music – also with repeat signs),
+ *   preset=teacher (the page says what was preset; the teacher's "practise now" button).
+ * Plan links, tips and the skill overview still emit the older names, which stay accepted: modus=spiel|lern,
+ * haende=R|L, von=1 &bis=4 (played measures, 1-based), hilfen=aus. `bars` wins over von/bis.
  */
 export interface PracticePresets {
   mode?: Mode;
   hands?: HandSel;
   /** played measures to loop (0-based, inclusive) */
   loop?: [number, number];
-  /** the printed bars of `takt` */
+  /** the printed bars of `bars` */
   bars?: [number, number];
   tempoPct?: number;
   aidsOff: boolean;
@@ -136,20 +138,20 @@ export interface PracticePresets {
 }
 
 export function practicePresets(params: URLSearchParams, score: Score): PracticePresets {
-  const out: PracticePresets = { aidsOff: params.get('hilfen') === 'aus', fromTeacher: params.get('vorgabe') === 'lehrer' };
-  const modus = params.get('modus');
-  if (modus === 'spiel') out.mode = 'play';
-  else if (modus === 'lern') out.mode = 'learn';
-  const h = params.get('haende');
+  const out: PracticePresets = { aidsOff: params.get('hilfen') === 'aus', fromTeacher: params.get('preset') === 'teacher' };
+  const mode = params.get('mode') ?? params.get('modus');
+  if (mode === 'play' || mode === 'spiel') out.mode = 'play';
+  else if (mode === 'learn' || mode === 'lern') out.mode = 'learn';
+  const h = params.get('hands') ?? params.get('haende');
   if ((h === 'R' || h === 'L') && handsOf(score).length === 2) out.hands = h;
   const q = Number(params.get('tempo'));
   if (params.get('tempo') && Number.isFinite(q) && q >= 40 && q <= 150) out.tempoPct = q;
   const mCount = measureCount(score);
-  const takt = /^(\d{1,3})(?:-(\d{1,3}))?$/.exec(params.get('takt') ?? '');
-  if (takt) {
+  const bars = /^(\d{1,3})(?:-(\d{1,3}))?$/.exec(params.get('bars') ?? '');
+  if (bars) {
     const count = writtenBarCount(score);
-    const a = Math.min(count, Math.max(1, Number(takt[1])));
-    const b = Math.min(count, Math.max(a, Number(takt[2] ?? takt[1])));
+    const a = Math.min(count, Math.max(1, Number(bars[1])));
+    const b = Math.min(count, Math.max(a, Number(bars[2] ?? bars[1])));
     out.bars = [a, b];
     out.loop = playedLoop(score, a, b);
   } else if (params.get('von') || params.get('bis')) {
