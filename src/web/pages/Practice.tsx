@@ -30,7 +30,7 @@ import { useCoach } from '../lib/coach';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { practiceMsg } from './Practice.i18n';
-import { looksMemorized, nowAdvice, resultActions, type ResultAction } from './practiceFlow';
+import { looksMemorized, nowAdvice, practicePresets, resultActions, type ResultAction } from './practiceFlow';
 
 type Mode = 'learn' | 'play';
 
@@ -176,22 +176,15 @@ function Practice({ score }: { score: Score }) {
   const lesson = baseLesson && localized(baseLesson, lang);
   const guided = isGuidedScore(score.id);
   const guidance = guidanceFor(progress, { guided });
-  // plan links: ?modus=lern|spiel &tempo=80 &von=1 &bis=4 (measures, 1-based) &haende=R|L &hilfen=aus
-  // Measures are counted as played (repeats expanded); everything the learner reads shows the written number.
-  const aidsOff = params.get('hilfen') === 'aus';
-  const measureParam = (name: string, fallback: number) => {
-    const q = Number(params.get(name));
-    return Number.isInteger(q) && q >= 1 ? Math.min(mCount, q) - 1 : fallback;
-  };
+  // presets of plan links, tips and the teacher's "practise now" button (see practicePresets)
+  const presets = useMemo(() => practicePresets(params, score), [params, score]);
+  const aidsOff = presets.aidsOff;
 
-  const [mode, setMode] = useState<Mode>(() => (params.get('modus') === 'spiel' ? 'play' : params.get('modus') === 'lern' ? 'learn' : progress?.learnDone ? 'play' : 'learn'));
-  const [handSel, setHandSel] = useState<HandSel>(() => (hands.length === 2 && (params.get('haende') === 'R' || params.get('haende') === 'L') ? (params.get('haende') as HandSel) : 'both'));
-  const [from, setFrom] = useState(() => Math.min(measureParam('von', 0), measureParam('bis', mCount - 1)));
-  const [to, setTo] = useState(() => Math.max(measureParam('von', 0), measureParam('bis', mCount - 1)));
-  const [tempoPct, setTempoPct] = useState(() => {
-    const q = Number(params.get('tempo'));
-    return q >= 40 && q <= 150 ? q : progress ? ladderTempo(progress) : LADDER[0];
-  });
+  const [mode, setMode] = useState<Mode>(() => presets.mode ?? (progress?.learnDone ? 'play' : 'learn'));
+  const [handSel, setHandSel] = useState<HandSel>(() => presets.hands ?? 'both');
+  const [from, setFrom] = useState(() => presets.loop?.[0] ?? 0);
+  const [to, setTo] = useState(() => presets.loop?.[1] ?? mCount - 1);
+  const [tempoPct, setTempoPct] = useState(() => presets.tempoPct ?? (progress ? ladderTempo(progress) : LADDER[0]));
   const [metronome, setMetronome] = useState(true);
   const [repeat, setRepeat] = useState(false);
   const [showNames, setShowNames] = useState(guidance.noteNames && !aidsOff);
@@ -881,8 +874,23 @@ function Practice({ score }: { score: Score }) {
         </div>
       </section>
 
-      {(!isFull || aidsOff || (stepBackOffer(progress) && !busy)) && (
+      {(!isFull || aidsOff || presets.fromTeacher || (stepBackOffer(progress) && !busy)) && (
         <div className="hint-line hint-stack">
+      {presets.fromTeacher && (
+        <p
+          className="practice-preset" role="status" data-testid="practice-preset"
+          data-mode={presets.mode ?? ''} data-hands={presets.hands ?? ''} data-tempo={presets.tempoPct ?? ''} data-bars={presets.bars ? presets.bars.join('-') : ''}
+        >
+          {t('presetFromTeacher', {
+            what: [
+              presets.bars ? (presets.bars[0] === presets.bars[1] ? t('barOne', { a: presets.bars[0] }) : t('barRange', { a: presets.bars[0], b: presets.bars[1] })) : '',
+              presets.hands ? t(presets.hands === 'L' ? 'presetLeftHand' : 'presetRightHand') : '',
+              presets.mode ? t(presets.mode === 'learn' ? 'presetLearn' : 'presetPlay') : '',
+              presets.tempoPct && presets.mode !== 'learn' ? t('pct', { n: presets.tempoPct }) : '',
+            ].filter(Boolean).join(' · '),
+          })}
+        </p>
+      )}
       {!isFull && (
         <p data-testid="passage-info" data-step={passageStep} data-streak={passage?.cleanStreak ?? 0} data-sits={String(!!progress && passageSits(progress, passage))}>
           {t('passageIntro', { label: loopLabel })}{' '}

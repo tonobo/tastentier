@@ -8,6 +8,7 @@ import { consumeReported } from './lib/activeTime';
 import type { ChatMessage, TeacherKind } from '../server/teacher/routes';
 import type { RawEvent } from '../shared/midi';
 import type { Coach, ProfileHistoryPoint } from '../server/adaptive';
+import type { TeacherChange } from '../server/teacher/changes';
 import type { CheckpointState } from '../server/teacher/checkpoint';
 import type { Directive } from '../server/teacher/directives';
 import type { Feedback } from '../server/teacher/feedback';
@@ -29,6 +30,7 @@ const APP_HEADERS = { 'x-requested-with': 'tastentier' };
 const baseHeaders = () => ({ ...APP_HEADERS, 'x-local-day': localDay(), 'accept-language': currentLang() });
 const t = (key: keyof typeof shellMsg.de, p?: Record<string, string | number>) => translator(shellMsg, currentLang())(key, p);
 
+export type { TeacherChange };
 export type { AutoStatus, CheckpointState, Coach, Directive, Feedback, LearnerProfile, ProfileHistoryPoint };
 
 export type { AppState, AttemptOutcome, AttemptListItem, CustomScore, DrillInput, DrillOutcome, LearnResult, TrainerInsights, MilestoneRow, Statistics, ChatMessage, TeacherKind };
@@ -132,6 +134,9 @@ export const api = {
   clearTeacherMessages: () => request<void>('DELETE', '/teacher/messages'),
   teacherNotes: () => request<{ notes: TeacherNote[] }>('GET', '/teacher/notes'),
   deleteTeacherNote: (id: string) => request<void>('DELETE', `/teacher/notes/${id}`),
+  /** a change the teacher made (state of the change card) and its undo */
+  teacherChange: (id: string) => request<{ change: TeacherChange }>('GET', `/teacher/changes/${encodeURIComponent(id)}`),
+  undoTeacherChange: (id: string) => request<{ change: TeacherChange }>('POST', `/teacher/changes/${encodeURIComponent(id)}/undo`),
   feedback: (limit = 30) => request<{ feedback: Feedback[] }>('GET', `/feedback?limit=${limit}`),
   latestFeedback: () => request<{ feedback: Feedback | null; pending: boolean }>('GET', '/feedback/latest'),
   feedbackSeen: (id: string) => request<void>('POST', `/feedback/${id}/seen`),

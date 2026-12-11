@@ -7,6 +7,7 @@ import { defineMessages, translator } from '../../shared/i18n/core.js';
 import type { Sql } from '../db.js';
 import * as store from '../store.js';
 import { toolContext, type TeacherRunner } from './agent.js';
+import { stubWidgets, learnerMessage } from './stub-widgets.js';
 import { callTeacherTool } from './tools.js';
 
 interface Briefing {
@@ -86,6 +87,7 @@ export function createStubRunner(sql: Sql): TeacherRunner {
       const nature = spot ? t(NATURE_KEY[spot.nature as keyof typeof NATURE_KEY] ?? 'natureMixed') : '';
       const piece = spot ? quote(spot.piece, lang) : '';
       if (!input.jobId) {
+        await stubWidgets(learnerMessage(input.prompt), call, lang, spot?.piece_id);
         const text = spot ? t('chatSpot', { spot: spot.spot, piece, errors: spot.errors, notes: spot.notes }) : t('chatNoSpot');
         input.onEvent?.({ type: 'delta', text });
         return { text, tools, turns: 2 };

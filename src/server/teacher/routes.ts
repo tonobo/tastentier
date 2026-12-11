@@ -8,6 +8,7 @@ import { serverText } from '../messages.js';
 import * as store from '../store.js';
 import { HttpError, httpError } from '../store.js';
 import { TeacherError, teacherError, type TeacherEvent, type TeacherRunner } from './agent.js';
+import { registerChangeRoutes } from './changes.js';
 import { checkpointState, startCheckpoint } from './checkpoint.js';
 import { listDirectives, revokeDirective } from './directives.js';
 import { deleteFeedback, latestUnseen, listFeedback, markSeen } from './feedback.js';
@@ -64,6 +65,9 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
   const { sql, jobs } = deps;
   const runner = deps.teacher;
   const param = (req: { params: unknown }, name: string) => (req.params as Record<string, string>)[name];
+
+  // ---- change log of the teacher: state of a change card and undo
+  registerChangeRoutes(api, { sql, day: clientDay });
 
   api.get('/teacher/status', async (req) => ({ mode: runner.mode, enabled: runner.mode !== 'aus', model: runner.model, auto: await jobs.status(req.user.id, clientDay(req), req.lang) }));
 

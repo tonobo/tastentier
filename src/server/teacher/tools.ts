@@ -4,8 +4,10 @@
 import { z } from 'zod';
 import { CURRICULUM_SCORES, LESSONS, UNITS, getLesson } from '../../shared/curriculum/index.js';
 import { addDays, diffDays, isDay } from '../../shared/dates.js';
+import { quote } from '../../shared/format.js';
 import { tendencyLimit, type PlayResult } from '../../shared/engine/play.js';
 import { DRILL_KINDS, completedLessonIds, drillTitle, gateText, isDrillKind, isDrillUnlocked, nextLockedStage } from '../../shared/gating.js';
+import { translator } from '../../shared/i18n/core.js';
 import { lessonTitle } from '../../shared/localTitles.js';
 import { MILESTONES, MILESTONE_IDS, milestones as milestoneTexts } from '../../shared/milestones.js';
 import { noteName } from '../../shared/music.js';
@@ -19,6 +21,8 @@ import { computeStreak } from '../../shared/streak.js';
 import { serverText } from '../messages.js';
 import * as store from '../store.js';
 import { ADAPTIVE_TOOLS } from './adaptive-tools.js';
+import { changeMsg, recordChange, shortDate, type NoteState } from './changes.js';
+import { WIDGET_TOOLS } from './widget-tools.js';
 import { ToolInputError, def, instrumentSummary, languageSummary, learnerLocale, round, scoreTitles, type TeacherTool, type ToolContext } from './toolkit.js';
 
 export { ToolInputError, type TeacherTool, type ToolContext } from './toolkit.js';
@@ -437,7 +441,13 @@ const setDailyPlan = def({
       return { id: `${kind}-${i + 1}`, kind, title, minutes: it.minutes, instruction: it.instruction, ref, ...(it.tempo_pct ? { tempoPct: it.tempo_pct } : {}), ...(reason ? { reason } : {}), done: false };
     });
     const plan: DailyPlan = { day, source: 'teacher', message: args.message, items };
+    const before = await store.getPlan(ctx.sql, ctx.userId, day);
     await store.savePlan(ctx.sql, ctx.userId, plan);
+    const t = translator(changeMsg, lang);
+    await recordChange(ctx, {
+      tool: 'set_daily_plan', kind: 'plan', target: day, before, after: plan, undoable: true,
+      summary: t('plan', { day: day === ctx.today ? t('today') : day === addDays(ctx.today, 1) ? t('tomorrow') : shortDate(lang, day), blocks: items.map((i) => i.title).join(', ') }),
+    });
     const total = items.reduce((s, i) => s + i.minutes, 0);
     const goal = user.settings.dailyMinutes;
     return {
@@ -458,6 +468,9 @@ const addTeacherNote = def({
     const [{ n }] = await ctx.sql`SELECT count(*)::int AS n FROM teacher_notes WHERE user_id = ${ctx.userId}`;
     if (n >= 200) throw new ToolInputError('Too many notes (200). Please merge existing notes with update_teacher_note.');
     const [row] = await ctx.sql`INSERT INTO teacher_notes (user_id, topic, content) VALUES (${ctx.userId}, ${args.topic}, ${args.content}) RETURNING id`;
+    const after: NoteState = { topic: args.topic, content: args.content };
+    const { lang } = await learnerLocale(ctx);
+    await recordChange(ctx, { tool: 'add_teacher_note', kind: 'note_add', target: String(row.id), before: null, after, undoable: true, summary: translator(changeMsg, lang)('noteAdd', { topic: args.topic }) });
     return { saved: true, id: Number(row.id) };
   },
 });
@@ -468,10 +481,15 @@ const updateTeacherNote = def({
   shape: { id: z.number().int(), content: z.string().min(5).max(1500), topic: z.string().min(2).max(80).optional() },
   readOnly: false,
   run: async (args, ctx) => {
-    const rows = await ctx.sql`
+    const [old] = await ctx.sql`SELECT topic, content FROM teacher_notes WHERE user_id = ${ctx.userId} AND id = ${args.id}`;
+    const rows = old ? await ctx.sql`
       UPDATE teacher_notes SET content = ${args.content}, topic = COALESCE(${args.topic ?? null}, topic), updated_at = now()
-      WHERE user_id = ${ctx.userId} AND id = ${args.id} RETURNING id`;
+      WHERE user_id = ${ctx.userId} AND id = ${args.id} RETURNING topic, content` : [];
     if (!rows.length) throw new ToolInputError(`No note with the id ${args.id}. Ids are listed in get_profile.`);
+    const before: NoteState = { topic: old.topic as string, content: old.content as string };
+    const after: NoteState = { topic: rows[0].topic as string, content: rows[0].content as string };
+    const { lang } = await learnerLocale(ctx);
+    await recordChange(ctx, { tool: 'update_teacher_note', kind: 'note_update', target: String(args.id), before, after, undoable: true, summary: translator(changeMsg, lang)('noteUpdate', { topic: after.topic }) });
     return { updated: true, id: args.id };
   },
 });
@@ -483,6 +501,12 @@ const awardMilestone = def({
   readOnly: false,
   run: async (args, ctx) => {
     const r = await store.awardMilestone(ctx.sql, ctx.userId, args.id, 'teacher', args.reason);
+    if (r.awarded) {
+      const { lang } = await learnerLocale(ctx);
+      const title = milestoneTexts(lang).find((m) => m.id === args.id)?.title ?? args.id;
+      // not undoable: the learner has been congratulated already
+      await recordChange(ctx, { tool: 'award_milestone', kind: 'milestone', target: args.id, before: null, after: { id: args.id }, undoable: false, summary: translator(changeMsg, lang)('milestone', { title }) });
+    }
     return r.awarded ? { awarded: true, id: args.id } : { awarded: false, hint: 'This milestone had already been reached.' };
   },
 });
@@ -505,7 +529,12 @@ const assignExercise = def({
   readOnly: false,
   run: async (args, ctx) => {
     try {
-      const created = await store.createCustomScore(ctx.sql, ctx.userId, { title: args.title, source: args.source, origin: 'teacher', note: args.note, tempo: args.tempo, lang: (await learnerLocale(ctx)).lang });
+      const { lang } = await learnerLocale(ctx);
+      const created = await store.createCustomScore(ctx.sql, ctx.userId, { title: args.title, source: args.source, origin: 'teacher', note: args.note, tempo: args.tempo, lang });
+      await recordChange(ctx, {
+        tool: 'assign_exercise', kind: 'exercise', target: created.id, before: null, after: { id: created.id, title: created.title }, undoable: true,
+        summary: translator(changeMsg, lang)('exercise', { title: quote(created.title, lang) }),
+      });
       return { saved: true, id: created.id, title: created.title, notes: created.score.notes.length };
     } catch (err) {
       if (err instanceof ScoreParseError) throw new ToolInputError(`The exercise is not valid: ${err.localized('en')} Please correct it and send it again.`);
@@ -516,7 +545,7 @@ const assignExercise = def({
 
 export const TEACHER_TOOLS = [
   getProfile, getProgressOverview, getRecentAttempts, getReadingStats, getCurriculum, setDailyPlan, addTeacherNote, updateTeacherNote, awardMilestone, assignExercise,
-  ...ADAPTIVE_TOOLS,
+  ...ADAPTIVE_TOOLS, ...WIDGET_TOOLS,
 ] as const;
 
 export type TeacherToolName = (typeof TEACHER_TOOLS)[number]['name'];

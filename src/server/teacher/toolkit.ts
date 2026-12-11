@@ -10,6 +10,7 @@ import { DEFAULT_LANG, type Lang } from '../../shared/i18n/core.js';
 import { scoreTitle } from '../../shared/localTitles.js';
 import { noteName, type NoteNaming } from '../../shared/music.js';
 import { instrumentRange, type Settings } from '../../shared/settings.js';
+import type { ChatWidget } from '../../shared/teacherChat.js';
 import type { Sql } from '../db.js';
 import * as store from '../store.js';
 
@@ -26,6 +27,8 @@ export interface ToolContext {
   lang?: Lang;
   /** the learner's note naming (default: the settings); filled in by `learnerLocale` */
   naming?: NoteNaming;
+  /** places a widget into the answer being streamed (chat runs only; background jobs leave it out) */
+  emitWidget?: (widget: ChatWidget) => void;
 }
 
 export interface TeacherTool<Shape extends z.ZodRawShape = z.ZodRawShape> {
@@ -34,6 +37,10 @@ export interface TeacherTool<Shape extends z.ZodRawShape = z.ZodRawShape> {
   shape: Shape;
   readOnly: boolean;
   run: (args: z.infer<z.ZodObject<Shape>>, ctx: ToolContext) => Promise<unknown>;
+  /** what the tool card says while the tool runs, in the learner's language */
+  label?: { de: string; en: string };
+  /** one-line outcome for the tool card, in the learner's language */
+  summarize?: (result: unknown, lang: Lang) => string;
 }
 
 export function def<Shape extends z.ZodRawShape>(t: TeacherTool<Shape>): TeacherTool<Shape> {

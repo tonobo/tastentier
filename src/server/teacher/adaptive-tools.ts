@@ -2,9 +2,9 @@
 // (bounded, expiring, revocable by the learner) and writing feedback for the start page.
 
 import { z } from 'zod';
-import { capitalize } from '../../shared/format.js';
+import { capitalize, quote } from '../../shared/format.js';
 import { DRILL_KINDS, completedLessonIds, drillTitle, gateText, isDrillUnlocked, nextLockedStage } from '../../shared/gating.js';
-import type { Lang } from '../../shared/i18n/core.js';
+import { translator, type Lang } from '../../shared/i18n/core.js';
 import { skillGroupLabel, type LearnerProfile, type Tip } from '../../shared/learner/index.js';
 import { stageTitle } from '../../shared/localTitles.js';
 import { noteName, type NoteNaming } from '../../shared/music.js';
@@ -19,6 +19,7 @@ import {
   DEFAULT_DIRECTIVE_DAYS, DirectiveLimitError, MAX_DIRECTIVE_DAYS, MAX_TEACHER_DIRECTIVES, createDirective, listDirectives, revokeDirective,
   type Directive, type DirectiveKind, type DirectivePayload,
 } from './directives.js';
+import { changeMsg, recordChange, shortDate, type DirectiveChange, type RevokeChange } from './changes.js';
 import { feedbackOfJob, insertFeedback, listFeedback } from './feedback.js';
 import { ToolInputError, def, instrumentSummary, languageSummary, learnerLocale, scoreTitles, type ToolContext } from './toolkit.js';
 
@@ -136,10 +137,22 @@ function playedRange(score: Score, from: number, to: number): [number, number] {
   return [pf, pt];
 }
 
-async function store_(ctx: ToolContext, kind: DirectiveKind, payload: DirectivePayload, reason: string, days: number | undefined) {
+type ChangeT = ReturnType<typeof translator<typeof changeMsg.de>>;
+
+/** Store a directive, record the change (undo lifts it again and brings back what it replaced) and rebuild an untouched plan. */
+async function store_(ctx: ToolContext, tool: string, kind: DirectiveKind, payload: DirectivePayload, reason: string, days: number | undefined, summary: (t: ChangeT, until: string) => Promise<string> | string) {
   try {
+    const { lang } = await learnerLocale(ctx);
+    const prev = (await ctx.sql`SELECT id FROM teacher_directives WHERE user_id = ${ctx.userId} AND source = 'teacher' AND status = 'active'`).map((r) => String(r.id));
     const d = await createDirective(ctx.sql, ctx.userId, ctx.today, { kind, payload, reason, source: 'teacher', days });
-    const today = await refreshUntouchedPlan(ctx.sql, ctx.userId, ctx.today, (await learnerLocale(ctx)).lang);
+    const replaced = prev.length
+      ? (await ctx.sql`SELECT id FROM teacher_directives WHERE user_id = ${ctx.userId} AND id IN ${ctx.sql(prev)} AND status = 'replaced'`).map((r) => String(r.id))
+      : [];
+    const today = await refreshUntouchedPlan(ctx.sql, ctx.userId, ctx.today, lang);
+    const after: DirectiveChange = { directiveId: d.id, replaced };
+    await recordChange(ctx, {
+      tool, kind: 'directive', target: d.id, summary: await summary(translator(changeMsg, lang), shortDate(lang, d.expiresOn)), before: { replaced }, after, undoable: true,
+    });
     return {
       saved: true, id: Number(d.id), valid_until: d.expiresOn,
       effect: today ? 'Today’s plan was rebuilt with it.' : 'Takes effect from the next automatically created plan (today’s has already been started or was set by the teacher).',
@@ -148,6 +161,14 @@ async function store_(ctx: ToolContext, kind: DirectiveKind, payload: DirectiveP
     if (err instanceof DirectiveLimitError) throw new ToolInputError(err.message);
     throw err;
   }
+}
+
+/** A directive in a few words for the learner: kind and piece. */
+async function directiveWords(ctx: ToolContext, t: ChangeT, kind: DirectiveKind, p: DirectivePayload): Promise<string> {
+  const { lang } = await learnerLocale(ctx);
+  const name = t(kind === 'focus' ? 'kindFocus' : kind === 'pace' ? 'kindPace' : kind === 'tempo' ? 'kindTempo' : kind === 'drill' ? 'kindDrill' : 'kindPauseNew');
+  const title = p.scoreId ? (await scoreTitles(ctx)).get(p.scoreId) ?? p.scoreId : p.drill ? drillTitle(p.drill, lang) : '';
+  return title ? `${name} (${p.scoreId ? quote(title, lang) : title})` : name;
 }
 
 const setFocus = def({
@@ -172,7 +193,12 @@ const setFocus = def({
       payload.measureLabel = capitalize(measureWord(args.from_measure, to, (await learnerLocale(ctx)).lang));
     }
     if (args.hand && args.hand !== 'both') payload.hands = HAND_SEL[args.hand];
-    return store_(ctx, 'focus', payload, args.reason, args.days);
+    const { lang } = await learnerLocale(ctx);
+    const title = (await scoreTitles(ctx)).get(args.score_id) ?? score.title;
+    return store_(ctx, 'set_focus', 'focus', payload, args.reason, args.days, (t, until) => {
+      const what = [quote(title, lang), payload.measureLabel, payload.hands ? t(payload.hands === 'L' ? 'leftHand' : 'rightHand') : ''].filter(Boolean).join(', ');
+      return t('focus', { until, what });
+    });
   },
 });
 
@@ -182,7 +208,8 @@ const setPace = def({
     `Steers how fast new material comes: "slower" = new lessons already wait with two insecure pieces, "faster" = the path continues despite unfinished pieces, "normal" lifts an earlier directive. Valid for ${DEFAULT_DIRECTIVE_DAYS.pace} days unless stated otherwise.`,
   shape: { pace: z.enum(['slower', 'normal', 'faster']), reason: reasonShape, days: daysShape },
   readOnly: false,
-  run: async (args, ctx) => store_(ctx, 'pace', { pace: args.pace }, args.reason, args.days),
+  run: async (args, ctx) =>
+    store_(ctx, 'set_pace', 'pace', { pace: args.pace }, args.reason, args.days, (t, until) => t('pace', { until, pace: t(args.pace === 'slower' ? 'paceSlower' : args.pace === 'faster' ? 'paceFaster' : 'paceNormal') })),
 });
 
 const setTempoTarget = def({
@@ -191,8 +218,10 @@ const setTempoTarget = def({
   shape: { score_id: z.string(), tempo_pct: z.number().int().min(40).max(120), reason: reasonShape, days: daysShape },
   readOnly: false,
   run: async (args, ctx) => {
-    await requireScore(ctx, args.score_id);
-    return store_(ctx, 'tempo', { scoreId: args.score_id, tempoPct: args.tempo_pct }, args.reason, args.days);
+    const score = await requireScore(ctx, args.score_id);
+    const { lang } = await learnerLocale(ctx);
+    const title = (await scoreTitles(ctx)).get(args.score_id) ?? score.title;
+    return store_(ctx, 'set_tempo_target', 'tempo', { scoreId: args.score_id, tempoPct: args.tempo_pct }, args.reason, args.days, (t, until) => t('tempo', { until, piece: quote(title, lang), pct: args.tempo_pct }));
   },
 });
 
@@ -224,7 +253,8 @@ const prescribeDrill = def({
       payload.focusRhythms = level.cells.filter((c) => Number.isInteger(c.reduce((s, d) => s + Math.abs(d), 0)));
     }
     if (args.weak_groups?.length) payload.weakGroups = args.weak_groups;
-    return store_(ctx, 'drill', payload, args.reason, args.days);
+    const { lang } = await learnerLocale(ctx);
+    return store_(ctx, 'prescribe_drill', 'drill', payload, args.reason, args.days, (t, until) => t('drill', { until, drill: drillTitle(drill, lang) }));
   },
 });
 
@@ -233,7 +263,7 @@ const pauseNew = def({
   description: `Suspends new lesson material (e.g. with three or more insecure pieces or after a long break). Valid for ${DEFAULT_DIRECTIVE_DAYS.pauseNew} days unless stated otherwise.`,
   shape: { reason: reasonShape, days: daysShape },
   readOnly: false,
-  run: async (args, ctx) => store_(ctx, 'pauseNew', {}, args.reason, args.days),
+  run: async (args, ctx) => store_(ctx, 'pause_new', 'pauseNew', {}, args.reason, args.days, (t, until) => t('pauseNew', { until })),
 });
 
 const revoke = def({
@@ -242,8 +272,15 @@ const revoke = def({
   shape: { id: z.number().int() },
   readOnly: false,
   run: async (args, ctx) => {
-    if (!(await revokeDirective(ctx.sql, ctx.userId, String(args.id)))) throw new ToolInputError(`No active directive with the id ${args.id}.`);
-    await refreshUntouchedPlan(ctx.sql, ctx.userId, ctx.today, (await learnerLocale(ctx)).lang);
+    const [dir] = await ctx.sql`SELECT kind, payload, source FROM teacher_directives WHERE user_id = ${ctx.userId} AND id = ${args.id} AND status = 'active'`;
+    if (!dir || !(await revokeDirective(ctx.sql, ctx.userId, String(args.id)))) throw new ToolInputError(`No active directive with the id ${args.id}.`);
+    const { lang } = await learnerLocale(ctx);
+    await refreshUntouchedPlan(ctx.sql, ctx.userId, ctx.today, lang);
+    const t = translator(changeMsg, lang);
+    const before: RevokeChange = { directiveId: String(args.id), kind: dir.kind as DirectiveKind, payload: dir.payload as DirectivePayload, source: dir.source as string };
+    await recordChange(ctx, {
+      tool: 'revoke_directive', kind: 'revoke', target: String(args.id), summary: t('revoke', { what: await directiveWords(ctx, t, before.kind, before.payload) }), before, after: { status: 'revoked' }, undoable: true,
+    });
     return { revoked: true, id: args.id };
   },
 });
