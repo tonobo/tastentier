@@ -486,7 +486,8 @@ note-reading drill (due cards), the current piece (tempo ladder), a review of an
 something new from the next lesson. It comes from the Claude teacher when there is one; otherwise from a
 deterministic algorithm with the same structure. Progress in the plan is ticked off (automatically when an exercise
 is done). Below the plan, "These songs are coming next" lists the next real pieces of the path (kind `stueck`, no
-transposed variants; `src/web/lib/songs.ts`): up now (started, its lesson completed/current or in today's plan) or
+transposed variants; `src/web/lib/songs.ts`, built on the one song road of the curriculum,
+`src/shared/curriculum/songs.ts`, that the path page shows too): up now (started, its lesson completed/current or in today's plan) or
 coming, with unit and lesson. A brand-new learner (`firstVisit` and not `settings.welcomeDone`) first sees a short
 welcome in place of the instrument tile: name and language, the piano (or the on-screen keyboard), how a practice
 day works, and one button into the first lesson; "Later" or that button sets `welcomeDone`.
@@ -509,7 +510,8 @@ Gamification (motto "clean rather than a lot"):
   whole-body moves rate-limited; milestones always) and `MascotPlayer` (steps, priorities, ambient loops). Pages
   only say what happened through `mascotBus.emit(event)`; the big mascot on Today/Progress takes the events while it
   is mounted, otherwise the small companion in the corner (bottom left; on phones below the header) pops up, says a
-  short line (`mascot.i18n.ts`) and slips away. Where it reacts: Today (greeting once a day, sleepy and waking up
+  short line (`mascot.i18n.ts`) and slips away. After a practice run it is anchored (CSS anchor positioning,
+  `styles-practice.css`) to the free top right corner of the result card, so it covers neither the buttons nor the music. Where it reacts: Today (greeting once a day, sleepy and waking up
   after ≥ 3 days without practice, plan done, weekly goal, drum roll while a review is written, a look at the
   watch after 90 s without input, petting by click), practice results (clean run, good, almost, mistakes, rough,
   star), every new milestone (`celebrate()` in `state.tsx`), a new stage (remembered in localStorage), all trainers

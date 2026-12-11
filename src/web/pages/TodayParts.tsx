@@ -116,7 +116,7 @@ export function NextSongs() {
           <span className="tile-kicker">{t('songsKicker')}</span>
           <h2>{t('songsTitle')}</h2>
         </div>
-        <Link className="btn tiny ghost" to="/stuecke">{t('songsAll')}</Link>
+        <Link className="btn tiny ghost" to="/stuecke?filter=stueck">{t('songsAll')}</Link>
       </div>
       <ol className="song-list">
         {songs.map((s) => {

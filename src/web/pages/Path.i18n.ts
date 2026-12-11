@@ -55,7 +55,7 @@ export const pathMsg = defineMessages({
     startPractise: 'Üben: {title}',
   },
   en: {
-    drillNoten: 'Note reading trainer',
+    drillNoten: 'Note-reading trainer',
     drillRhythmus: 'Rhythm trainer',
     drillIntervalle: 'Intervals and chords',
     drillBlattspiel: 'Sight-reading',

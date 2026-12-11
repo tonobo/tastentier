@@ -16,6 +16,7 @@ import { learnPayload, playPayload } from '../helpers';
 import { germanWords } from '../support/german';
 import { expectEnglishPage, readableText } from './english';
 import { openNotebook, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
+import { localDay } from '../../src/shared/dates';
 
 const PIECE = 'u3-mondschein';
 /** The left hand comes in a third of a second early on every note of bar 3. */
@@ -28,7 +29,8 @@ let emu: MidiKeyboardEmulator;
 
 function apiOf(nb: () => Notebook) {
   return async <T = any>(path: string, init?: { method?: string; data?: unknown }): Promise<T> => {
-    const res = await nb().page.request.fetch(`${server.url}/api${path}`, { method: init?.method ?? 'GET', data: init?.data as never });
+    // like the page, the helper names the learner's local day (it differs from the UTC day around midnight)
+    const res = await nb().page.request.fetch(`${server.url}/api${path}`, { method: init?.method ?? 'GET', data: init?.data as never, headers: { 'x-local-day': localDay() } });
     if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()} ${await res.text()}`);
     return res.status() === 204 ? (undefined as T) : ((await res.json()) as T);
   };

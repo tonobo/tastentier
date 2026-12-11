@@ -20,6 +20,7 @@ let emu: MidiKeyboardEmulator;
 let nb: Notebook;
 
 const api = async <T = any>(path: string, init?: { method?: string; data?: unknown }): Promise<T> => {
+  // like the page, the helper names the learner's local day (it differs from the UTC day around midnight)
   const res = await nb.page.request.fetch(`${server.url}/api${path}`, { method: init?.method ?? 'GET', data: init?.data as never, headers: { 'x-local-day': localDay() } });
   if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()} ${await res.text()}`);
   return res.status() === 204 ? (undefined as T) : ((await res.json()) as T);

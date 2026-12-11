@@ -5,6 +5,7 @@ import { drillStages, stageStatus } from '../../shared/gating';
 import { measureCount, measureLen, totalBeats } from '../../shared/score';
 import { generateSightread, sightreadParamsFor, type SightreadParams } from '../../shared/sightread';
 import { api } from '../api';
+import { noteText } from '../components/bits';
 import { Keyboard } from '../components/Keyboard';
 import { RangeHint } from '../components/RangeHint';
 import { ScoreView, type NoteMark, type ScoreViewHandle } from '../components/ScoreView';
@@ -123,7 +124,7 @@ export function SightreadTrainer() {
           <section className="card score-card">
             {count && <div className="countin" aria-live="assertive">{count}</div>}
             <ScoreView ref={viewRef} score={score} naming={naming} showFingering={false} marks={marks} compact />
-            <p className="muted small center" data-testid="sightread-info">{t('info', { tempo: score.tempo, hands: t(HANDS_KEY[params.hands]) })}</p>
+            <p className="muted small center" data-testid="sightread-info">{noteText(t('info', { tempo: score.tempo, hands: t(HANDS_KEY[params.hands]) }))}</p>
             {bias?.reason && <p className="small center coach-note" data-testid="coach-bias">{bias.reason}</p>}
           </section>
           <div className="row">

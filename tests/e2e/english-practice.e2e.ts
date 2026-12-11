@@ -69,6 +69,8 @@ describe('practice page and trainers in English', () => {
     expect(controls).not.toMatch(GERMAN);
     expect(await page.getByLabel('from bar').count()).toBe(1);
     expect(await page.locator('.practice-head').textContent()).toContain('4/4 time · target tempo ♩ = 80');
+    // the quarter note is drawn (no fallback-font gap before the "="); the character stays for screen readers
+    expect(await page.locator('.practice-head .note-glyph svg').count()).toBe(1);
     expect(await page.locator('.score-host svg').first().getAttribute('aria-label')).toMatch(/^Score: /);
     const guide = page.getByTestId('quick-guide');
     expect(await guide.locator('summary').textContent()).toBe('Quick guide: how to practise here');
@@ -280,7 +282,7 @@ describe('practice page and trainers in English', () => {
     expect(facts[2]).toMatch(/^Streak\d+ \(best \d+\)$/);
     expect(await page.getByTestId('reading-pairs').textContent()).toMatch(/Mixed up \(wanted ↔ played\).*\(treble\) ↔ /);
     expect(await page.getByTestId('reading-again').textContent()).toBe('Another round');
-    expect(await summary.getByRole('link', { name: 'To today’s plan' }).count()).toBe(1);
+    expect(await summary.getByRole('link', { name: 'Back to today’s plan' }).count()).toBe(1);
     // 90 % right: the next step is reading a new line
     expect(await page.getByTestId('reading-next').textContent()).toBe('Well read! Now put it to use: play a new line at sight.');
     expect(await page.getByTestId('reading-to-sightread').textContent()).toBe('To sight-reading');

@@ -257,7 +257,7 @@ export function LessonPage() {
                   </div>
                   <Stars n={p?.stars ?? 0} />
                   <Ladder progress={p} compact />
-                  <Link className="btn tiny primary" to={`/ueben/${id}`}>{t('practise')}</Link>
+                  <Link className="btn tiny primary-soft" to={`/ueben/${id}`}>{t('practise')}</Link>
                 </li>
               );
             })}

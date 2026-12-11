@@ -188,7 +188,7 @@ describe('app shell and learner pages in English', () => {
     expect(await page.getByRole('heading', { level: 1 }).textContent()).toBe('Pieces');
     expect(await page.locator('[data-testid="pieces"] .segmented button').allTextContents()).toEqual(['All', 'Songs', 'Exercises', 'Technique', 'Own (0)']);
     expect(await text(page, '[data-testid="own-pieces"]')).toContain('None yet. Add a piece of your own');
-    expect(await page.locator('[data-score] .btn.primary').first().textContent()).toBe('Practise');
+    expect(await page.locator('[data-score] .btn.primary-soft').first().textContent()).toBe('Practise');
     expect(await page.locator('[data-score] button').first().textContent()).toBe('Set as goal');
     expect(await page.locator('[data-score] .stars').first().getAttribute('aria-label')).toBe('0 of 3 stars');
     expect(await page.locator('[data-score] [data-testid="ladder"]').first().getAttribute('aria-label')).toBe('Tempo ladder: step 60 %');

@@ -197,6 +197,9 @@ main { flex: 1; }
 .skip-link { position: absolute; left: 0.6rem; top: -3rem; z-index: 60; padding: 0.5rem 0.9rem; border-radius: var(--radius-md); background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; }
 .skip-link:focus { top: 0.6rem; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* the drawn quarter note of tempo marks (noteText in components/bits.tsx) */
+.note-glyph { position: relative; white-space: nowrap; }
+.note-glyph svg { height: 1em; width: 0.5em; vertical-align: -0.1em; fill: currentColor; }
 .stack > * + * { margin-top: var(--space-3); }
 
 input[type='text'], textarea, select {
@@ -680,6 +683,12 @@ input[type='text']::placeholder, textarea::placeholder { color: var(--ink-3); }
 /* practice page: short guide (collapsible, open on the first visit) */
 .quick-guide > summary { cursor: pointer; font-weight: 600; }
 .quick-guide[open] > summary { margin-bottom: 0.6rem; }
+/* Folded sections whose summary is a flex row (44 px touch target) lose the browser's triangle and looked like
+   plain coloured text. They get the same small triangle as the other folded sections, turning when open. */
+:is(.progress-page :is(.more-milestones, .more-stats, .skills-pending), .practice .result-details) > summary::before {
+  content: ''; flex: none; width: 0; height: 0; margin-right: 0.5em; border-left: 0.45em solid currentColor; border-top: 0.32em solid transparent; border-bottom: 0.32em solid transparent; transition: transform 0.15s;
+}
+:is(.progress-page :is(.more-milestones, .more-stats, .skills-pending), .practice .result-details)[open] > summary::before { transform: rotate(90deg); }
 .quick-guide dl { display: grid; gap: 0.45rem; margin: 0 0 0.75rem; }
 .quick-guide dl > div { display: grid; grid-template-columns: 8.5rem 1fr; gap: 0.75rem; }
 .quick-guide dt { font-weight: 600; }

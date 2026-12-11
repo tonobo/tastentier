@@ -5,7 +5,7 @@ import { drillStages, gateText, stageStatus } from '../../shared/gating';
 import { generateRhythm, RHYTHM_LEVELS, RHYTHM_RUNS_TO_ADVANCE } from '../../shared/rhythm';
 import { measureCount, measureLen, totalBeats } from '../../shared/score';
 import { api } from '../api';
-import { Segmented } from '../components/bits';
+import { noteText, Segmented } from '../components/bits';
 import { ScoreView, type NoteMark, type ScoreViewHandle } from '../components/ScoreView';
 import { scoreMsg, tendencyText } from '../components/ScoreView.i18n';
 import { Keyboard } from '../components/Keyboard';
@@ -166,7 +166,7 @@ export function RhythmTrainer() {
           <section className="card score-card">
             {count && <div className="countin" aria-live="assertive">{count}</div>}
             <ScoreView ref={viewRef} score={score} showFingering={false} marks={marks} compact />
-            <p className="muted small center" data-testid="rhythm-count-hint">{t('countHint', { bpm, count: def.count })}</p>
+            <p className="muted small center" data-testid="rhythm-count-hint">{noteText(t('countHint', { bpm, count: def.count }))}</p>
           </section>
           <div className="row">
             {phase === 'idle' ? (

@@ -98,7 +98,7 @@ describe('first run', () => {
     const soon = songs.locator('li[data-status="soon"]').first();
     expect(await soon.locator('a').getAttribute('href')).toMatch(/^\/lernpfad\/u2-/);
     expect(await soon.innerText()).toMatch(/Einheit 2 · Lektion „/);
-    expect(await songs.locator('a', { hasText: 'Alle Stücke' }).getAttribute('href')).toBe('/stuecke');
+    expect(await songs.locator('a', { hasText: 'Alle Lieder' }).getAttribute('href')).toBe('/stuecke?filter=stueck');
   });
 });
 

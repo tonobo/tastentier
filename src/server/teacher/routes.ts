@@ -40,9 +40,10 @@ export async function listMessages(sql: Sql, userId: string, limit = 60): Promis
  * The teacher is stateless: every request carries the recent conversation and the notes are
  * available through get_profile. Volatile data goes into the user turn so the system prompt stays cacheable.
  */
-export async function buildTeacherPrompt(sql: Sql, userId: string, day: string, request: string, lang?: Lang): Promise<string> {
+export async function buildTeacherPrompt(sql: Sql, userId: string, day: string, request: string, lang?: Lang, omitMessageId?: string): Promise<string> {
   const l = await store.userLang(sql, userId, lang);
-  const history = await listMessages(sql, userId, HISTORY_MESSAGES);
+  // `omitMessageId`: the stored question this very request repeats (a retry) – it follows as the request itself
+  const history = (await listMessages(sql, userId, HISTORY_MESSAGES)).filter((m) => m.id !== omitMessageId);
   // what the learner last read from the teacher outside the chat – an answer to its question must make sense
   const [fb] = await sql`SELECT day, kind, title, question FROM teacher_feedback WHERE user_id = ${userId} AND source = 'teacher' ORDER BY created_at DESC LIMIT 1`;
   const weekday = formatDate('en', day, { weekday: 'long' });
@@ -172,9 +173,13 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
 
     try {
       const request = body.kind === 'chat' ? body.message! : body.kind === 'evaluation' ? evaluationPrompt(lang) : weeklyPrompt(lang);
-      const prompt = await buildTeacherPrompt(sql, userId, day, request, lang);
       const userContent = body.kind === 'chat' ? body.message! : kindLabel(body.kind, lang);
-      const [userRow] = await sql`INSERT INTO chat_messages (user_id, role, kind, content) VALUES (${userId}, 'user', ${body.kind}, ${userContent}) RETURNING id, created_at`;
+      // A retry after a failed run: the same question is still the last, unanswered message – it is not stored a
+      // second time. Nothing is ever removed here; a different question or an answered one gets a new row.
+      const [last] = await sql`SELECT id, role, kind, content, created_at FROM chat_messages WHERE user_id = ${userId} ORDER BY id DESC LIMIT 1`;
+      const repeated = last && last.role === 'user' && last.kind === body.kind && last.content === userContent ? last : null;
+      const prompt = await buildTeacherPrompt(sql, userId, day, request, lang, repeated ? String(repeated.id) : undefined);
+      const [userRow] = repeated ? [repeated] : await sql`INSERT INTO chat_messages (user_id, role, kind, content) VALUES (${userId}, 'user', ${body.kind}, ${userContent}) RETURNING id, created_at`;
       send('start', { userMessage: { id: String(userRow.id), role: 'user', kind: body.kind, content: userContent, tools: [], createdAt: new Date(userRow.created_at).toISOString() } });
 
       const result = await runner.run({ userId, day, prompt, lang, signal: abort.signal, feedbackKind: body.kind === 'weekly' ? 'week' : 'session', onEvent: (e: TeacherEvent) => send(e.type, e) });

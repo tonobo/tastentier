@@ -335,7 +335,25 @@ describe.skipIf(!hasDb)('teacher HTTP routes with a scripted runner', () => {
     expect(res2.body).not.toMatch(/secret stack/);
     fail = null;
     const msgs = (await env.app.inject({ method: 'GET', url: '/api/teacher/messages', headers: u.headers })).json().messages;
-    expect(msgs.every((m: any) => m.role === 'user')).toBe(true);
+    // the second try repeated the unanswered question: it is stored once
+    expect(msgs.map((m: any) => [m.role, m.content])).toEqual([['user', 'Hallo']]);
+    expect(parseSse(res2.body)[0]!.data.userMessage.id).toBe(msgs[0].id);
+    // the retry that works answers that question; the prompt names it once, as the request
+    const res3 = await env.app.inject({ method: 'POST', url: '/api/teacher/run', headers: u.headers, payload: { kind: 'chat', message: 'Hallo' } });
+    expect(parseSse(res3.body)[0]!.data.userMessage.id).toBe(msgs[0].id);
+    expect(prompts.at(-1)).toMatch(/first contact/);
+    expect(prompts.at(-1)).not.toMatch(/Learner: Hallo/);
+    // the same question again after an answer is a new message
+    await env.app.inject({ method: 'POST', url: '/api/teacher/run', headers: u.headers, payload: { kind: 'chat', message: 'Hallo' } });
+    const after = (await env.app.inject({ method: 'GET', url: '/api/teacher/messages', headers: u.headers })).json().messages;
+    expect(after.map((m: any) => [m.role, m.content])).toEqual([['user', 'Hallo'], ['assistant', 'Gut gemacht.'], ['user', 'Hallo'], ['assistant', 'Gut gemacht.']]);
+    // a different question after a failed one keeps both
+    fail = teacherError('timeout');
+    await env.app.inject({ method: 'POST', url: '/api/teacher/run', headers: u.headers, payload: { kind: 'chat', message: 'Frage A' } });
+    await env.app.inject({ method: 'POST', url: '/api/teacher/run', headers: u.headers, payload: { kind: 'chat', message: 'Frage B' } });
+    fail = null;
+    const both = (await env.app.inject({ method: 'GET', url: '/api/teacher/messages', headers: u.headers })).json().messages;
+    expect(both.slice(-2).map((m: any) => m.content)).toEqual(['Frage A', 'Frage B']);
     expect((await env.app.inject({ method: 'POST', url: '/api/teacher/run', headers: u.headers, payload: { kind: 'chat' } })).statusCode).toBe(400);
   });
 

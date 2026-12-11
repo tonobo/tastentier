@@ -8,6 +8,7 @@ import type { Score } from '../../src/shared/score';
 import { generateSightread } from '../../src/shared/sightread';
 import { nowEpoch, MidiKeyboardEmulator } from '../../tools/midi-keyboard-emulator';
 import { openNotebook, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
+import { localDay } from '../../src/shared/dates';
 
 const SUB = `e2e-trainer-${randomUUID()}`;
 let server: ServerHandle;
@@ -15,7 +16,8 @@ let emu: MidiKeyboardEmulator;
 let nb: Notebook;
 
 const api = async <T = any>(path: string, init?: { method?: string; data?: unknown }): Promise<T> => {
-  const res = await nb.page.request.fetch(`${server.url}/api${path}`, { method: init?.method ?? 'GET', data: init?.data as never });
+  // like the page, the helper names the learner's local day (it differs from the UTC day around midnight)
+  const res = await nb.page.request.fetch(`${server.url}/api${path}`, { method: init?.method ?? 'GET', data: init?.data as never, headers: { 'x-local-day': localDay() } });
   if (!res.ok()) throw new Error(`${path}: HTTP ${res.status()} ${await res.text()}`);
   return (await res.json()) as T;
 };
@@ -343,6 +345,9 @@ describe('trainers follow the curriculum', () => {
     await waitAttr(page, 'intervals', 'data-step', (v) => v === 'summary');
     await waitAttr(page, 'intervals', 'data-saved', (v) => v === 'true');
     expect(await page.getByTestId('intervals-summary').textContent()).toContain('9 von 10 auf Anhieb');
+    // the summary leads back to today's plan, like a practice result
+    expect(await page.getByTestId('trainer-to-plan').getAttribute('href')).toBe('/');
+    expect(await page.getByTestId('trainer-to-plan').textContent()).toBe('Zurück zum Tagesplan');
     const wrong = asked[1];
     const line = await page.getByTestId('intervals-groups').locator(`[data-group="int:${wrong}"]`).textContent();
     const n = asked.filter((a) => a === wrong).length;

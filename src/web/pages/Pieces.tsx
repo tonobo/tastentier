@@ -94,7 +94,7 @@ export function PiecesPage() {
           <button type="button" className="btn tiny btn-goal" aria-pressed={boss === id} onClick={() => setBoss(boss === id ? null : id)} title={t('bossTitle')}>
             {t(boss === id ? 'bossUnset' : 'bossSet')}
           </button>
-          <Link className="btn tiny primary" to={`/ueben/${id}`}>{t('practise')}</Link>
+          <Link className="btn tiny primary-soft" to={`/ueben/${id}`}>{t('practise')}</Link>
         </div>
       </li>
     );

@@ -168,7 +168,7 @@ In one place the melody makes a small **skip**: from E4 to G4 one key is left ou
 
 **Two kinds of pieces:** Songs like this one stay with you for longer and climb the whole tempo ladder. From now on there are also **reading pieces** – short melodies you do not know. Your ear cannot prompt you there; you really have to read. A reading piece is done as soon as one run with the metronome at 60 % is clean. Then you put it away.
 
-**Do you already know a piece by heart?** Good – then it trains your fingers, but no longer your eyes. For reading, take a reading piece, the sight-reading trainer or the note reading trainer.`),
+**Do you already know a piece by heart?** Good – then it trains your fingers, but no longer your eyes. For reading, take a reading piece, the sight-reading trainer or the note-reading trainer.`),
 
   'u2-terzen': en('Skips: the third', ['Read line → line and space → space as a third', 'Play thirds with fingers 1–3, 2–4, 3–5'], (f) => `
 From a line to the next line, or from a space to the next space, one key is skipped: that is a **third**. In your hand: one finger is left out.
