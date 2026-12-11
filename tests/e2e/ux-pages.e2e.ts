@@ -88,9 +88,11 @@ describe('teacher', () => {
     await page.getByTestId('teacher-error').waitFor();
     expect(await page.getByTestId('teacher-error').innerText()).toContain('nicht erreichbar');
     await page.unroute(sending);
-    const before = await page.locator('[data-testid="messages"] .msg.assistant').count();
+    // finished answers only (the answer being written shows as a pending bubble right away)
+    const answers = page.locator('[data-testid="messages"] .msg.assistant:not(.pending)');
+    const before = await answers.count();
     await page.getByTestId('teacher-retry').click();
-    await expect.poll(async () => page.locator('[data-testid="messages"] .msg.assistant').count(), { timeout: 30_000 }).toBe(before + 1);
+    await expect.poll(async () => answers.count(), { timeout: 30_000 }).toBe(before + 1);
     expect(await page.getByTestId('teacher-error').count()).toBe(0);
     expect(await page.locator('[data-testid="messages"] .msg.user').last().getAttribute('data-kind')).toBe('evaluation');
   });

@@ -45,6 +45,15 @@ export function AttachmentTray({ drafts, t }: { drafts: AttachmentDrafts; t: T }
 export function MessageImages({ attachments, t }: { attachments: ChatAttachment[]; t: T }) {
   const [open, setOpen] = useState<ChatAttachment | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef(false);
+  // back to the thumbnail once the dialog is gone (while it is modal, the page behind cannot take the focus)
+  useEffect(() => {
+    if (open) wasOpen.current = true;
+    else if (wasOpen.current) {
+      wasOpen.current = false;
+      opener.current?.focus();
+    }
+  }, [open]);
   return (
     <>
       <div className="msg-images" data-testid="msg-images">
@@ -57,7 +66,7 @@ export function MessageImages({ attachments, t }: { attachments: ChatAttachment[
           </button>
         ))}
       </div>
-      {open && <Lightbox image={open} t={t} onClose={() => { setOpen(null); opener.current?.focus(); }} />}
+      {open && <Lightbox image={open} t={t} onClose={() => setOpen(null)} />}
     </>
   );
 }
@@ -69,14 +78,18 @@ function Lightbox({ image, t, onClose }: { image: ChatAttachment; t: T; onClose:
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
+  const close = () => {
+    ref.current?.close();
+    onClose();
+  };
   return (
     <dialog
       ref={ref} className="lightbox" aria-label={image.name} data-testid="lightbox"
-      onClose={onClose} onCancel={(e) => { e.preventDefault(); onClose(); }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onClose={onClose} onCancel={(e) => { e.preventDefault(); close(); }}
+      onClick={(e) => e.target === e.currentTarget && close()}
     >
       <img src={api.attachmentUrl(image.id)} alt={image.name} />
-      <button type="button" className="btn tiny lightbox-close" onClick={onClose} autoFocus data-testid="lightbox-close">{t('imageClose')}</button>
+      <button type="button" className="btn tiny lightbox-close" onClick={close} autoFocus data-testid="lightbox-close">{t('imageClose')}</button>
     </dialog>
   );
 }
