@@ -598,6 +598,18 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
   thinking deltas from the partial messages, a tool card per `tool_use` with the tool's `label` in the learner's
   language, closed by its `tool_result` with the tool's `summarize(result, lang)` (or "did not work"). Tools can
   place widgets with `ctx.emitWidget` (a `block_start` of a widget block at the current position).
+- **Images**: `POST /teacher/attachments?name=<file name>` takes the raw image as the body (`Content-Type`
+  `image/png|jpeg|webp|gif` or `application/octet-stream`, at most 5 MB); the type comes from the magic bytes and
+  must match a claimed image type. Stored as `bytea` in `chat_attachments`, served to the owner only by
+  `GET /teacher/attachments/:id` (private, immutable cache). A message takes up to four `attachmentIds` (not sent
+  yet, or sent before in the same thread) and may then have no text. The run sends them to the model as image
+  content blocks in front of the prompt (the SDK's streaming input: one `SDKUserMessage`), so they are part of the
+  resumable session.
+- **Models**: `GET /teacher/models` lists the models of `TEACHER_CHAT_MODELS` (the default is `TEACHER_MODEL`) and
+  the efforts `low|medium|high`; `PATCH /teacher/threads/:id` sets `model` / `effort` (null = default). A run takes
+  the thread's choice when it starts (stored on the run and on the answer, `model`); the SDK options `model` and
+  `effort` are independent of `resume`, so switching the model mid-thread resumes the same session (as `/model` in
+  Claude Code does). Background jobs keep `TEACHER_MODEL` / `TEACHER_MODEL_DEEP`.
 - **Old endpoints**: `POST /teacher/run` queues on the most recent thread and streams the run in the old event
   format (`start`, `delta`, `tool`, `done`, `error`); `GET /teacher/messages` shows the most recent thread.
 - **Stub**: `TEACHER_STUB=1` drives the whole flow (thinking, two tool cards, keyboard and practice widgets, streamed

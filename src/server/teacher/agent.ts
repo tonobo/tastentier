@@ -8,7 +8,8 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { SessionStore } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKUserMessage, SessionStore } from '@anthropic-ai/claude-agent-sdk';
+import type { ChatEffort } from '../../shared/teacherChat.js';
 import { DEFAULT_LANG, type Lang } from '../../shared/i18n/core.js';
 import type { TeacherMode } from '../../shared/settings.js';
 import type { Config } from '../config.js';
@@ -53,6 +54,31 @@ export interface TeacherRunInput {
   session?: TeacherSession;
   /** chat runs: the learner's own message (the prompt wraps it with context) */
   request?: string;
+  /** chat runs: the model of the thread (default: TEACHER_MODEL / TEACHER_MODEL_DEEP by kind) */
+  model?: string;
+  /** chat runs: the effort chosen for the thread (default: the model's) */
+  effort?: ChatEffort;
+  /** chat runs: images the learner attached to the message; they go to the model with the prompt */
+  images?: { mime: string; name: string; data: Buffer }[];
+}
+
+/** The prompt as the SDK takes it: plain text, or one user message with the images in front of the text. */
+export function sdkPrompt(text: string, images: TeacherRunInput['images']): string | AsyncIterable<SDKUserMessage> {
+  if (!images?.length) return text;
+  const message: SDKUserMessage = {
+    type: 'user',
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        ...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime as 'image/png', data: i.data.toString('base64') } })),
+        { type: 'text' as const, text },
+      ],
+    },
+  };
+  return (async function* () {
+    yield message;
+  })();
 }
 
 /** The tool context of a run – also what a scripted runner in tests passes to callTeacherTool. */
@@ -213,9 +239,10 @@ export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode'
       await mkdir(cwd, { recursive: true }).catch(() => {});
       try {
         const q = sdk.query({
-          prompt: input.prompt,
+          prompt: sdkPrompt(input.prompt, input.images),
           options: {
-            model: modelFor(config, input.feedbackKind),
+            model: input.model ?? modelFor(config, input.feedbackKind),
+            ...(input.effort ? { effort: input.effort } : {}),
             systemPrompt: teacherSystemPrompt(lang),
             tools: [],
             mcpServers: { [SERVER]: server },

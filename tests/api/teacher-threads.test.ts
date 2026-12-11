@@ -18,6 +18,17 @@ import { hasDb, newUser, playPayload, setupApp, type TestEnv } from '../helpers'
 type User = ReturnType<typeof newUser>;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** A PNG header with the given size (enough for the magic bytes and IHDR). */
+function pngBytes(width: number, height: number): Buffer {
+  const ihdr = Buffer.alloc(25);
+  ihdr.writeUInt32BE(13, 0);
+  ihdr.write('IHDR', 4, 'latin1');
+  ihdr.writeUInt32BE(width, 8);
+  ihdr.writeUInt32BE(height, 12);
+  ihdr.set([8, 6, 0, 0, 0], 16);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ihdr, Buffer.from('IEND')]);
+}
+
 function parseSse(body: string): { event: string; id?: number; data: any }[] {
   return body.split('\n\n').filter((b) => b.includes('event:')).map((b) => {
     const lines = b.split('\n');
@@ -96,7 +107,8 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     const built: ChatBlock[] = [];
     for (const e of events) if (['block_start', 'text_delta', 'thinking_delta', 'tool_end'].includes(e.event)) applyBlockEvent(built, e.data);
     expect(built).toEqual(done.message.blocks);
-    expect(done.message.content).toBe('Bisher sehe ich keine Stelle, die dir wiederholt Mühe macht.');
+    expect(done.message.content).toBe('Bisher sehe ich keine Stelle, die dir wiederholt Mühe macht. (Modell: test-model)');
+    expect(done.message.model).toBe('test-model');
 
     const got = (await call(u, 'GET', `/teacher/threads/${thread.id}`)).json();
     expect(got.thread).toMatchObject({ title: 'Wie halte ich die Hand in der C-Lage?', activeRunId: null });
@@ -269,6 +281,97 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     for (const id of ids.reverse()) await call(u, 'POST', `/teacher/runs/${id}/stop`);
     await env.app.chat.idle();
   }, 30_000);
+
+  it('models: the list, a choice per thread (validated), used by the next run and kept with resume', async () => {
+    const u = newUser('models');
+    const list = (await call(u, 'GET', '/teacher/models')).json();
+    expect(list.default).toBe('test-model');
+    expect(list.efforts).toEqual(['low', 'medium', 'high']);
+    expect(list.models.map((m: any) => m.id)).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'test-model']);
+    expect(list.models[1]).toMatchObject({ label: 'Opus 5.5', description: { de: expect.any(String), en: expect.any(String) } });
+
+    const thread = await newThread(u);
+    expect(thread).toMatchObject({ model: null, effort: null });
+    await follow(u, (await send(u, thread.id, 'Erst mit dem Standard')).run.id);
+    expect(inputs.at(-1)).toMatchObject({ model: 'test-model' });
+    expect(inputs.at(-1)!.effort).toBeUndefined();
+
+    expect((await call(u, 'PATCH', `/teacher/threads/${thread.id}`, { model: 'gpt-x' })).json()).toMatchObject({ error: 'model_not_allowed' });
+    expect((await call(u, 'PATCH', `/teacher/threads/${thread.id}`, { effort: 'max' })).statusCode).toBe(400);
+    const patched = (await call(u, 'PATCH', `/teacher/threads/${thread.id}`, { model: 'claude-opus-5-5', effort: 'high' })).json().thread;
+    expect(patched).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    const { run } = await send(u, thread.id, 'Jetzt mit Opus');
+    const done = (await follow(u, run.id)).at(-1)!.data;
+    expect(inputs.at(-1)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high', session: { resume: true } });
+    expect(done.message).toMatchObject({ model: 'claude-opus-5-5' });
+    expect(done.message.content).toContain('(Modell: claude-opus-5-5)');
+    expect(done.message.content).toContain('Du hattest mich vorhin gefragt: „Erst mit dem Standard“');
+    const [row] = await env.sql`SELECT model, effort FROM chat_runs WHERE id = ${run.id}`;
+    expect(row).toEqual({ model: 'claude-opus-5-5', effort: 'high' });
+    const msgs = (await call(u, 'GET', `/teacher/threads/${thread.id}`)).json().messages;
+    expect(msgs.filter((m: any) => m.role === 'assistant').map((m: any) => m.model)).toEqual(['test-model', 'claude-opus-5-5']);
+    // back to the default
+    expect((await call(u, 'PATCH', `/teacher/threads/${thread.id}`, { model: null, effort: null })).json().thread).toMatchObject({ model: null, effort: null });
+  });
+
+  it('images: upload (type by magic bytes, size limit, owner only) and a message the teacher sees them with', async () => {
+    const u = newUser('images');
+    const png = pngBytes(640, 480);
+    const upload = (body: Buffer, type: string, name = 'noten.png', who = u) =>
+      env.app.inject({ method: 'POST', url: `/api/teacher/attachments?name=${encodeURIComponent(name)}`, headers: { ...who.headers, 'content-type': type }, payload: body });
+    const res = await upload(png, 'image/png', 'C:\\fakepath\\noten.png');
+    expect(res.statusCode, res.body).toBe(201);
+    const att = res.json();
+    expect(att).toEqual({ id: expect.any(String), mime: 'image/png', name: 'noten.png', width: 640, height: 480, bytes: png.length });
+    const got = await call(u, 'GET', `/teacher/attachments/${att.id}`);
+    expect(got.statusCode).toBe(200);
+    expect(got.headers['content-type']).toBe('image/png');
+    expect(got.headers['cache-control']).toMatch(/private/);
+    expect(got.headers['x-content-type-options']).toBe('nosniff');
+    expect(Buffer.from(got.rawPayload).equals(png)).toBe(true);
+    const stranger = newUser('peek');
+    expect((await call(stranger, 'GET', `/teacher/attachments/${att.id}`)).statusCode).toBe(404);
+    expect((await call(u, 'GET', '/teacher/attachments/nope')).statusCode).toBe(404);
+
+    // the claimed type must be what the bytes are
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100)]);
+    expect((await upload(jpeg, 'image/png')).json()).toMatchObject({ error: 'attachment_type' });
+    expect((await upload(Buffer.from('<svg onload=alert(1)>'), 'image/png')).statusCode).toBe(415);
+    expect((await upload(Buffer.from('hello'), 'text/plain')).statusCode).toBe(415);
+    expect((await upload(jpeg, 'image/jpeg', 'foto.jpg')).json()).toMatchObject({ mime: 'image/jpeg', name: 'foto.jpg' });
+    const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.from([10, 0, 20, 0]), Buffer.alloc(20)]);
+    expect((await upload(gif, 'application/octet-stream', '')).json()).toMatchObject({ mime: 'image/gif', name: 'bild.gif', width: 10, height: 20 });
+    const big = Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)]);
+    expect((await upload(big, 'image/png')).json()).toMatchObject({ error: 'attachment_too_large' });
+
+    // a message with only an image
+    const thread = await newThread(u);
+    const sent = await call(u, 'POST', `/teacher/threads/${thread.id}/messages`, { kind: 'chat', message: '', attachmentIds: [att.id] });
+    expect(sent.statusCode, sent.body).toBe(202);
+    expect(sent.json().userMessage).toMatchObject({ content: '', attachments: [att] });
+    const done = (await follow(u, sent.json().run.id)).at(-1)!.data;
+    expect(done.message.content).toMatch(/^Ich sehe 1 Bild \(noten\.png\)\./);
+    const input = inputs.at(-1)!;
+    expect(input.images).toHaveLength(1);
+    expect(input.images![0]).toMatchObject({ mime: 'image/png', name: 'noten.png' });
+    expect(input.images![0].data.equals(png)).toBe(true);
+    expect(input.prompt).toMatch(/attached 1 image\(s\) to this message: noten\.png/);
+    const view = (await call(u, 'GET', `/teacher/threads/${thread.id}`)).json();
+    expect(view.thread.title).toBe('noten.png');
+    expect(view.messages[0].attachments).toEqual([att]);
+
+    // used images only in their own thread; others' images never; at most four
+    const other = await newThread(u);
+    expect((await call(u, 'POST', `/teacher/threads/${other.id}/messages`, { kind: 'chat', message: 'x', attachmentIds: [att.id] })).json()).toMatchObject({ error: 'attachment_invalid' });
+    const foreign = (await upload(png, 'image/png', 'x.png', stranger)).json();
+    expect((await call(u, 'POST', `/teacher/threads/${other.id}/messages`, { kind: 'chat', message: 'x', attachmentIds: [foreign.id] })).statusCode).toBe(400);
+    expect((await call(u, 'POST', `/teacher/threads/${other.id}/messages`, { kind: 'chat', message: 'x', attachmentIds: ['a', 'b', 'c', 'd', 'e'] })).statusCode).toBe(400);
+    expect((await call(u, 'POST', `/teacher/threads/${other.id}/messages`, { kind: 'chat', message: '', attachmentIds: [] })).statusCode).toBe(400);
+    // the same image again in its thread, with a question
+    const again = await call(u, 'POST', `/teacher/threads/${thread.id}/messages`, { kind: 'chat', message: 'Und was heißt das?', attachmentIds: [att.id] });
+    expect(again.statusCode).toBe(202);
+    await follow(u, again.json().run.id);
+  });
 
   it('after a restart: a run whose process died ends as an error, a queued run is picked up', async () => {
     const u = newUser('recover');

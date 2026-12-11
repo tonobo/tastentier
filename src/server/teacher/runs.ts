@@ -13,11 +13,12 @@ import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import type { BlockEvent, WithoutSeq } from '../../shared/chatBlocks.js';
 import type { Lang } from '../../shared/i18n/core.js';
-import type { ChatKind, ChatMessage, ChatRun, RunEvent, RunStatus } from '../../shared/teacherChat.js';
+import type { ChatEffort, ChatKind, ChatMessage, ChatRun, RunEvent, RunStatus } from '../../shared/teacherChat.js';
 import type { Sql } from '../db.js';
 import { serverText } from '../messages.js';
 import { httpError } from '../store.js';
 import { TeacherError, teacherError, toolDescriber, type TeacherEvent, type TeacherRunner } from './agent.js';
+import { MAX_ATTACHMENTS_PER_MESSAGE, messageImages } from './attachments.js';
 import { BlockWriter } from './blocks.js';
 import { buildTeacherPrompt, buildUpdatePrompt } from './chatContext.js';
 import { evaluationPrompt, weeklyPrompt } from './prompt.js';
@@ -40,6 +41,10 @@ export interface ChatRunsOptions {
   maxQueued?: number;
   /** turns of a chat run */
   maxTurns?: number;
+  /** models a thread may use; a thread's model outside this list falls back to `defaultModel` */
+  models?: string[];
+  /** model of threads without a choice (undefined: the runner's default) */
+  defaultModel?: string;
 }
 
 interface Log {
@@ -62,6 +67,8 @@ interface LiveRun {
   /** the process is shutting down under the run */
   interrupted: boolean;
   pending: RunEvent[];
+  /** the model the run uses */
+  model?: string;
   flushing: Promise<void>;
   flushTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -95,7 +102,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 
 export class ChatRuns {
   readonly instanceId: string;
-  private readonly opts: Required<Omit<ChatRunsOptions, 'instanceId'>>;
+  private readonly opts: Required<Omit<ChatRunsOptions, 'instanceId' | 'models' | 'defaultModel'>> & Pick<ChatRunsOptions, 'models' | 'defaultModel'>;
   private live = new Map<string, LiveRun>();
   private draining = new Map<string, Promise<void>>();
   private again = new Set<string>();
@@ -106,7 +113,7 @@ export class ChatRuns {
     this.instanceId = opts.instanceId ?? `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
     this.opts = {
       tickMs: opts.tickMs ?? 3_000, staleMs: opts.staleMs ?? 30_000, heartbeatMs: opts.heartbeatMs ?? 2_000, lockPollMs: opts.lockPollMs ?? 500,
-      pollMs: opts.pollMs ?? 400, maxQueued: opts.maxQueued ?? 5, maxTurns: opts.maxTurns ?? 12,
+      pollMs: opts.pollMs ?? 400, maxQueued: opts.maxQueued ?? 5, maxTurns: opts.maxTurns ?? 12, models: opts.models, defaultModel: opts.defaultModel,
     };
   }
 
@@ -158,30 +165,45 @@ export class ChatRuns {
   // ------------------------------------------------------------------ API
 
   /** Queue a learner message on a thread. */
-  async send(userId: string, threadId: string, input: { kind: ChatKind; message?: string }, day: string, lang: Lang): Promise<{ run: ChatRun; userMessage: ChatMessage }> {
+  async send(
+    userId: string, threadId: string, input: { kind: ChatKind; message?: string; attachmentIds?: string[] }, day: string, lang: Lang,
+  ): Promise<{ run: ChatRun; userMessage: ChatMessage }> {
     const thread = await getThreadRow(this.sql, userId, threadId);
     if (!thread) throw httpError(404, 'not_found', 'threadNotFound');
-    const content = input.kind === 'chat' ? input.message!.trim() : kindLabel(input.kind, lang);
+    const attachmentIds = [...new Set(input.attachmentIds ?? [])];
+    if (attachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE) throw httpError(400, 'attachment_too_many', 'attachmentTooMany');
+    if (!attachmentIds.every(isUuid)) throw httpError(400, 'attachment_invalid', 'attachmentInvalid');
+    const content = input.kind === 'chat' ? (input.message ?? '').trim() : kindLabel(input.kind, lang);
+    if (!content && !attachmentIds.length) throw httpError(400, 'validation', 'messageMissing');
     const [{ n }] = await this.sql`SELECT count(*)::int AS n FROM chat_runs WHERE user_id = ${userId} AND status = 'queued'`;
     if (n >= this.opts.maxQueued) throw httpError(429, 'teacher_queue_full', 'teacherQueueFull');
 
     const created = await this.sql.begin(async (t) => {
+      // the images: the learner's, not sent yet – or sent before in this thread (a retry)
+      const images = attachmentIds.length
+        ? await t`SELECT id, name, message_id, thread_id FROM chat_attachments WHERE id IN ${t(attachmentIds)} AND user_id = ${userId} ORDER BY created_at, id FOR UPDATE`
+        : [];
+      if (images.length !== attachmentIds.length || images.some((a) => a.message_id !== null && a.thread_id !== threadId)) {
+        throw httpError(400, 'attachment_invalid', 'attachmentInvalid');
+      }
       // A retry after a failed or stopped run: the same question is still the last, unanswered message – it is
       // not stored a second time. A different question or an answered one gets a new row; nothing is removed.
       const [last] = await t`
         SELECT m.id FROM chat_messages m
         WHERE m.thread_id = ${threadId} AND m.id = (SELECT max(id) FROM chat_messages WHERE thread_id = ${threadId})
           AND m.role = 'user' AND m.kind = ${input.kind} AND m.content = ${content}
-          AND NOT EXISTS (SELECT 1 FROM chat_runs r WHERE r.user_message_id = m.id AND r.status IN ('queued', 'running', 'done'))`;
+          AND NOT EXISTS (SELECT 1 FROM chat_runs r WHERE r.user_message_id = m.id AND r.status IN ('queued', 'running', 'done'))
+          AND ${attachmentIds.length === 0} AND NOT EXISTS (SELECT 1 FROM chat_attachments a WHERE a.message_id = m.id)`;
       const messageId = last
         ? last.id
         : (await t`INSERT INTO chat_messages (user_id, thread_id, role, kind, content) VALUES (${userId}, ${threadId}, 'user', ${input.kind}, ${content}) RETURNING id`)[0].id;
+      if (images.length) await t`UPDATE chat_attachments SET message_id = ${messageId}, thread_id = ${threadId} WHERE id IN ${t(attachmentIds)}`;
       const [run] = await t`
         INSERT INTO chat_runs (user_id, thread_id, user_message_id, kind, day, lang) VALUES (${userId}, ${threadId}, ${messageId}, ${input.kind}, ${day}, ${lang})
         RETURNING *`;
       await t`
         UPDATE chat_threads SET updated_at = now(), archived_at = NULL,
-          title = CASE WHEN title IS NULL AND NOT title_manual THEN ${autoTitle(content)} ELSE title END
+          title = CASE WHEN title IS NULL AND NOT title_manual THEN ${autoTitle(content || images.map((a) => a.name as string).join(', '))} ELSE title END
         WHERE id = ${threadId}`;
       return { run, messageId };
     });
@@ -392,7 +414,17 @@ export class ChatRuns {
       this.emit(live, { type: 'run_started', userMessage });
       if (live.stopRequested) throw new Error('stopped before the start');
       const thread = (await getThreadRow(this.sql, userId, threadId))!;
-      const request = kind === 'chat' ? userMessage.content : kind === 'evaluation' ? evaluationPrompt(lang) : weeklyPrompt(lang);
+      const images = await messageImages(this.sql, userMessage.id);
+      let request = kind === 'chat' ? userMessage.content : kind === 'evaluation' ? evaluationPrompt(lang) : weeklyPrompt(lang);
+      if (images.length) {
+        const note = `[The learner attached ${images.length} image(s) to this message: ${images.map((i) => i.name).join(', ')} – they are in front of this text.]`;
+        request = request ? `${request}\n\n${note}` : `${note}\nThe learner sent the image(s) without text: say what you see that matters for their piano practice.`;
+      }
+      // the model of the thread (a choice that is no longer allowed falls back to the default)
+      const model = thread.model && (!this.opts.models || this.opts.models.includes(thread.model as string)) ? (thread.model as string) : this.opts.defaultModel;
+      const effort = (thread.effort as ChatEffort | null) ?? undefined;
+      live.model = model;
+      await this.sql`UPDATE chat_runs SET model = ${model ?? null}, effort = ${effort ?? null} WHERE id = ${runId}`;
 
       // the thread's SDK session: resumed when the store holds it, else started with the thread's id for it
       const store = new PgSessionStore(this.sql, userId);
@@ -414,6 +446,7 @@ export class ChatRuns {
       const result = await this.runner.run({
         userId, day, prompt, lang, signal: live.abort.signal, maxTurns: this.opts.maxTurns, feedbackKind: kind === 'weekly' ? 'week' : 'session',
         blocks: writer, onEvent, session: { store, sessionId, resume }, ...(kind === 'chat' ? { request: userMessage.content } : {}),
+        ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}),
       });
       if (!writer.blocks.some((b) => b.type === 'text') && result.text.trim()) writer.text(result.text.trim());
       writer.failOpenTools(describe.failed(''));
@@ -448,7 +481,7 @@ export class ChatRuns {
   private async finish(live: LiveRun, row: Row, writer: BlockWriter, tools: string[], status: 'done' | 'stopped', sessionId?: string): Promise<ChatMessage | null> {
     const names = [...new Set([...tools, ...writer.blocks.flatMap((b) => (b.type === 'tool' ? [b.name] : []))])];
     const message = status === 'done' || writer.hasContent()
-      ? await insertMessage(this.sql, { userId: live.userId, threadId: row.thread_id as string, role: 'assistant', kind: row.kind as ChatKind, content: writer.plainText(), blocks: writer.blocks, tools: names, replyTo: row.user_message_id as string })
+      ? await insertMessage(this.sql, { userId: live.userId, threadId: row.thread_id as string, role: 'assistant', kind: row.kind as ChatKind, content: writer.plainText(), blocks: writer.blocks, tools: names, replyTo: row.user_message_id as string, ...(live.model ? { model: live.model } : {}) })
       : null;
     await this.sql`UPDATE chat_runs SET status = ${status}, assistant_message_id = ${message ? message.id : null}, finished_at = now() WHERE id = ${live.id}`;
     await this.sql`

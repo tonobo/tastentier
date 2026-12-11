@@ -4,7 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyBlockEvent, blocksText, type BlockEvent } from '../../src/shared/chatBlocks';
 import type { ChatBlock } from '../../src/shared/teacherChat';
-import { toolDescriber } from '../../src/server/teacher/agent';
+import { sdkPrompt, toolDescriber } from '../../src/server/teacher/agent';
+import { cleanName, imageSize, sniffImage } from '../../src/server/teacher/attachments';
+import { chatModels } from '../../src/server/teacher/models';
 import { BlockWriter } from '../../src/server/teacher/blocks';
 import { parseToolResult, plainToolName, SdkEventMapper } from '../../src/server/teacher/sdkEvents';
 import { autoTitle } from '../../src/server/teacher/threads';
@@ -143,5 +145,48 @@ describe('thread titles', () => {
     expect(t.length).toBeLessThanOrEqual(62);
     expect(t.endsWith(' …')).toBe(true);
     expect(long.startsWith(t.slice(0, -2))).toBe(true);
+  });
+});
+
+describe('images for the teacher', () => {
+  it('knows the type by the magic bytes and reads the size', () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0xe0, 0x02, 0x80, 0x03, 0, 0, 0, 0]);
+    expect(sniffImage(jpeg)).toBe('image/jpeg');
+    expect(imageSize(jpeg, 'image/jpeg')).toEqual({ width: 640, height: 480 });
+    const webp = Buffer.alloc(30);
+    webp.write('RIFF', 0, 'latin1');
+    webp.write('WEBP', 8, 'latin1');
+    webp.write('VP8X', 12, 'latin1');
+    webp.writeUIntLE(99, 24, 3);
+    webp.writeUIntLE(49, 27, 3);
+    expect(sniffImage(webp)).toBe('image/webp');
+    expect(imageSize(webp, 'image/webp')).toEqual({ width: 100, height: 50 });
+    expect(sniffImage(Buffer.from('<svg/>'))).toBeNull();
+    expect(sniffImage(Buffer.alloc(0))).toBeNull();
+    expect(imageSize(Buffer.from([0xff, 0xd8, 0xff]), 'image/jpeg')).toBeNull();
+    expect(cleanName('../../etc/pass"wd.png', 'image/png')).toBe('pass' + 'wd.png');
+    expect(cleanName('', 'image/jpeg')).toBe('bild.jpg');
+  });
+
+  it('sends images in front of the text as one streamed user message', async () => {
+    expect(sdkPrompt('Hallo', undefined)).toBe('Hallo');
+    const prompt = sdkPrompt('Was siehst du?', [{ mime: 'image/png', name: 'a.png', data: Buffer.from('xyz') }]);
+    expect(typeof prompt).not.toBe('string');
+    const messages = [];
+    for await (const m of prompt as AsyncIterable<unknown>) messages.push(m);
+    expect(messages).toEqual([{
+      type: 'user', parent_tool_use_id: null,
+      message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('xyz').toString('base64') } }, { type: 'text', text: 'Was siehst du?' }] },
+    }]);
+  });
+});
+
+describe('chat models', () => {
+  it('lists the allowed models with the default always included', () => {
+    const r = chatModels({ teacherModel: 'claude-sonnet-5-5' });
+    expect(r.models.map((m) => m.label)).toEqual(['Sonnet 5.5', 'Opus 5.5', 'Haiku 5.5', 'Fable 5.2']);
+    expect(r.default).toBe('claude-sonnet-5-5');
+    const custom = chatModels({ teacherModel: 'claude-sonnet-5-5', teacherChatModels: ['claude-opus-5-5', 'claude-nova-6-1'] });
+    expect(custom.models.map((m) => [m.id, m.label])).toEqual([['claude-opus-5-5', 'Opus 5.5'], ['claude-nova-6-1', 'Nova 6.1'], ['claude-sonnet-5-5', 'Sonnet 5.5']]);
   });
 });

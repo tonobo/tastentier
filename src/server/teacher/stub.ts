@@ -5,6 +5,7 @@
 // In the chat it drives the whole harness: summarised thinking, two tool cards, a keyboard widget (through
 // ctx.emitWidget, like a show_* tool would), a practice button for the main problem spot, streamed text, and
 // continuity – it keeps its "session" in the thread's SessionStore and quotes the previous message from there.
+// It names the images of the message ("Ich sehe 1 Bild (noten.png).") and the model it was asked to be.
 // A message with "langsam" / "slowly" makes it slow (several seconds), so stop and queueing can be tested.
 
 import { randomUUID } from 'node:crypto';
@@ -51,6 +52,9 @@ const msg = defineMessages({
     continuity: 'Du hattest mich vorhin gefragt: {previous}',
     keyboardCaption: 'C-Lage, rechte Hand: Daumen auf c¹',
     practiceLabel: 'Jetzt üben: {spot}',
+    imagesOne: 'Ich sehe 1 Bild ({names}).',
+    imagesMany: 'Ich sehe {n} Bilder ({names}).',
+    modelEcho: '(Modell: {model})',
   },
   en: {
     chatSpot: 'The most to gain right now is {spot} in {piece}: {errors} of {notes} notes went wrong.',
@@ -78,6 +82,9 @@ const msg = defineMessages({
     continuity: 'Earlier you asked me: {previous}',
     keyboardCaption: 'C position, right hand: thumb on middle C',
     practiceLabel: 'Practise now: {spot}',
+    imagesOne: 'I see 1 image ({names}).',
+    imagesMany: 'I see {n} images ({names}).',
+    modelEcho: '(Model: {model})',
   },
 });
 
@@ -198,9 +205,13 @@ async function chat(input: TeacherRunInput, lang: Lang, ctx: ToolContext): Promi
     });
   }
 
+  const images = input.images ?? [];
   const sentences = [
+    ...(images.length ? [t(images.length === 1 ? 'imagesOne' : 'imagesMany', { n: images.length, names: images.map((i) => i.name).join(', ') })] : []),
     ...(previous ? [t('continuity', { previous: quote(previous, lang) })] : []),
     spot ? t('chatSpot', { spot: spot.spot, piece: quote(spot.piece, lang), errors: spot.errors, notes: spot.notes }) : t('chatNoSpot'),
+    // which model answered (the model selector of the thread): the stub says it, so tests can see it
+    t('modelEcho', { model: input.model ?? 'stub' }),
   ];
   const text = sentences.join(' ');
   const words = text.split(/(?<= )/);

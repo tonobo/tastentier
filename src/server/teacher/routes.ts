@@ -3,7 +3,7 @@ import { z } from 'zod';
 import * as adaptive from '../adaptive.js';
 import { clientDay } from '../app.js';
 import type { Sql } from '../db.js';
-import type { ChatKind, ChatMessage } from '../../shared/teacherChat.js';
+import type { ChatKind, ChatMessage, ChatModelsResponse } from '../../shared/teacherChat.js';
 import { serverText } from '../messages.js';
 import { httpError } from '../store.js';
 import type { TeacherRunner } from './agent.js';
@@ -11,6 +11,7 @@ import { checkpointState, startCheckpoint } from './checkpoint.js';
 import { listDirectives, revokeDirective } from './directives.js';
 import { deleteFeedback, latestUnseen, listFeedback, markSeen } from './feedback.js';
 import type { TeacherJobs } from './jobs.js';
+import { cleanName, loadAttachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE, sniffImage, storeAttachment } from './attachments.js';
 import type { ChatRuns } from './runs.js';
 import { createThread, getThreadRow, latestThread, listThreads, threadFromRow, threadMessages, updateThread } from './threads.js';
 
@@ -20,6 +21,11 @@ export type TeacherKind = ChatKind;
 export type { ChatMessage };
 
 const sendSchema = z.object({ kind: z.enum(['chat', 'evaluation', 'weekly']), message: z.string().trim().min(1).max(4000).optional() });
+const threadSendSchema = z.object({
+  kind: z.enum(['chat', 'evaluation', 'weekly']),
+  message: z.string().trim().max(4000).optional(),
+  attachmentIds: z.array(z.string()).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
+});
 
 /** Messages of the conversation the old single-chat endpoints show: the most recent thread that is not archived. */
 export async function listMessages(sql: Sql, userId: string, limit = 60): Promise<ChatMessage[]> {
@@ -49,8 +55,8 @@ function openSse(reply: FastifyReply): { write: (event: string, data: unknown, i
   };
 }
 
-export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; teacher: TeacherRunner; jobs: TeacherJobs; chat: ChatRuns }): void {
-  const { sql, jobs, chat } = deps;
+export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; teacher: TeacherRunner; jobs: TeacherJobs; chat: ChatRuns; models: ChatModelsResponse }): void {
+  const { sql, jobs, chat, models } = deps;
   const runner = deps.teacher;
   const param = (req: { params: unknown }, name: string) => (req.params as Record<string, string>)[name];
 
@@ -154,8 +160,15 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
     return { thread: threadFromRow(row, req.lang), messages, runs };
   });
 
+  api.get('/teacher/models', async () => models);
+
   api.patch('/teacher/threads/:id', async (req) => {
-    const body = z.object({ title: z.string().trim().max(120).optional(), archived: z.boolean().optional() }).parse(req.body ?? {});
+    const body = z.object({
+      title: z.string().trim().max(120).optional(), archived: z.boolean().optional(),
+      // null: back to the default
+      model: z.string().max(100).nullable().optional(), effort: z.enum(['low', 'medium', 'high']).nullable().optional(),
+    }).parse(req.body ?? {});
+    if (body.model && !models.models.some((m) => m.id === body.model)) throw httpError(400, 'model_not_allowed', 'modelNotAllowed');
     if (!(await updateThread(sql, req.user.id, param(req, 'id'), body))) throw httpError(404, 'not_found', 'threadNotFound');
     return { thread: threadFromRow((await getThreadRow(sql, req.user.id, param(req, 'id')))!, req.lang) };
   });
@@ -167,9 +180,33 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
   });
 
   // ---- runs: send (queues), follow (SSE with replay), stop
+  // ---- images for a message: raw body (Content-Type image/png|jpeg|webp|gif or application/octet-stream), the file
+  // name in ?name=. The type is taken from the magic bytes; a claimed type that does not match is refused.
+  api.post('/teacher/attachments', { bodyLimit: MAX_ATTACHMENT_BYTES }, async (req, reply) => {
+    const data = req.body;
+    if (!Buffer.isBuffer(data) || data.length === 0) throw httpError(415, 'attachment_type', 'attachmentType');
+    const mime = sniffImage(data);
+    const claimed = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (!mime || (claimed !== 'application/octet-stream' && claimed !== mime)) throw httpError(415, 'attachment_type', 'attachmentType');
+    const { name } = z.object({ name: z.string().max(300).optional() }).parse(req.query);
+    return reply.code(201).send(await storeAttachment(sql, req.user.id, data, mime, cleanName(name, mime)));
+  });
+
+  api.get('/teacher/attachments/:id', async (req, reply) => {
+    const a = await loadAttachment(sql, req.user.id, param(req, 'id'));
+    if (!a) throw httpError(404, 'not_found', 'attachmentNotFound');
+    return reply
+      .header('content-type', a.mime)
+      .header('content-length', a.data.length)
+      .header('cache-control', 'private, max-age=31536000, immutable')
+      .header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `inline; filename*=UTF-8''${encodeURIComponent(a.name)}`)
+      .send(a.data);
+  });
+
   api.post('/teacher/threads/:id/messages', async (req, reply) => {
-    const body = sendSchema.parse(req.body);
-    if (body.kind === 'chat' && !body.message) throw httpError(400, 'validation', 'messageMissing');
+    const body = threadSendSchema.parse(req.body);
+    if (body.kind === 'chat' && !body.message && !body.attachmentIds?.length) throw httpError(400, 'validation', 'messageMissing');
     if (runner.mode === 'aus') throw httpError(503, 'teacher_disabled', 'teacherDisabled');
     const row = await threadOf(req);
     const sent = await chat.send(req.user.id, row.id as string, body, clientDay(req), req.lang);

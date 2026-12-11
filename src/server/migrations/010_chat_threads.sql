@@ -16,6 +16,9 @@ CREATE TABLE chat_threads (
   sdk_session_id  uuid,
   -- when the teacher last finished an answer in this thread ("what changed since" for the next run)
   last_answer_at  timestamptz,
+  -- model and effort the learner chose for the thread (NULL = the default, see GET /teacher/models)
+  model           text,
+  effort          text CHECK (effort IN ('low', 'medium', 'high')),
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
@@ -28,7 +31,9 @@ ALTER TABLE chat_messages
   -- assistant messages: the learner message they answer. A message sent while the teacher was still answering is
   -- stored before that answer; the thread is ordered by (coalesce(reply_to, id), id) so every answer follows its
   -- question. NULL for rows from before 010 (they alternate already).
-  ADD COLUMN reply_to  bigint REFERENCES chat_messages(id) ON DELETE SET NULL;
+  ADD COLUMN reply_to  bigint REFERENCES chat_messages(id) ON DELETE SET NULL,
+  -- assistant messages: the model that wrote the answer
+  ADD COLUMN model     text;
 CREATE INDEX chat_messages_thread ON chat_messages (thread_id, id);
 
 -- One learner message = one run of the agent. Runs do not depend on an HTTP request: a run is queued, a process
@@ -48,6 +53,9 @@ CREATE TABLE chat_runs (
   owner                text,
   heartbeat_at         timestamptz,
   stop_requested       boolean NOT NULL DEFAULT false,
+  -- model and effort the run used (set when it starts)
+  model                text,
+  effort               text,
   error_code           text,
   error                text,
   created_at           timestamptz NOT NULL DEFAULT now(),
@@ -57,6 +65,23 @@ CREATE TABLE chat_runs (
 CREATE INDEX chat_runs_user_active ON chat_runs (user_id, created_at) WHERE status IN ('queued', 'running');
 CREATE INDEX chat_runs_thread ON chat_runs (thread_id, created_at DESC);
 CREATE INDEX chat_runs_user_message ON chat_runs (user_message_id);
+
+-- Images the learner attached to a message. Uploaded first (message_id NULL), linked when the message is sent.
+CREATE TABLE chat_attachments (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  thread_id  uuid REFERENCES chat_threads(id) ON DELETE CASCADE,
+  message_id bigint REFERENCES chat_messages(id) ON DELETE SET NULL,
+  mime       text NOT NULL CHECK (mime IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif')),
+  name       text NOT NULL,
+  width      integer,
+  height     integer,
+  bytes      integer NOT NULL,
+  data       bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX chat_attachments_message ON chat_attachments (message_id);
+CREATE INDEX chat_attachments_user ON chat_attachments (user_id, created_at DESC);
 
 -- The event stream of a run (RunEvent without seq/runId in `data`), replayable from any process.
 CREATE TABLE chat_run_events (
