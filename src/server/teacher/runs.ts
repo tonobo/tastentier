@@ -23,7 +23,7 @@ import { BlockWriter } from './blocks.js';
 import { buildTeacherPrompt, buildUpdatePrompt } from './chatContext.js';
 import { evaluationPrompt, weeklyPrompt } from './prompt.js';
 import { PgSessionStore } from './sessionStore.js';
-import { autoTitle, getMessage, getThreadRow, insertMessage, isUuid } from './threads.js';
+import { adoptOrphanMessages, autoTitle, getMessage, getThreadRow, insertMessage, isUuid } from './threads.js';
 import type { Release, UserLocks } from './userLock.js';
 
 export interface ChatRunsOptions {
@@ -157,6 +157,9 @@ export class ChatRuns {
       this.log?.warn({ runId: r.id }, 'chat run interrupted (no heartbeat)');
       await this.appendEvent(r.id as string, { type: 'run_done', status: 'error', message: null, error: { code: 'interrupted', message: serverText(r.lang as Lang, 'runInterrupted') } });
     }
+    // rows a pod of the version before threads still wrote (rolling update) join the "earlier chat" thread
+    const adopted = await adoptOrphanMessages(this.sql);
+    if (adopted) this.log?.info({ adopted }, 'chat messages without a thread put into the earlier-chat thread');
     if (this.closing) return;
     const users = await this.sql`SELECT DISTINCT user_id FROM chat_runs WHERE status = 'queued'`;
     for (const u of users) this.kick(u.user_id as string);

@@ -143,6 +143,28 @@ export async function getMessage(sql: Sql, id: string | number): Promise<ChatMes
   return row ? messageFromRow(row) : null;
 }
 
+/**
+ * Messages without a thread go into the learner's "earlier chat" thread (created when there is none). Migration 010
+ * does this once; during a rolling update a pod of the previous version can still write rows without a thread
+ * afterwards. Rows are only linked, never rewritten; running it again changes nothing. Returns the rows linked.
+ */
+export async function adoptOrphanMessages(sql: Sql): Promise<number> {
+  const [orphan] = await sql`SELECT 1 FROM chat_messages WHERE thread_id IS NULL LIMIT 1`;
+  if (!orphan) return 0;
+  return sql.begin(async (t) => {
+    await t`
+      INSERT INTO chat_threads (user_id, legacy, created_at, updated_at, last_answer_at)
+      SELECT m.user_id, true, min(m.created_at), max(m.created_at), max(m.created_at) FILTER (WHERE m.role = 'assistant')
+      FROM chat_messages m
+      WHERE m.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM chat_threads t WHERE t.user_id = m.user_id AND t.legacy)
+      GROUP BY m.user_id`;
+    const rows = await t`
+      UPDATE chat_messages m SET thread_id = (SELECT t.id FROM chat_threads t WHERE t.user_id = m.user_id AND t.legacy ORDER BY t.created_at, t.id LIMIT 1)
+      WHERE m.thread_id IS NULL RETURNING m.id`;
+    return rows.length;
+  }) as Promise<number>;
+}
+
 export function isUuid(x: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 }
