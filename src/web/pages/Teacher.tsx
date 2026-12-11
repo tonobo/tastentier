@@ -89,7 +89,16 @@ export function TeacherPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataLang]);
   useEffect(() => {
-    api.teacherMessages().then((r) => setMessages(r.messages), () => {});
+    // merge, don't replace: a run started while this request was on its way has already added its messages
+    api.teacherMessages().then(
+      (r) =>
+        setMessages((prev) => {
+          const byId = new Map(r.messages.map((m) => [m.id, m] as const));
+          for (const m of prev) if (!byId.has(m.id)) byId.set(m.id, m);
+          return [...byId.values()].sort((a, b) => Number(a.id) - Number(b.id));
+        }),
+      () => {},
+    );
     loadNotes();
     return () => abortRef.current?.abort();
   }, [loadNotes]);
