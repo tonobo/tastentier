@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrationsDir } from '../../src/server/db';
 import * as store from '../../src/server/store';
-import type { TeacherRunInput, TeacherRunner } from '../../src/server/teacher/agent';
+import { teacherError, type TeacherRunInput, type TeacherRunner } from '../../src/server/teacher/agent';
 import { ChatRuns } from '../../src/server/teacher/runs';
 import { createStubRunner } from '../../src/server/teacher/stub';
 import { applyBlockEvent } from '../../src/shared/chatBlocks';
@@ -46,11 +46,22 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
   const runner: TeacherRunner = {
     mode: 'lokal',
     model: 'stub',
-    run: (input) => {
+    run: async (input) => {
       inputs.push(input);
+      if (loseSession && input.session?.resume) {
+        loseSession = false;
+        throw teacherError('unavailable', `error_during_execution |  | No conversation found with session ID: ${input.session.sessionId}`);
+      }
+      if (failNext) {
+        failNext = false;
+        throw teacherError('rate_limit', 'rate limit reached');
+      }
       return createStubRunner(env.sql).run(input);
     },
   };
+  /** the next resumed run fails like the CLI does when it finds no conversation in the transcript */
+  let loseSession = false;
+  let failNext = false;
 
   beforeAll(async () => {
     env = await setupApp({ teacherMode: 'lokal' }, runner);
@@ -458,6 +469,42 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
       INSERT INTO chat_runs (user_id, thread_id, user_message_id, kind, status, day, lang, finished_at) VALUES (${u.sub}, ${thread.id}, ${m.id}, 'chat', 'stopped', CURRENT_DATE, 'en', now()) RETURNING id`;
     expect(await follow(u, stopped.id)).toMatchObject([{ event: 'run_done', id: 1, data: { status: 'stopped', message: null } }]);
   });
+
+  it('a session the CLI cannot resume does not block the thread: the run starts a new one with the conversation as text', async () => {
+    const u = newUser('lostsession');
+    const thread = await newThread(u);
+    await follow(u, (await send(u, thread.id, 'Erste Frage zur C-Lage')).run.id);
+    await env.app.chat.idle();
+    const [{ sdk_session_id: first }] = await env.sql`SELECT sdk_session_id FROM chat_threads WHERE id = ${thread.id}`;
+    const entriesBefore = (await env.sql`SELECT count(*)::int AS n FROM teacher_sdk_entries WHERE session_id = ${first}`)[0].n;
+    expect(entriesBefore).toBeGreaterThan(0);
+    // what the real runner throws when the CLI exits with this message
+    loseSession = true;
+    const from = inputs.length;
+    const events = await follow(u, (await send(u, thread.id, 'Und die zweite Frage')).run.id);
+    await env.app.chat.idle();
+    expect(events.at(-1)!.data).toMatchObject({ status: 'done', message: { role: 'assistant' } });
+    const tries = inputs.slice(from);
+    expect(tries.map((i) => i.session!.resume)).toEqual([true, false]);
+    expect(tries[0].session!.sessionId).toBe(first);
+    expect(tries[1].session!.sessionId).not.toBe(first);
+    // the new session is told what was said, and who the learner is
+    expect(tries[1].prompt).toContain('Learner: Erste Frage zur C-Lage');
+    expect(tries[1].prompt).toContain('The learner right now');
+    expect(tries[1].prompt.trimEnd().endsWith('Und die zweite Frage')).toBe(true);
+    const [{ sdk_session_id: second }] = await env.sql`SELECT sdk_session_id FROM chat_threads WHERE id = ${thread.id}`;
+    expect(second).toBe(tries[1].session!.sessionId);
+    // nothing of the old transcript was removed, and the next message resumes the new session
+    expect((await env.sql`SELECT count(*)::int AS n FROM teacher_sdk_entries WHERE session_id = ${first}`)[0].n).toBe(entriesBefore);
+    await follow(u, (await send(u, thread.id, 'Dritte Frage')).run.id);
+    expect(inputs.at(-1)!.session).toMatchObject({ sessionId: second, resume: true });
+    // any other failure of a resumed run stays a failure (no second session)
+    failNext = true;
+    const failed = await follow(u, (await send(u, thread.id, 'Vierte Frage')).run.id);
+    expect(failed.at(-1)!.data).toMatchObject({ status: 'error', error: { code: 'rate_limit' } });
+    expect((await env.sql`SELECT sdk_session_id FROM chat_threads WHERE id = ${thread.id}`)[0].sdk_session_id).toBe(second);
+    await env.app.chat.idle();
+  }, 30_000);
 
   it('after a restart: a run whose process died ends as an error, a queued run is picked up', async () => {
     const u = newUser('recover');

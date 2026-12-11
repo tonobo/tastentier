@@ -94,6 +94,9 @@ export function runFromRow(r: Row): ChatRun {
   };
 }
 
+/** The CLI's answer to `resume` when the materialised transcript holds no conversation. */
+export const isLostSession = (err: unknown) => err instanceof TeacherError && /No conversation found with session ID/i.test(err.message);
+
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal?.aborted) return resolve();
@@ -498,11 +501,25 @@ export class ChatRuns {
         if (e.type === 'delta') writer.delta(e.text);
         else writer.endTool(writer.tool(randomUUID(), e.name, describe.label(e.name), {}), 'ok');
       };
-      const result = await this.runner.run({
-        userId, day, prompt, lang, signal: live.abort.signal, maxTurns: this.opts.maxTurns, feedbackKind: kind === 'weekly' ? 'week' : 'session',
-        blocks: writer, onEvent, session: { store, sessionId, resume }, ...(kind === 'chat' ? { request: userMessage.content } : {}),
-        ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}),
-      });
+      const runWith = (session: { sessionId: string; resume: boolean }, text: string) =>
+        this.runner.run({
+          userId, day, prompt: text, lang, signal: live.abort.signal, maxTurns: this.opts.maxTurns, feedbackKind: kind === 'weekly' ? 'week' : 'session',
+          blocks: writer, onEvent, session: { store, ...session }, ...(kind === 'chat' ? { request: userMessage.content } : {}),
+          ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}),
+        });
+      let result;
+      try {
+        result = await runWith({ sessionId, resume }, prompt);
+      } catch (err) {
+        // The stored transcript cannot be resumed (the CLI does not find a conversation in it): the thread must not
+        // be stuck for good. It gets a new session, told the conversation so far as text; the old rows stay.
+        if (!resume || !isLostSession(err) || writer.hasContent() || live.stopRequested || live.interrupted) throw err;
+        const fresh = randomUUID();
+        this.log?.warn({ runId, threadId, sessionId }, 'chat run: the SDK session could not be resumed, starting a new one for the thread');
+        await this.sql`UPDATE chat_threads SET sdk_session_id = ${fresh} WHERE id = ${threadId}`;
+        const full = await buildTeacherPrompt(this.sql, userId, day, request, lang, undefined, { threadId, beforeId: userMessage.id, briefing: true });
+        result = await runWith({ sessionId: fresh, resume: false }, full);
+      }
       if (!writer.blocks.some((b) => b.type === 'text') && result.text.trim()) writer.text(result.text.trim());
       writer.failOpenTools(describe.failed(''));
       const status: RunStatus = live.stopRequested ? 'stopped' : 'done';

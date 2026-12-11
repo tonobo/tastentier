@@ -165,7 +165,7 @@ describe('images for the teacher', () => {
     expect(sniffImage(Buffer.alloc(0))).toBeNull();
     expect(imageSize(Buffer.from([0xff, 0xd8, 0xff]), 'image/jpeg')).toBeNull();
     expect(cleanName('../../etc/pass"wd.png', 'image/png')).toBe('pass' + 'wd.png');
-    expect(cleanName('', 'image/jpeg')).toBe('bild.jpg');
+    expect(cleanName('', 'image/jpeg')).toBe('image.jpg');
   });
 
   it('sends images in front of the text as one streamed user message', async () => {
