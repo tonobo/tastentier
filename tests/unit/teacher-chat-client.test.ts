@@ -1,15 +1,14 @@
-// Client plumbing of the teacher chat: SSE parsing, slash commands, following a run across dropped connections
-// and the adapter that serves the older single-conversation endpoints through the same interface.
+// Client plumbing of the teacher chat: SSE parsing, slash commands, following a run across dropped connections.
+
 
 import { describe, expect, it } from 'vitest';
-import { ApiError, type TeacherStreamEvent } from '../../src/web/api';
+import { ApiError } from '../../src/web/api';
 import type { ChatMessage, RunEvent } from '../../src/shared/teacherChat';
 import { applyRunEvent, emptyChat, hasGap, isTerminal, registerRun, type ChatState } from '../../src/web/teacher/chatState';
 import { matchCommands, moveSelection, parseCommand } from '../../src/web/teacher/commands';
 import { followRun } from '../../src/web/teacher/follow';
 import { inputLines } from '../../src/web/teacher/MessageView';
 import { createSseParser, type SseMessage } from '../../src/web/teacher/sse';
-import { createLegacyTransport } from '../../src/web/teacher/transport';
 import { teacherMsg } from '../../src/web/pages/Teacher.i18n';
 
 describe('SSE parser', () => {
@@ -190,106 +189,5 @@ describe('followRun', () => {
     const f = follow(tr);
     f.abort();
     expect(await f.result).toBe('aborted');
-  });
-});
-
-describe('legacy transport (server without threads)', () => {
-  /** A fake POST /teacher/run: the test drives the stream by hand. */
-  function fakeServer() {
-    const runs: { kind: string; message?: string; emit: (e: TeacherStreamEvent) => void; end: () => void; fail: (e: unknown) => void; signal?: AbortSignal }[] = [];
-    let n = 0;
-    const run = (kind: string, message: string | undefined, onEvent: (e: TeacherStreamEvent) => void, signal?: AbortSignal) =>
-      new Promise<void>((resolve, reject) => {
-        runs.push({ kind, message, emit: onEvent, end: resolve, fail: reject, signal });
-        signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
-      });
-    const userMsg = (content: string) => ({ id: String(++n), role: 'user' as const, kind: 'chat' as const, content, tools: [], createdAt: 'x' });
-    return { runs, run: run as never, userMsg };
-  }
-  const tick = () => new Promise((r) => setTimeout(r, 0));
-
-  it('turns the old stream into run events with tool cards', async () => {
-    const srv = fakeServer();
-    const tr = createLegacyTransport({ run: srv.run, toolLabel: (n) => `Label ${n}`, list: async () => ({ messages: [] }) });
-    const sent = tr.send('legacy', 'chat', 'Hallo');
-    await tick();
-    srv.runs[0]!.emit({ event: 'start', data: { userMessage: srv.userMsg('Hallo') as never } });
-    const { runId, userMessage } = await sent;
-    expect(userMessage).toMatchObject({ id: '1', content: 'Hallo', blocks: [] });
-    const seen: RunEvent[] = [];
-    const ctl = new AbortController();
-    const done = tr.events(runId, 0, (e) => seen.push(e), ctl.signal);
-    srv.runs[0]!.emit({ event: 'tool', data: { name: 'get_learner_profile' } });
-    srv.runs[0]!.emit({ event: 'delta', data: { text: 'Hi' } });
-    srv.runs[0]!.emit({ event: 'done', data: { message: { id: '2', role: 'assistant', kind: 'chat', content: 'Hi', tools: ['get_learner_profile'], createdAt: 'x' } as never } });
-    srv.runs[0]!.end();
-    await done;
-    expect(seen.map((e) => [e.seq, e.type])).toEqual([[1, 'run_started'], [2, 'block_start'], [3, 'tool_end'], [4, 'block_start'], [5, 'text_delta'], [6, 'run_done']]);
-    expect(seen[1]).toMatchObject({ block: { type: 'tool', name: 'get_learner_profile', label: 'Label get_learner_profile', status: 'running' } });
-    // replay after a seq works like the real endpoint
-    const replay: RunEvent[] = [];
-    await tr.events(runId, 4, (e) => replay.push(e), new AbortController().signal);
-    expect(replay.map((e) => e.seq)).toEqual([5, 6]);
-    let state = registerRun(emptyChat(), runId, userMessage);
-    for (const e of seen) state = applyRunEvent(state, e);
-    // the stored answer keeps the blocks that streamed in (the old endpoint stores text only)
-    expect(state.messages[1]).toMatchObject({ id: '2', blocks: [{ type: 'tool', name: 'get_learner_profile', status: 'ok' }, { type: 'text', text: 'Hi' }] });
-  });
-
-  it('queues a message sent while a run is going and starts it afterwards', async () => {
-    const srv = fakeServer();
-    const tr = createLegacyTransport({ run: srv.run, list: async () => ({ messages: [] }) });
-    const first = tr.send('legacy', 'chat', 'Eins');
-    await tick();
-    srv.runs[0]!.emit({ event: 'start', data: { userMessage: srv.userMsg('Eins') as never } });
-    await first;
-    const second = await tr.send('legacy', 'chat', 'Zwei');
-    expect(second.userMessage).toMatchObject({ queued: true, content: 'Zwei' });
-    expect(srv.runs).toHaveLength(1);
-    const seen: RunEvent[] = [];
-    const following = tr.events(second.runId, 0, (e) => seen.push(e), new AbortController().signal);
-    srv.runs[0]!.emit({ event: 'done', data: { message: { id: '9', role: 'assistant', kind: 'chat', content: 'x', tools: [], createdAt: 'x' } as never } });
-    srv.runs[0]!.end();
-    await tick();
-    await tick();
-    expect(srv.runs).toHaveLength(2);
-    expect(srv.runs[1]!.message).toBe('Zwei');
-    srv.runs[1]!.emit({ event: 'start', data: { userMessage: srv.userMsg('Zwei') as never } });
-    srv.runs[1]!.emit({ event: 'error', data: { code: 'teacher_unavailable', message: 'weg' } });
-    srv.runs[1]!.end();
-    await following;
-    expect(seen.map((e) => e.type)).toEqual(['run_queued', 'run_started', 'run_done']);
-    expect(seen[2]).toMatchObject({ status: 'error', error: { code: 'teacher_unavailable' } });
-  });
-
-  it('stop aborts the running request, or drops a waiting one', async () => {
-    const srv = fakeServer();
-    const tr = createLegacyTransport({ run: srv.run, list: async () => ({ messages: [] }) });
-    const first = tr.send('legacy', 'chat', 'Eins');
-    await tick();
-    srv.runs[0]!.emit({ event: 'start', data: { userMessage: srv.userMsg('Eins') as never } });
-    const r1 = await first;
-    const r2 = await tr.send('legacy', 'chat', 'Zwei');
-    const e2: RunEvent[] = [];
-    void tr.events(r2.runId, 0, (e) => e2.push(e), new AbortController().signal);
-    await tr.stop(r2.runId);
-    expect(e2.at(-1)).toMatchObject({ type: 'run_done', status: 'stopped' });
-    const e1: RunEvent[] = [];
-    const following = tr.events(r1.runId, 0, (e) => e1.push(e), new AbortController().signal);
-    await tr.stop(r1.runId);
-    await following;
-    expect(e1.at(-1)).toMatchObject({ type: 'run_done', status: 'stopped' });
-    // the waiting one never reached the server
-    await tick();
-    expect(srv.runs).toHaveLength(1);
-  });
-
-  it('a request the server refuses fails the send (nothing was stored)', async () => {
-    const srv = fakeServer();
-    const tr = createLegacyTransport({ run: srv.run, list: async () => ({ messages: [] }) });
-    const sent = tr.send('legacy', 'evaluation');
-    await tick();
-    srv.runs[0]!.fail(new ApiError(503, 'teacher_unavailable', 'nicht erreichbar'));
-    await expect(sent).rejects.toMatchObject({ status: 503 });
   });
 });

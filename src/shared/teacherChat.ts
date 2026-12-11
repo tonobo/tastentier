@@ -18,33 +18,54 @@ export interface ChatThread {
   archived: boolean;
   /** run currently working or queued on this thread, if any */
   activeRunId: RunId | null;
-  /** model chosen for this thread (null: the server's default); applies from the next message on */
+  /** model chosen for this thread (one of GET /teacher/models); null = the default */
   model: string | null;
-  /** reasoning effort chosen for this thread (null: default) */
+  /** effort chosen for this thread; null = the default */
   effort: ChatEffort | null;
 }
 
 export type ChatEffort = 'low' | 'medium' | 'high';
 export const CHAT_EFFORTS: readonly ChatEffort[] = ['low', 'medium', 'high'];
 
-/** GET /teacher/models: what the learner can choose from. */
-export interface ChatModelOption {
+/** GET /teacher/models */
+export interface ChatModelInfo {
   id: string;
   label: string;
-  /** one line, per UI language */
   description: { de: string; en: string };
 }
-export interface ChatModels {
-  models: ChatModelOption[];
-  /** id of the model used when a thread has none chosen */
+export interface ChatModelsResponse {
+  models: ChatModelInfo[];
   default: string;
   efforts: ChatEffort[];
+}
+
+/** An image the learner attached to a message (POST /teacher/attachments, GET /teacher/attachments/:id). */
+export interface ChatAttachment {
+  id: string;
+  mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+  name: string;
+  width?: number;
+  height?: number;
+  bytes: number;
 }
 
 /** What a learner message asks for: free chat or one of the built-in commands. */
 export type ChatKind = 'chat' | 'evaluation' | 'weekly';
 
 export type RunStatus = 'queued' | 'running' | 'done' | 'error' | 'stopped';
+
+/** A run as the REST endpoints return it (GET /teacher/runs/:id, POST /teacher/threads/:id/messages, …). */
+export interface ChatRun {
+  id: RunId;
+  threadId: ThreadId;
+  status: RunStatus;
+  kind: ChatKind;
+  /** the learner message the run answers */
+  userMessageId: string;
+  /** the stored answer, once the run is done (or stopped after writing something) */
+  assistantMessageId: string | null;
+  createdAt: string;
+}
 
 /** Widgets the agent can place into its answer (see the show_* / suggest_* teacher tools). */
 export type ChatWidget =
@@ -106,16 +127,6 @@ export type ChatBlock =
     }
   | { type: 'widget'; widget: ChatWidget };
 
-/** An image the learner sent with a message (screenshot, photo). Uploaded before sending: POST /teacher/attachments. */
-export interface ChatAttachment {
-  id: string;
-  mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
-  name: string;
-  width?: number;
-  height?: number;
-  bytes: number;
-}
-
 export interface ChatMessage {
   id: string;
   threadId: ThreadId;
@@ -127,12 +138,12 @@ export interface ChatMessage {
   blocks: ChatBlock[];
   /** names of the tools used (kept for old clients and the stats) */
   tools: string[];
-  /** assistant messages: id of the model that wrote it */
-  model?: string;
-  /** user messages: images sent with it (GET /teacher/attachments/:id) */
-  attachments?: ChatAttachment[];
   /** user messages: set while waiting for an earlier run of the thread */
   queued?: boolean;
+  /** user messages: attached images */
+  attachments?: ChatAttachment[];
+  /** assistant messages: the model that wrote the answer */
+  model?: string;
   createdAt: string;
 }
 

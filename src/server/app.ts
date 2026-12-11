@@ -18,6 +18,8 @@ import * as adaptive from './adaptive.js';
 import { registerTeacherRoutes } from './teacher/routes.js';
 import { createTeacherRunner, type TeacherRunner } from './teacher/agent.js';
 import { TeacherJobs } from './teacher/jobs.js';
+import { chatModels } from './teacher/models.js';
+import { ChatRuns } from './teacher/runs.js';
 import { createStubRunner } from './teacher/stub.js';
 
 declare module 'fastify' {
@@ -32,6 +34,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** background jobs of the teacher (session review, weekly letter, checkpoint) */
     jobs: TeacherJobs;
+    /** detached runs of the teacher chat */
+    chat: ChatRuns;
   }
 }
 
@@ -180,7 +184,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const teacher = deps.teacher ?? (config.teacherStub ? createStubRunner(sql) : createTeacherRunner(sql, config));
   const jobs = new TeacherJobs(sql, teacher, config, app.log);
   app.decorate('jobs', jobs);
+  // detached chat runs share the learner lock with the jobs (one model run per learner)
+  const models = chatModels(config);
+  const chat = new ChatRuns(sql, teacher, jobs.locks, app.log, { maxTurns: config.teacherMaxTurns, models: models.models.map((m) => m.id), defaultModel: models.default });
+  app.decorate('chat', chat);
   app.addHook('onClose', async () => {
+    await chat.close();
     await jobs.close();
   });
 
@@ -195,6 +204,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     if (err instanceof HttpError) return reply.code(err.status).send({ error: err.code, message: err.localized(req.lang) });
     if (err instanceof ScoreParseError) return reply.code(400).send({ error: 'score_parse', message: err.localized(req.lang) });
+    if ((err as { code?: string }).code === 'FST_ERR_CTP_BODY_TOO_LARGE' && req.url.startsWith('/api/teacher/attachments')) {
+      return reply.code(413).send({ error: 'attachment_too_large', message: serverText(req.lang, 'attachmentTooLarge') });
+    }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) return reply.code(status).send({ error: 'bad_request', message: serverText(req.lang, 'invalidRequest') });
     req.log.error({ err }, 'request failed');
@@ -317,7 +329,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.code(204).send();
     });
 
-    registerTeacherRoutes(api, { sql, teacher, jobs });
+    // images for the teacher chat arrive as raw bodies (see POST /teacher/attachments)
+    api.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/octet-stream'], { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+    registerTeacherRoutes(api, { sql, teacher, jobs, chat, models });
 
     api.setNotFoundHandler((req, reply) => reply.code(404).send({ error: 'not_found', message: serverText(req.lang, 'unknownEndpoint') }));
   }, { prefix: '/api' });

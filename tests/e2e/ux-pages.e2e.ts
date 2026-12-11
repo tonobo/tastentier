@@ -94,7 +94,9 @@ describe('teacher', () => {
     await page.getByTestId('teacher-retry').click();
     await expect.poll(async () => answers.count(), { timeout: 30_000 }).toBe(before + 1);
     expect(await page.getByTestId('teacher-error').count()).toBe(0);
-    expect(await page.locator('[data-testid="messages"] .msg.user').last().getAttribute('data-kind')).toBe('evaluation');
+    // the pending bubble counts as an answer at once: wait for the stored request itself
+    await expect.poll(async () => page.locator('[data-testid="messages"] .msg.user').last().getAttribute('data-kind'), { timeout: 30_000 }).toBe('evaluation');
+    await expect.poll(async () => page.locator('[data-testid="messages"] .msg.assistant:not(.pending)').count(), { timeout: 30_000 }).toBe(before + 1);
   });
 
   it('shows the three latest pieces of feedback and the rest on request', async () => {

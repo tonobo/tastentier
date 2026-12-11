@@ -3,10 +3,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../api';
-import type { ChatEffort, ChatKind, ChatModels, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
+import type { ChatEffort, ChatKind, ChatModelsResponse, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
 import { applyRunEvent, emptyChat, hasGap, isTerminal, loadMessages, openRuns, registerRun, watchRun, type ChatState } from './chatState';
 import { followRun } from './follow';
-import type { ChatTransport } from './transport';
+import { threadTransport, type ChatTransport } from './transport';
 
 const STORAGE_KEY = 'tastentier.teacher.thread';
 
@@ -21,7 +21,7 @@ export interface ModelChoice {
 }
 
 export interface TeacherChat {
-  mode: 'loading' | 'threads' | 'legacy' | 'offline';
+  mode: 'loading' | 'threads' | 'offline';
   threads: ChatThread[];
   currentId: ThreadId | null;
   current: ChatThread | null;
@@ -32,7 +32,7 @@ export interface TeacherChat {
   sendError: SendError | null;
   send: (kind: ChatKind, message?: string, attachmentIds?: string[]) => Promise<boolean>;
   /** what the server offers to choose from (null: no choice) */
-  models: ChatModels | null;
+  models: ChatModelsResponse | null;
   /** model and effort for the next message of the open chat */
   choice: ModelChoice;
   setChoice: (c: ModelChoice) => Promise<void>;
@@ -64,15 +64,14 @@ const remember = (id: ThreadId | null) => {
 
 const byUpdated = (a: ChatThread, b: ChatThread) => (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0);
 
-export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => Promise<ChatTransport> }): TeacherChat {
+export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatTransport } = {}): TeacherChat {
   const [mode, setMode] = useState<TeacherChat['mode']>('loading');
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [currentId, setCurrentId] = useState<ThreadId | null>(null);
   const [loadingMessages, setLoadingMessages] = useState(true);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<SendError | null>(null);
-  const [models, setModels] = useState<ChatModels | null>(null);
-  const [canAttach, setCanAttach] = useState(false);
+  const [models, setModels] = useState<ChatModelsResponse | null>(null);
   /** a choice made before the chat exists (new chat): set on the thread when the first message creates it */
   const [pendingChoice, setPendingChoice] = useState<ModelChoice>({ model: null, effort: null });
   const pendingRef = useRef(pendingChoice);
@@ -145,7 +144,7 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
 
   /** Open a thread: load its messages and pick up a run that is still going (reload, other device). */
   const open = useCallback(
-    async (id: ThreadId | null, list: ChatThread[]) => {
+    async (id: ThreadId | null) => {
       stopFollowing();
       currentRef.current = id;
       setCurrentId(id);
@@ -157,18 +156,18 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
       setLoadingMessages(!!id && !!tr);
       if (!id || !tr) return;
       try {
-        const messages = await tr.messages(id);
+        const { messages, runIds } = await tr.open(id);
         if (currentRef.current !== id) return;
         update((s) => loadMessages(s, messages));
+        // runs still working or waiting (after a reload, or started on another device): follow each of them
+        for (const runId of runIds) {
+          update((s) => watchRun(s, runId));
+          follow(runId);
+        }
       } catch {
         /* the list stays empty; sending still works */
       } finally {
         if (currentRef.current === id) setLoadingMessages(false);
-      }
-      const active = list.find((t) => t.id === id)?.activeRunId;
-      if (active && currentRef.current === id) {
-        update((s) => watchRun(s, active));
-        follow(active);
       }
     },
     [follow, stopFollowing, update],
@@ -176,20 +175,19 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
 
   useEffect(() => {
     let alive = true;
-    opts.transport()
-      .then(async (tr) => {
+    const tr = opts.transport ?? threadTransport;
+    transportRef.current = tr;
+    void tr.models().then((m) => alive && setModels(m));
+    tr.listThreads()
+      .then(async (found) => {
         if (!alive) return;
-        transportRef.current = tr;
-        setCanAttach(tr.attachments);
-        void tr.models().then((m) => alive && setModels(m));
-        const list = (await tr.listThreads().catch(() => [] as ChatThread[])).slice().sort(byUpdated);
-        if (!alive) return;
+        const list = found.slice().sort(byUpdated);
         setThreads(list);
-        setMode(tr.kind);
+        setMode('threads');
         const live = list.filter((t) => !t.archived);
         const want = remembered();
         const pick = list.find((t) => t.id === want) ?? live[0] ?? null;
-        await open(pick?.id ?? null, list);
+        await open(pick?.id ?? null);
       })
       .catch(() => {
         if (!alive) return;
@@ -204,11 +202,14 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const send = useCallback(
+  // messages go out one after the other, in the order they were typed: a second message must not overtake the
+  // first while that one is still creating the thread
+  const sendChain = useRef<Promise<unknown>>(Promise.resolve());
+  const inFlight = useRef(0);
+  const sendNow = useCallback(
     async (kind: ChatKind, message?: string, attachmentIds?: string[]): Promise<boolean> => {
       const tr = transportRef.current;
       if (!tr) return false;
-      setSending(true);
       setSendError(null);
       try {
         let id = currentRef.current;
@@ -217,7 +218,7 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
           const pick = pendingRef.current;
           if (pick.model || pick.effort) thread = await tr.updateThread(thread.id, { model: pick.model, effort: pick.effort }).catch(() => thread);
           setThreads((ts) => [thread, ...ts.filter((t) => t.id !== thread.id)]);
-          await open(thread.id, [thread]);
+          await open(thread.id);
           id = thread.id;
         }
         const { runId, userMessage } = await tr.send(id, kind, message, attachmentIds);
@@ -229,11 +230,23 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
       } catch (e) {
         setSendError({ message: e instanceof ApiError ? e.message : String(e), request: { kind, ...(message !== undefined ? { message } : {}), ...(attachmentIds?.length ? { attachmentIds } : {}) } });
         return false;
-      } finally {
-        setSending(false);
       }
     },
     [follow, open, refreshThreads, update],
+  );
+
+  const send = useCallback(
+    (kind: ChatKind, message?: string, attachmentIds?: string[]): Promise<boolean> => {
+      inFlight.current += 1;
+      setSending(true);
+      const done = sendChain.current.then(() => sendNow(kind, message, attachmentIds)).finally(() => {
+        inFlight.current -= 1;
+        if (inFlight.current === 0) setSending(false);
+      });
+      sendChain.current = done.catch(() => false);
+      return done;
+    },
+    [sendNow],
   );
 
   const stop = useCallback(async (runId?: RunId) => {
@@ -245,12 +258,12 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
 
   const newThread = useCallback(() => {
     // the thread is created with the first message, so an empty "new chat" leaves nothing behind
-    void open(null, []);
+    void open(null);
   }, [open]);
 
   const selectThread = useCallback(
     (id: ThreadId) => {
-      if (id !== currentRef.current) void open(id, threadsRef.current);
+      if (id !== currentRef.current) void open(id);
     },
     [open],
   );
@@ -267,8 +280,8 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
       const tr = transportRef.current;
       if (!tr) return;
       const t = await tr.updateThread(id, { archived });
-      setThreads((ts) => ts.map((x) => (x.id === id ? { ...x, ...t } : x)));
-      if (archived && id === currentRef.current) void open(null, []);
+      setThreads((ts) => ts.map((x) => (x.id === id ? { ...x, ...t, archived } : x)));
+      if (archived && id === currentRef.current) void open(null);
     },
     [open],
   );
@@ -288,6 +301,6 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport: () => 
 
   return {
     mode, threads, currentId, current, chat, loadingMessages, sending, sendError,
-    send, models, choice, setChoice, canAttach, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
+    send, models, choice, setChoice, canAttach: true, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
   };
 }

@@ -1,0 +1,21 @@
+/* Widgets in the teacher's chat answers (src/web/teacher/widgets). Phone first: full width, large touch targets. */
+.chat-widget { margin: 0.6rem 0; max-width: 100%; }
+.chat-widget .lesson-figure { margin: 0; }
+.widget-excerpt { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.5rem 0.6rem; overflow-x: auto; }
+.widget-excerpt figcaption { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.84rem; color: var(--ink-2); margin-top: 0.3rem; }
+.widget-excerpt .widget-caption { color: var(--ink); }
+.widget-practice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.widget-practice .btn { min-height: 44px; display: inline-flex; align-items: center; gap: 0.45rem; text-decoration: none; }
+.widget-change { display: flex; align-items: center; gap: 0.6rem; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); background: var(--surface); padding: 0.5rem 0.7rem; }
+.widget-change.undone { border-left-color: var(--ink-3); }
+.widget-change.undone .widget-change-summary { text-decoration: line-through; color: var(--ink-2); }
+.widget-change-icon { flex: none; color: var(--accent); }
+.widget-change.undone .widget-change-icon { color: var(--ink-3); }
+.widget-change-body { display: flex; flex-direction: column; gap: 0.1rem; flex: 1; min-width: 0; font-size: 0.9rem; }
+.widget-change-summary { overflow-wrap: anywhere; }
+.widget-change-error { color: var(--bad, #b3261e); font-size: 0.84rem; }
+.widget-change .btn.tiny { flex: none; min-height: 36px; }
+.widget-change-final { flex: none; }
+@media (max-width: 720px) {
+  .widget-practice .btn { width: 100%; justify-content: center; }
+}

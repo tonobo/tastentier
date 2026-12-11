@@ -1,69 +1,68 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import * as adaptive from '../adaptive.js';
 import { clientDay } from '../app.js';
 import type { Sql } from '../db.js';
-import { formatDate, type Lang } from '../../shared/i18n/core.js';
+import type { ChatKind, ChatMessage, ChatModelsResponse } from '../../shared/teacherChat.js';
 import { serverText } from '../messages.js';
-import * as store from '../store.js';
-import { HttpError, httpError } from '../store.js';
-import { TeacherError, teacherError, type TeacherEvent, type TeacherRunner } from './agent.js';
+import { httpError } from '../store.js';
+import type { TeacherRunner } from './agent.js';
+import { registerChangeRoutes } from './changes.js';
 import { checkpointState, startCheckpoint } from './checkpoint.js';
 import { listDirectives, revokeDirective } from './directives.js';
 import { deleteFeedback, latestUnseen, listFeedback, markSeen } from './feedback.js';
 import type { TeacherJobs } from './jobs.js';
-import { evaluationPrompt, weeklyPrompt } from './prompt.js';
-import type { Release } from './userLock.js';
+import { cleanName, loadAttachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE, sniffImage, storeAttachment } from './attachments.js';
+import type { ChatRuns } from './runs.js';
+import { createThread, getThreadRow, latestThread, listThreads, threadFromRow, threadMessages, updateThread } from './threads.js';
 
-const HISTORY_MESSAGES = 12;
+export { buildTeacherPrompt } from './chatContext.js';
 
-export type TeacherKind = 'chat' | 'evaluation' | 'weekly';
+export type TeacherKind = ChatKind;
+export type { ChatMessage };
 
-/** What the chat shows as the learner's message for the two fixed requests, in the learner's language. */
-const kindLabel = (kind: TeacherKind, lang: Lang) => (kind === 'evaluation' ? serverText(lang, 'kindEvaluation') : kind === 'weekly' ? serverText(lang, 'kindWeekly') : '');
+const sendSchema = z.object({ kind: z.enum(['chat', 'evaluation', 'weekly']), message: z.string().trim().min(1).max(4000).optional() });
+const threadSendSchema = z.object({
+  kind: z.enum(['chat', 'evaluation', 'weekly']),
+  message: z.string().trim().max(4000).optional(),
+  attachmentIds: z.array(z.string()).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
+});
 
-export interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  kind: TeacherKind;
-  content: string;
-  tools: string[];
-  createdAt: string;
-}
-
+/** Messages of the conversation the old single-chat endpoints show: the most recent thread that is not archived. */
 export async function listMessages(sql: Sql, userId: string, limit = 60): Promise<ChatMessage[]> {
-  const rows = await sql`SELECT id, role, kind, content, tools, created_at FROM chat_messages WHERE user_id = ${userId} ORDER BY id DESC LIMIT ${limit}`;
-  return rows.reverse().map((r) => ({ id: String(r.id), role: r.role, kind: r.kind, content: r.content, tools: r.tools as string[], createdAt: new Date(r.created_at).toISOString() }));
+  const thread = await latestThread(sql, userId);
+  return thread ? threadMessages(sql, thread.id as string, { limit }) : [];
 }
 
-/**
- * The teacher is stateless: every request carries the recent conversation and the notes are
- * available through get_profile. Volatile data goes into the user turn so the system prompt stays cacheable.
- */
-export async function buildTeacherPrompt(sql: Sql, userId: string, day: string, request: string, lang?: Lang, omitMessageId?: string): Promise<string> {
-  const l = await store.userLang(sql, userId, lang);
-  // `omitMessageId`: the stored question this very request repeats (a retry) – it follows as the request itself
-  const history = (await listMessages(sql, userId, HISTORY_MESSAGES)).filter((m) => m.id !== omitMessageId);
-  // what the learner last read from the teacher outside the chat – an answer to its question must make sense
-  const [fb] = await sql`SELECT day, kind, title, question FROM teacher_feedback WHERE user_id = ${userId} AND source = 'teacher' ORDER BY created_at DESC LIMIT 1`;
-  const weekday = formatDate('en', day, { weekday: 'long' });
-  const lines = history.map((m) => `${m.role === 'user' ? 'Learner' : 'Teacher'}: ${m.content.length > 1500 ? m.content.slice(0, 1500) + ' …' : m.content}`);
-  return [
-    '<context>',
-    `Today is ${weekday}, ${day}.`,
-    `The learner uses the app in ${l === 'de' ? 'German' : 'English'}: write to them in ${l === 'de' ? 'German' : 'English'} (see "Language" in your instructions).`,
-    ...(fb ? [`Your last feedback on the start page (${fb.day}): "${fb.title}"${fb.question ? ` – with the question to the learner: "${fb.question}"` : ''}.`] : []),
-    lines.length ? `Conversation so far (oldest message first):\n${lines.join('\n')}` : 'There is no conversation yet – this is the first contact.',
-    '</context>',
-    '',
-    request,
-  ].join('\n');
+/** Open an SSE response on a hijacked reply; returns the writer and a signal that aborts when the client leaves. */
+function openSse(reply: FastifyReply): { write: (event: string, data: unknown, id?: number) => void; signal: AbortSignal; end: () => void } {
+  reply.hijack();
+  const res = reply.raw;
+  res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+  const abort = new AbortController();
+  const ping = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n');
+  }, 15_000);
+  res.on('close', () => abort.abort());
+  return {
+    write: (event, data, id) => {
+      if (!res.writableEnded) res.write(`${id !== undefined ? `id: ${id}\n` : ''}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
+    signal: abort.signal,
+    end: () => {
+      clearInterval(ping);
+      if (!res.writableEnded) res.end();
+    },
+  };
 }
 
-export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; teacher: TeacherRunner; jobs: TeacherJobs }): void {
-  const { sql, jobs } = deps;
+export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; teacher: TeacherRunner; jobs: TeacherJobs; chat: ChatRuns; models: ChatModelsResponse }): void {
+  const { sql, jobs, chat, models } = deps;
   const runner = deps.teacher;
   const param = (req: { params: unknown }, name: string) => (req.params as Record<string, string>)[name];
+
+  // ---- change log of the teacher: state of a change card and undo
+  registerChangeRoutes(api, { sql, day: clientDay });
 
   api.get('/teacher/status', async (req) => ({ mode: runner.mode, enabled: runner.mode !== 'aus', model: runner.model, auto: await jobs.status(req.user.id, clientDay(req), req.lang) }));
 
@@ -119,10 +118,11 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
     return checkpointState(sql, req.user.id, day, req.lang);
   });
 
+  // ---- the old single conversation (the most recent thread); "clear" archives, nothing is deleted
   api.get('/teacher/messages', async (req) => ({ messages: await listMessages(sql, req.user.id) }));
 
   api.delete('/teacher/messages', async (req, reply) => {
-    await sql`DELETE FROM chat_messages WHERE user_id = ${req.user.id}`;
+    await sql`UPDATE chat_threads SET archived_at = now() WHERE user_id = ${req.user.id} AND archived_at IS NULL`;
     return reply.code(204).send();
   });
 
@@ -139,65 +139,143 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
     return reply.code(204).send();
   });
 
-  // Server-sent events: delta (text), tool (name), done (stored message), error (friendly message).
-  api.post('/teacher/run', async (req, reply) => {
-    const body = z.object({ kind: z.enum(['chat', 'evaluation', 'weekly']), message: z.string().trim().min(1).max(4000).optional() }).parse(req.body);
-    if (body.kind === 'chat' && !body.message) throw httpError(400, 'validation', 'messageMissing');
-    const userId = req.user.id;
-    const day = clientDay(req);
+  // ---- threads
+  const threadOf = async (req: { user: { id: string }; params: unknown }) => {
+    const row = await getThreadRow(sql, req.user.id, param(req, 'id'));
+    if (!row) throw httpError(404, 'not_found', 'threadNotFound');
+    return row;
+  };
+
+  api.get('/teacher/threads', async (req) => {
+    const { archived } = z.object({ archived: z.enum(['0', '1', 'true', 'false']).optional() }).parse(req.query);
+    return { threads: await listThreads(sql, req.user.id, req.lang, { archived: archived === '1' || archived === 'true' }) };
+  });
+
+  api.post('/teacher/threads', async (req, reply) => {
+    const body = z.object({ title: z.string().trim().max(120).optional() }).parse(req.body ?? {});
+    const row = await createThread(sql, req.user.id, body.title);
+    return reply.code(201).send({ thread: threadFromRow(row, req.lang) });
+  });
+
+  api.get('/teacher/threads/:id', async (req) => {
+    const row = await threadOf(req);
+    const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }).parse(req.query);
+    const [messages, runs] = await Promise.all([threadMessages(sql, row.id as string, { limit: limit ?? 200 }), chat.activeRuns(req.user.id, row.id as string)]);
+    return { thread: threadFromRow(row, req.lang), messages, runs };
+  });
+
+  api.get('/teacher/models', async () => models);
+
+  api.patch('/teacher/threads/:id', async (req) => {
+    const body = z.object({
+      title: z.string().trim().max(120).optional(), archived: z.boolean().optional(),
+      // null: back to the default
+      model: z.string().max(100).nullable().optional(), effort: z.enum(['low', 'medium', 'high']).nullable().optional(),
+    }).parse(req.body ?? {});
+    if (body.model && !models.models.some((m) => m.id === body.model)) throw httpError(400, 'model_not_allowed', 'modelNotAllowed');
+    if (!(await updateThread(sql, req.user.id, param(req, 'id'), body))) throw httpError(404, 'not_found', 'threadNotFound');
+    return { thread: threadFromRow((await getThreadRow(sql, req.user.id, param(req, 'id')))!, req.lang) };
+  });
+
+  // deleting a thread archives it: the conversation stays in the database (and can be restored with PATCH)
+  api.delete('/teacher/threads/:id', async (req, reply) => {
+    if (!(await updateThread(sql, req.user.id, param(req, 'id'), { archived: true }))) throw httpError(404, 'not_found', 'threadNotFound');
+    return reply.code(204).send();
+  });
+
+  // ---- runs: send (queues), follow (SSE with replay), stop
+  // ---- images for a message: raw body (Content-Type image/png|jpeg|webp|gif or application/octet-stream), the file
+  // name in ?name=. The type is taken from the magic bytes; a claimed type that does not match is refused.
+  api.post('/teacher/attachments', { bodyLimit: MAX_ATTACHMENT_BYTES }, async (req, reply) => {
+    const data = req.body;
+    if (!Buffer.isBuffer(data) || data.length === 0) throw httpError(415, 'attachment_type', 'attachmentType');
+    const mime = sniffImage(data);
+    const claimed = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (!mime || (claimed !== 'application/octet-stream' && claimed !== mime)) throw httpError(415, 'attachment_type', 'attachmentType');
+    const { name } = z.object({ name: z.string().max(300).optional() }).parse(req.query);
+    return reply.code(201).send(await storeAttachment(sql, req.user.id, data, mime, cleanName(name, mime)));
+  });
+
+  api.get('/teacher/attachments/:id', async (req, reply) => {
+    const a = await loadAttachment(sql, req.user.id, param(req, 'id'));
+    if (!a) throw httpError(404, 'not_found', 'attachmentNotFound');
+    return reply
+      .header('content-type', a.mime)
+      .header('content-length', a.data.length)
+      .header('cache-control', 'private, max-age=31536000, immutable')
+      .header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `inline; filename*=UTF-8''${encodeURIComponent(a.name)}`)
+      .send(a.data);
+  });
+
+  api.post('/teacher/threads/:id/messages', async (req, reply) => {
+    const body = threadSendSchema.parse(req.body);
+    if (body.kind === 'chat' && !body.message && !body.attachmentIds?.length) throw httpError(400, 'validation', 'messageMissing');
     if (runner.mode === 'aus') throw httpError(503, 'teacher_disabled', 'teacherDisabled');
-    // one model run per learner, also across replicas and against the background jobs (see userLock.ts)
-    let release: Release | null;
+    const row = await threadOf(req);
+    const sent = await chat.send(req.user.id, row.id as string, body, clientDay(req), req.lang);
+    return reply.code(202).send(sent);
+  });
+
+  api.get('/teacher/runs', async (req) => ({ runs: await chat.activeRuns(req.user.id) }));
+
+  api.get('/teacher/runs/:id', async (req) => {
+    const run = await chat.getRun(req.user.id, param(req, 'id'));
+    if (!run) throw httpError(404, 'not_found', 'runNotFound');
+    return { run };
+  });
+
+  api.post('/teacher/runs/:id/stop', async (req) => {
+    const run = await chat.stop(req.user.id, param(req, 'id'));
+    if (!run) throw httpError(404, 'not_found', 'runNotFound');
+    return { run };
+  });
+
+  // SSE: every RunEvent as `event: <type>`, `id: <seq>`, `data: <RunEvent>`; ends after run_done.
+  // Reconnect with ?after=<last seq> (or the Last-Event-ID header).
+  api.get('/teacher/runs/:id/events', async (req, reply) => {
+    const { after } = z.object({ after: z.coerce.number().int().min(0).optional() }).parse(req.query);
+    const lastId = Number(req.headers['last-event-id']);
+    const from = after ?? (Number.isInteger(lastId) && lastId >= 0 ? lastId : 0);
+    const run = await chat.getRun(req.user.id, param(req, 'id'));
+    if (!run) throw httpError(404, 'not_found', 'runNotFound');
+    const sse = openSse(reply);
     try {
-      release = await jobs.locks.tryAcquire(userId);
-    } catch (err) {
-      req.log.warn({ err: String(err) }, 'teacher user lock unavailable');
-      throw httpError(503, 'teacher_unavailable', 'teacherUnavailable');
-    }
-    if (!release) throw httpError(409, 'teacher_busy', 'teacherBusy');
-    const lang = req.lang;
-
-    const abort = new AbortController();
-    reply.hijack();
-    const res = reply.raw;
-    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const send = (event: string, data: unknown) => {
-      if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    };
-    const ping = setInterval(() => {
-      if (!res.writableEnded) res.write(': ping\n\n');
-    }, 15_000);
-    res.on('close', () => {
-      if (!res.writableEnded) abort.abort();
-    });
-
-    try {
-      const request = body.kind === 'chat' ? body.message! : body.kind === 'evaluation' ? evaluationPrompt(lang) : weeklyPrompt(lang);
-      const userContent = body.kind === 'chat' ? body.message! : kindLabel(body.kind, lang);
-      // A retry after a failed run: the same question is still the last, unanswered message – it is not stored a
-      // second time. Nothing is ever removed here; a different question or an answered one gets a new row.
-      const [last] = await sql`SELECT id, role, kind, content, created_at FROM chat_messages WHERE user_id = ${userId} ORDER BY id DESC LIMIT 1`;
-      const repeated = last && last.role === 'user' && last.kind === body.kind && last.content === userContent ? last : null;
-      const prompt = await buildTeacherPrompt(sql, userId, day, request, lang, repeated ? String(repeated.id) : undefined);
-      const [userRow] = repeated ? [repeated] : await sql`INSERT INTO chat_messages (user_id, role, kind, content) VALUES (${userId}, 'user', ${body.kind}, ${userContent}) RETURNING id, created_at`;
-      send('start', { userMessage: { id: String(userRow.id), role: 'user', kind: body.kind, content: userContent, tools: [], createdAt: new Date(userRow.created_at).toISOString() } });
-
-      const result = await runner.run({ userId, day, prompt, lang, signal: abort.signal, feedbackKind: body.kind === 'weekly' ? 'week' : 'session', onEvent: (e: TeacherEvent) => send(e.type, e) });
-      const tools = [...new Set(result.tools)];
-      const [row] = await sql`
-        INSERT INTO chat_messages (user_id, role, kind, content, tools) VALUES (${userId}, 'assistant', ${body.kind}, ${result.text}, ${sql.json(tools)})
-        RETURNING id, created_at`;
-      if (body.kind === 'weekly') await sql`UPDATE users SET stats = stats || ${sql.json({ lastWeeklyReview: day })} WHERE id = ${userId}`;
-      req.log.info({ kind: body.kind, tools: result.tools.length, turns: result.turns, costUsd: result.costUsd }, 'teacher run finished');
-      send('done', { message: { id: String(row.id), role: 'assistant', kind: body.kind, content: result.text, tools, createdAt: new Date(row.created_at).toISOString() } });
-    } catch (err) {
-      const te = err instanceof TeacherError ? err : teacherError('unavailable', String(err));
-      req.log.warn({ code: te.code, detail: te.message }, 'teacher run failed');
-      send('error', { code: te.code, message: te.localized(lang) });
+      await chat.follow(run.id, from, (e) => sse.write(e.type, e, e.seq), sse.signal);
     } finally {
-      clearInterval(ping);
-      await release();
-      res.end();
+      sse.end();
+    }
+  });
+
+  // The old endpoint of the single conversation: queues the message on the most recent thread and streams the run
+  // in the old event format – start (user message), delta (text), tool (name), done (stored message), error.
+  // The run does not depend on this request any more: closing the tab no longer aborts it.
+  api.post('/teacher/run', async (req, reply) => {
+    const body = sendSchema.parse(req.body);
+    if (body.kind === 'chat' && !body.message) throw httpError(400, 'validation', 'messageMissing');
+    if (runner.mode === 'aus') throw httpError(503, 'teacher_disabled', 'teacherDisabled');
+    const userId = req.user.id;
+    const thread = (await latestThread(sql, userId)) ?? (await createThread(sql, userId));
+    const { run, userMessage } = await chat.send(userId, thread.id as string, body, clientDay(req), req.lang);
+    const sse = openSse(reply);
+    sse.write('start', { userMessage });
+    let texts = 0;
+    try {
+      await chat.follow(run.id, 0, (e) => {
+        if (e.type === 'run_queued') return;
+        if (e.type === 'block_start' && e.block.type === 'tool') sse.write('tool', { type: 'tool', name: e.block.name });
+        else if (e.type === 'block_start' && e.block.type === 'text') {
+          const text = (texts++ > 0 ? '\n\n' : '') + e.block.text;
+          if (text) sse.write('delta', { type: 'delta', text });
+        } else if (e.type === 'text_delta') sse.write('delta', { type: 'delta', text: e.text });
+        else if (e.type === 'run_done') {
+          if (e.status === 'error') sse.write('error', e.error ?? { code: 'unavailable', message: serverText(req.lang, 'teacherUnavailable') });
+          else if (e.message) sse.write('done', { message: e.message });
+          else sse.write('error', { code: 'stopped', message: serverText(req.lang, 'runStopped') });
+        }
+      }, sse.signal);
+    } finally {
+      sse.end();
     }
   });
 }

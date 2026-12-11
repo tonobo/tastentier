@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, type Directive, type Feedback, type TeacherNote } from '../api';
 import { FeedbackCard } from '../components/Feedback';
-import { capitalize } from '../../shared/format';
 import { formatDate, type Translate } from '../../shared/i18n/core';
 import { CHAT_COMMANDS, type ChatCommand, type ChatMessage } from '../../shared/teacherChat';
 import { failedRun, openRuns, retryRequest, runOf, runningRun, type RunView } from '../teacher/chatState';
@@ -12,7 +11,6 @@ import { hasChoice, modelLabel } from '../teacher/models';
 import { imageFiles, useAttachmentDrafts } from '../teacher/useAttachmentDrafts';
 import { Blocks, MessageView } from '../teacher/MessageView';
 import { ThreadHeader, ThreadList } from '../teacher/ThreadList';
-import { detectTransport } from '../teacher/transport';
 import { useStickToBottom } from '../teacher/useStickToBottom';
 import { useTeacherChat } from '../teacher/useTeacherChat';
 import { useLang, useT } from '../i18n';
@@ -23,26 +21,6 @@ import './teacher.css';
 type T = Translate<typeof teacherMsg.de>;
 type Key = keyof typeof teacherMsg.de;
 
-const TOOL_LABEL: Record<string, Key> = {
-  get_profile: 'toolGetProfile',
-  get_progress_overview: 'toolGetProgressOverview',
-  get_recent_attempts: 'toolGetRecentAttempts',
-  get_reading_stats: 'toolGetReadingStats',
-  get_curriculum: 'toolGetCurriculum',
-  set_daily_plan: 'toolSetDailyPlan',
-  add_teacher_note: 'toolAddTeacherNote',
-  update_teacher_note: 'toolUpdateTeacherNote',
-  award_milestone: 'toolAwardMilestone',
-  assign_exercise: 'toolAssignExercise',
-  get_learner_profile: 'toolGetLearnerProfile',
-  set_focus: 'toolSetFocus',
-  set_pace: 'toolSetPace',
-  set_tempo_target: 'toolSetTempoTarget',
-  prescribe_drill: 'toolPrescribeDrill',
-  pause_new: 'toolPauseNew',
-  revoke_directive: 'toolRevokeDirective',
-  give_feedback: 'toolGiveFeedback',
-};
 const DIRECTIVE_TOOLS = ['set_focus', 'set_pace', 'set_tempo_target', 'prescribe_drill', 'pause_new', 'revoke_directive'];
 /** Commands that need threads (a server without them has one conversation). */
 const THREAD_COMMANDS: ChatCommand[] = ['new', 'model'];
@@ -97,8 +75,6 @@ export function TeacherPage() {
   const drafts = useAttachmentDrafts();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const notesRef = useRef<HTMLElement>(null);
-  const tRef = useRef(t);
-  tRef.current = t;
 
   const loadNotes = useCallback(() => {
     api.teacherNotes().then((r) => setNotes(r.notes), () => {});
@@ -110,8 +86,6 @@ export function TeacherPage() {
   useEffect(() => loadNotes(), [loadNotes]);
 
   const chat = useTeacherChat({
-    // an older server without threads: its tool events carry only names, labelled here
-    transport: () => detectTransport({ toolLabel: (name) => capitalize(tRef.current(TOOL_LABEL[name] ?? 'working')) }),
     onRunDone: () => {
       loadNotes();
       void refresh();

@@ -5,11 +5,11 @@ import type { CardState } from '../shared/srs';
 import type { PieceProgress } from '../shared/progress';
 import type { AppState, AttemptInput, AttemptListItem, AttemptOutcome, CustomScore, DrillInput, DrillOutcome, LearnResult, LessonState, MilestoneRow, Statistics, TrainerInsights } from '../server/store';
 import { consumeReported } from './lib/activeTime';
-import type { ChatMessage, TeacherKind } from '../server/teacher/routes';
 import type { RawEvent } from '../shared/midi';
-import type { ChatAttachment, ChatEffort, ChatKind, ChatMessage as ThreadMessage, ChatModels, ChatThread, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
+import type { ChatAttachment, ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatRun, ChatThread, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
 import { createSseParser } from './teacher/sse';
 import type { Coach, ProfileHistoryPoint } from '../server/adaptive';
+import type { TeacherChange } from '../server/teacher/changes';
 import type { CheckpointState } from '../server/teacher/checkpoint';
 import type { Directive } from '../server/teacher/directives';
 import type { Feedback } from '../server/teacher/feedback';
@@ -31,11 +31,12 @@ const APP_HEADERS = { 'x-requested-with': 'tastentier' };
 const baseHeaders = () => ({ ...APP_HEADERS, 'x-local-day': localDay(), 'accept-language': currentLang() });
 const t = (key: keyof typeof shellMsg.de, p?: Record<string, string | number>) => translator(shellMsg, currentLang())(key, p);
 
+export type { TeacherChange };
 export type { AutoStatus, CheckpointState, Coach, Directive, Feedback, LearnerProfile, ProfileHistoryPoint };
 
-export type { AppState, AttemptOutcome, AttemptListItem, CustomScore, DrillInput, DrillOutcome, LearnResult, TrainerInsights, MilestoneRow, Statistics, ChatMessage, TeacherKind };
+export type { AppState, AttemptOutcome, AttemptListItem, CustomScore, DrillInput, DrillOutcome, LearnResult, TrainerInsights, MilestoneRow, Statistics };
 
-export type { ChatAttachment, ChatEffort, ChatKind, ChatModels, ChatThread, RunEvent, RunId, ThreadId, ThreadMessage };
+export type { ChatAttachment, ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatRun, ChatThread, RunEvent, RunId, ThreadId };
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -85,13 +86,6 @@ export interface TeacherNote {
   updatedAt: string;
 }
 
-export type TeacherStreamEvent =
-  | { event: 'start'; data: { userMessage: ChatMessage } }
-  | { event: 'delta'; data: { text: string } }
-  | { event: 'tool'; data: { name: string } }
-  | { event: 'done'; data: { message: ChatMessage } }
-  | { event: 'error'; data: { code: string; message: string } };
-
 type SessionUser = { user: NonNullable<AuthInfo['user']> };
 
 /** Login, logout and – in local mode – account management (`/api/auth/*`). */
@@ -132,10 +126,11 @@ export const api = {
   deleteScore: (id: string) => request<void>('DELETE', `/scores/${encodeURIComponent(id)}`),
   stats: () => request<Statistics>('GET', '/stats'),
   teacherStatus: () => request<TeacherStatus>('GET', '/teacher/status'),
-  teacherMessages: () => request<{ messages: ChatMessage[] }>('GET', '/teacher/messages'),
-  clearTeacherMessages: () => request<void>('DELETE', '/teacher/messages'),
   teacherNotes: () => request<{ notes: TeacherNote[] }>('GET', '/teacher/notes'),
   deleteTeacherNote: (id: string) => request<void>('DELETE', `/teacher/notes/${id}`),
+  /** a change the teacher made (state of the change card) and its undo */
+  teacherChange: (id: string) => request<{ change: TeacherChange }>('GET', `/teacher/changes/${encodeURIComponent(id)}`),
+  undoTeacherChange: (id: string) => request<{ change: TeacherChange }>('POST', `/teacher/changes/${encodeURIComponent(id)}/undo`),
   feedback: (limit = 30) => request<{ feedback: Feedback[] }>('GET', `/feedback?limit=${limit}`),
   latestFeedback: () => request<{ feedback: Feedback | null; pending: boolean }>('GET', '/feedback/latest'),
   feedbackSeen: (id: string) => request<void>('POST', `/feedback/${id}/seen`),
@@ -150,28 +145,28 @@ export const api = {
   finishCheckpoint: () => request<CheckpointState>('POST', '/checkpoint/finish'),
 
   // ---- teacher chat harness: threads and detached runs (protocol in src/shared/teacherChat.ts)
-  teacherThreads: () => request<{ threads: ChatThread[] }>('GET', '/teacher/threads'),
+  /** the learner's chats; archived ones are listed separately */
+  teacherThreads: (archived = false) => request<{ threads: ChatThread[] }>('GET', `/teacher/threads${archived ? '?archived=1' : ''}`),
   createTeacherThread: (title?: string) => request<{ thread: ChatThread }>('POST', '/teacher/threads', title ? { title } : {}),
   updateTeacherThread: (id: ThreadId, patch: { title?: string; archived?: boolean; model?: string | null; effort?: ChatEffort | null }) => request<{ thread: ChatThread }>('PATCH', `/teacher/threads/${encodeURIComponent(id)}`, patch),
-  threadMessages: (id: ThreadId) => request<{ messages: ThreadMessage[] }>('GET', `/teacher/threads/${encodeURIComponent(id)}/messages`),
+  /** a thread with its messages and the runs still working or waiting on it */
+  teacherThread: (id: ThreadId) => request<{ thread: ChatThread; messages: ChatMessage[]; runs: ChatRun[] }>('GET', `/teacher/threads/${encodeURIComponent(id)}`),
   sendThreadMessage: (id: ThreadId, kind: ChatKind, message?: string, attachmentIds?: string[]) =>
-    request<{ runId: RunId; userMessage: ThreadMessage }>('POST', `/teacher/threads/${encodeURIComponent(id)}/messages`, {
+    request<{ run: ChatRun; userMessage: ChatMessage }>('POST', `/teacher/threads/${encodeURIComponent(id)}/messages`, {
       kind,
       ...(message !== undefined ? { message } : {}),
       ...(attachmentIds?.length ? { attachmentIds } : {}),
     }),
-  teacherModels: () => request<ChatModels>('GET', '/teacher/models'),
+  teacherModels: () => request<ChatModelsResponse>('GET', '/teacher/models'),
   attachmentUrl: (id: string) => `/api/teacher/attachments/${encodeURIComponent(id)}`,
 
   /** Upload one image (raw body), reporting progress 0..1. XHR because fetch cannot report upload progress. */
   uploadAttachment(blob: Blob, mime: string, name: string, onProgress?: (p: number) => void, signal?: AbortSignal): Promise<ChatAttachment> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/teacher/attachments');
+      xhr.open('POST', `/api/teacher/attachments?name=${encodeURIComponent(name)}`);
       for (const [k, v] of Object.entries(baseHeaders())) xhr.setRequestHeader(k, v);
       xhr.setRequestHeader('content-type', mime);
-      // header values must be ASCII: the name travels URI-encoded
-      xhr.setRequestHeader('x-filename', encodeURIComponent(name));
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
       xhr.onload = () => {
         let data: { error?: string; message?: string } & Partial<ChatAttachment> = {};
@@ -226,39 +221,5 @@ export const api = {
       parser.push(decoder.decode(value, { stream: true }));
     }
   },
-
-  /** Run the teacher and stream its answer (server-sent events over fetch). */
-  async teacherRun(kind: TeacherKind, message: string | undefined, onEvent: (e: TeacherStreamEvent) => void, signal?: AbortSignal): Promise<void> {
-    let res: Response;
-    try {
-      res = await fetch('/api/teacher/run', {
-        method: 'POST',
-        headers: { ...baseHeaders(), 'content-type': 'application/json' },
-        body: JSON.stringify({ kind, message }),
-        signal,
-      });
-    } catch {
-      throw new ApiError(0, 'network', t('noConnection'));
-    }
-    if (!res.ok || !res.body) {
-      const d = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-      throw new ApiError(res.status, d.error ?? 'error', d.message ?? t('httpError', { status: res.status }));
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let idx: number;
-      while ((idx = buf.indexOf('\n\n')) >= 0) {
-        const block = buf.slice(0, idx);
-        buf = buf.slice(idx + 2);
-        const ev = /^event: (.+)$/m.exec(block)?.[1];
-        const data = /^data: (.+)$/m.exec(block)?.[1];
-        if (ev && data) onEvent({ event: ev, data: JSON.parse(data) } as TeacherStreamEvent);
-      }
-    }
-  },
 };
+

@@ -1,17 +1,38 @@
-// Runs the Claude teacher with the Agent SDK: no built-in tools, only the in-process MCP tools
-// from tools.ts. Stateless – memory lives in the database, nothing depends on SDK session files.
+// Runs the Claude teacher with the Agent SDK: no built-in tools, only the in-process MCP tools from tools.ts.
+//
+// Background jobs are stateless (persistSession: false). A chat run belongs to a thread whose SDK session is kept
+// in Postgres (PgSessionStore): the first run starts the session with a fixed id, later runs resume it. The CLI
+// subprocess writes its transcript under /tmp only; the copy for a new session is removed after the run (a resumed
+// session lives in a temporary config dir that the SDK removes itself).
 
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
+import type { SDKUserMessage, SessionStore } from '@anthropic-ai/claude-agent-sdk';
+import type { ChatEffort } from '../../shared/teacherChat.js';
 import { DEFAULT_LANG, type Lang } from '../../shared/i18n/core.js';
 import type { TeacherMode } from '../../shared/settings.js';
 import type { Config } from '../config.js';
 import type { Sql } from '../db.js';
 import { serverText, type ServerMsgKey } from '../messages.js';
 import * as store from '../store.js';
+import { BlockWriter } from './blocks.js';
 import { teacherSystemPrompt } from './prompt.js';
-import { TEACHER_TOOLS, ToolInputError, type ToolContext } from './tools.js';
+import { SdkEventMapper, type ToolDescriber } from './sdkEvents.js';
+import { TEACHER_TOOLS, ToolInputError, type TeacherTool, type ToolContext } from './tools.js';
+import { toolText } from './tools.i18n.js';
 
+/** Plain progress of runners that do not write blocks (scripted runners in tests): text deltas and tool names. */
 export type TeacherEvent = { type: 'delta'; text: string } | { type: 'tool'; name: string };
+
+/** The SDK session of a chat thread. */
+export interface TeacherSession {
+  store: SessionStore;
+  /** UUID of the session */
+  sessionId: string;
+  /** the store holds the session already: resume it (else start it with this id) */
+  resume: boolean;
+}
 
 export interface TeacherRunInput {
   userId: string;
@@ -27,6 +48,37 @@ export interface TeacherRunInput {
   feedbackKind?: 'session' | 'week' | 'checkpoint';
   /** the learner's language: selects the system prompt and the language of everything written for the learner (default: the settings) */
   lang?: Lang;
+  /** chat runs: where the answer streams into (text, thinking, tool cards, widgets) */
+  blocks?: BlockWriter;
+  /** chat runs: the SDK session of the thread */
+  session?: TeacherSession;
+  /** chat runs: the learner's own message (the prompt wraps it with context) */
+  request?: string;
+  /** chat runs: the model of the thread (default: TEACHER_MODEL / TEACHER_MODEL_DEEP by kind) */
+  model?: string;
+  /** chat runs: the effort chosen for the thread (default: the model's) */
+  effort?: ChatEffort;
+  /** chat runs: images the learner attached to the message; they go to the model with the prompt */
+  images?: { mime: string; name: string; data: Buffer }[];
+}
+
+/** The prompt as the SDK takes it: plain text, or one user message with the images in front of the text. */
+export function sdkPrompt(text: string, images: TeacherRunInput['images']): string | AsyncIterable<SDKUserMessage> {
+  if (!images?.length) return text;
+  const message: SDKUserMessage = {
+    type: 'user',
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        ...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime as 'image/png', data: i.data.toString('base64') } })),
+        { type: 'text' as const, text },
+      ],
+    },
+  };
+  return (async function* () {
+    yield message;
+  })();
 }
 
 /** The tool context of a run – also what a scripted runner in tests passes to callTeacherTool. */
@@ -39,7 +91,35 @@ export interface TeacherRunResult {
   tools: string[];
   turns?: number;
   costUsd?: number;
+  /** the SDK session the run wrote to (chat runs) */
+  sessionId?: string;
 }
+
+/** Label and outcome of the tool cards, in the learner's language. */
+export function toolDescriber(lang: Lang): ToolDescriber {
+  const find = (name: string) => TEACHER_TOOLS.find((t) => t.name === name) as TeacherTool | undefined;
+  return {
+    label: (name) => find(name)?.label?.[lang] ?? toolText(lang, 'working'),
+    summary: (name, result) => find(name)?.summarize?.(result, lang),
+    failed: () => toolText(lang, 'failed'),
+  };
+}
+
+/** Where the CLI keeps its own copy of a transcript (HOME=/tmp in the container). */
+function localConfigDir(child: Record<string, string | undefined>): string {
+  return child.CLAUDE_CONFIG_DIR || path.join(child.HOME || os.tmpdir(), '.claude');
+}
+
+/** Remove the CLI's local copy of a session (the store has it); best effort. */
+async function removeLocalTranscript(configDir: string, sessionId: string): Promise<void> {
+  const projects = path.join(configDir, 'projects');
+  const dirs = await readdir(projects).catch(() => [] as string[]);
+  for (const d of dirs) {
+    await rm(path.join(projects, d, `${sessionId}.jsonl`), { force: true }).catch(() => {});
+    await rm(path.join(projects, d, sessionId), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 
 export interface TeacherRunner {
   readonly mode: TeacherMode;
@@ -104,7 +184,7 @@ export function modelFor(config: Pick<Config, 'teacherModel'> & Partial<Pick<Con
   return (kind === 'week' || kind === 'checkpoint') && config.teacherModelDeep ? config.teacherModelDeep : config.teacherModel;
 }
 
-export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode' | 'teacherModel' | 'teacherMaxTurns' | 'teacherTimeoutMs'> & Partial<Pick<Config, 'teacherModelDeep'>>): TeacherRunner {
+export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode' | 'teacherModel' | 'teacherMaxTurns' | 'teacherTimeoutMs'> & Partial<Pick<Config, 'teacherModelDeep' | 'teacherThinking'>>): TeacherRunner {
   return {
     mode: config.teacherMode,
     model: config.teacherModel,
@@ -113,6 +193,9 @@ export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode'
       const sdk = await import('@anthropic-ai/claude-agent-sdk');
       const lang = await store.userLang(sql, input.userId, input.lang);
       const ctx = toolContext(sql, { ...input, lang });
+      const out = input.blocks ?? new BlockWriter();
+      if (input.blocks) ctx.emitWidget = (w) => out.widget(w);
+      const mapper = new SdkEventMapper(out, toolDescriber(lang));
       const called: string[] = [];
 
       const tools = TEACHER_TOOLS.map((t) =>
@@ -122,7 +205,6 @@ export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode'
           t.shape,
           async (args: unknown) => {
             called.push(t.name);
-            input.onEvent?.({ type: 'tool', name: t.name });
             try {
               const result = await (t.run as (a: unknown, c: ToolContext) => Promise<unknown>)(args, ctx);
               return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
@@ -145,18 +227,22 @@ export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode'
       const onOuterAbort = () => abort.abort();
       input.signal?.addEventListener('abort', onOuterAbort);
 
-      const parts: string[] = [];
-      let streamed = '';
       let failure: string | null = null;
       let turns: number | undefined;
       let costUsd: number | undefined;
       let stderrTail = '';
 
+      const env = childEnv();
+      const session = input.session;
+      // a fixed working directory: the SDK derives the session's project key from it
+      const cwd = path.join(os.tmpdir(), 'tastentier-teacher');
+      await mkdir(cwd, { recursive: true }).catch(() => {});
       try {
         const q = sdk.query({
-          prompt: input.prompt,
+          prompt: sdkPrompt(input.prompt, input.images),
           options: {
-            model: modelFor(config, input.feedbackKind),
+            model: input.model ?? modelFor(config, input.feedbackKind),
+            ...(input.effort ? { effort: input.effort } : {}),
             systemPrompt: teacherSystemPrompt(lang),
             tools: [],
             mcpServers: { [SERVER]: server },
@@ -164,33 +250,27 @@ export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode'
             allowedTools: [`mcp__${SERVER}__*`],
             permissionMode: 'dontAsk',
             settingSources: [],
-            persistSession: false,
+            ...(session
+              ? {
+                  persistSession: true, sessionStore: session.store, sessionStoreFlush: 'eager' as const,
+                  ...(session.resume ? { resume: session.sessionId } : { sessionId: session.sessionId }),
+                }
+              : { persistSession: false }),
+            ...(input.blocks && config.teacherThinking !== false ? { thinking: { type: 'adaptive' as const, display: 'summarized' as const } } : {}),
             maxTurns: input.maxTurns ?? config.teacherMaxTurns,
             includePartialMessages: true,
             abortController: abort,
-            cwd: os.tmpdir(),
-            env: childEnv(),
+            cwd,
+            env,
             stderr: (data: string) => {
               stderrTail = (stderrTail + data).slice(-2000);
             },
           },
         });
         for await (const msg of q) {
-          if (msg.type === 'stream_event') {
-            const ev = msg.event as { type: string; delta?: { type: string; text?: string } };
-            if (msg.parent_tool_use_id === null && ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) {
-              if (streamed === '' && parts.length > 0) input.onEvent?.({ type: 'delta', text: '\n\n' });
-              streamed += ev.delta.text;
-              input.onEvent?.({ type: 'delta', text: ev.delta.text });
-            }
-          } else if (msg.type === 'assistant') {
+          mapper.handle(msg);
+          if (msg.type === 'assistant') {
             if (msg.error) failure = msg.error;
-            const text = (msg.message.content as { type: string; text?: string }[]).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
-            if (text.trim()) {
-              if (!streamed) input.onEvent?.({ type: 'delta', text: (parts.length ? '\n\n' : '') + text });
-              parts.push(text.trim());
-            }
-            streamed = '';
           } else if (msg.type === 'result') {
             turns = msg.num_turns;
             costUsd = msg.total_cost_usd;
@@ -203,16 +283,19 @@ export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode'
       } finally {
         clearTimeout(timer);
         input.signal?.removeEventListener('abort', onOuterAbort);
+        if (session && !session.resume) await removeLocalTranscript(localConfigDir(env), session.sessionId);
       }
 
-      const text = parts.join('\n\n').trim();
+      const sessionId = session ? (mapper.sessionId ?? session.sessionId) : undefined;
+      const text = out.plainText();
       if (timedOut) throw teacherError('timeout');
       if (failure === 'error_max_turns' && text) {
-        return { text: `${text}\n\n${serverText(lang, 'teacherStepLimit')}`, tools: called, turns, costUsd };
+        out.text(serverText(lang, 'teacherStepLimit'));
+        return { text: out.plainText(), tools: called, turns, costUsd, sessionId };
       }
       if (failure) throw teacherError(classifyTeacherFailure(`${failure} ${text} ${stderrTail}`), `${failure} | ${text.slice(0, 300)} | ${stderrTail.slice(-500)}`);
       if (!text) throw teacherError('unavailable', `empty answer | ${stderrTail.slice(-500)}`);
-      return { text, tools: called, turns, costUsd };
+      return { text, tools: called, turns, costUsd, sessionId };
     },
   };
 }

@@ -3,7 +3,7 @@
 // work as usual; Escape or a click outside closes it and the focus returns to the button.
 
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
-import type { ChatEffort, ChatModels } from '../../shared/teacherChat';
+import type { ChatEffort, ChatModelsResponse } from '../../shared/teacherChat';
 import type { Lang, Translate } from '../../shared/i18n/core';
 import type { teacherMsg } from '../pages/Teacher.i18n';
 import { effectiveEffort, effectiveModel, modelDescription, modelLabel } from './models';
@@ -17,7 +17,7 @@ export interface ModelPickerHandle {
   open: () => void;
 }
 
-export const ModelPicker = forwardRef<ModelPickerHandle, { models: ChatModels; choice: ModelChoice; onChange: (c: ModelChoice) => void; t: T; lang: Lang }>(
+export const ModelPicker = forwardRef<ModelPickerHandle, { models: ChatModelsResponse; choice: ModelChoice; onChange: (c: ModelChoice) => void; t: T; lang: Lang }>(
   function ModelPicker({ models, choice, onChange, t, lang }, ref) {
     const [open, setOpen] = useState(false);
     const button = useRef<HTMLButtonElement>(null);

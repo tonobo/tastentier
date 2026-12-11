@@ -2,7 +2,7 @@
 // the upload, and how the model picker reads the server's offer.
 
 import { describe, expect, it } from 'vitest';
-import type { ChatModels } from '../../src/shared/teacherChat';
+import type { ChatModelsResponse } from '../../src/shared/teacherChat';
 import { acceptFiles, encodePlan, fitSize, isImageMime, MAX_ATTACHMENTS, MAX_EDGE, PNG_KEEP_BYTES, QUALITY, renameFor } from '../../src/web/teacher/attachments';
 import { matchCommands } from '../../src/web/teacher/commands';
 import { effectiveEffort, effectiveModel, hasChoice, modelDescription, modelLabel } from '../../src/web/teacher/models';
@@ -73,7 +73,7 @@ describe('attachments: encoding', () => {
   });
 });
 
-const MODELS: ChatModels = {
+const MODELS: ChatModelsResponse = {
   models: [
     { id: 'claude-sonnet', label: 'Sonnet', description: { de: 'Ausgewogen', en: 'Balanced' } },
     { id: 'claude-opus', label: 'Opus', description: { de: 'Am gründlichsten', en: 'Most thorough' } },

@@ -2,6 +2,7 @@
 // replay (after=seq), so the reducer must be idempotent and order-tolerant.
 
 import { describe, expect, it } from 'vitest';
+import { applyBlockEvent } from '../../src/shared/chatBlocks';
 import type { ChatBlock, ChatMessage, RunEvent } from '../../src/shared/teacherChat';
 import {
   applyRunEvent, applyRunEvents, emptyChat, failedRun, hasGap, loadMessages, normalizeMessage, openRuns, registerRun, retryRequest, runningRun, runOf, watchRun,
@@ -207,11 +208,29 @@ describe('applyRunEvent', () => {
     expect(applyRunEvent(s, { seq: 11, runId: 'r1', type: 'text_delta', index: 2, text: 'spät' })).toBe(s);
   });
 
-  it('text arriving for a block it never saw starts that block', () => {
+  it('text for a block it never saw is ignored, like the server ignores it (shared reducer)', () => {
     let s = registerRun(emptyChat(), 'r1', q1);
     s = applyRunEvent(s, { seq: 1, runId: 'r1', type: 'run_started', userMessage: q1 });
     s = applyRunEvent(s, { seq: 2, runId: 'r1', type: 'text_delta', index: 0, text: 'Hallo' });
-    expect(s.runs.r1!.draft).toEqual([{ type: 'text', text: 'Hallo' }]);
+    expect(s.runs.r1!.draft).toEqual([]);
+    expect(s.runs.r1!.lastSeq).toBe(2);
+  });
+
+  it('the draft is exactly what the server stores: the same block reducer (shared/chatBlocks)', () => {
+    const ev = runEvents('r1', q1, a1).slice(0, 9);
+    const s = applyRunEvents(registerRun(emptyChat(), 'r1', q1), ev);
+    const server: ChatBlock[] = [];
+    for (const e of ev) if (e.type !== 'run_started') applyBlockEvent(server, e as never);
+    expect(s.runs.r1!.draft).toEqual(server);
+    expect(s.runs.r1!.draft).toEqual(a1.blocks);
+  });
+
+  it('earlier states are not changed by later events (React compares by reference)', () => {
+    const ev = runEvents('r1', q1, a1);
+    const before = applyRunEvents(registerRun(emptyChat(), 'r1', q1), ev.slice(0, 7));
+    const snapshot = structuredClone(before.runs.r1!.draft);
+    applyRunEvents(before, ev.slice(7, 9));
+    expect(before.runs.r1!.draft).toEqual(snapshot);
   });
 });
 

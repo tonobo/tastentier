@@ -4,6 +4,7 @@
 // wait in `pending` until the gap is filled, and the final `run_done` (which carries the stored answer) wins
 // over whatever was streamed before it.
 
+import { applyBlockEvent, blocksText, type BlockEvent } from '../../shared/chatBlocks';
 import type { ChatBlock, ChatKind, ChatMessage, RunEvent, RunId, RunStatus } from '../../shared/teacherChat';
 
 export interface RunView {
@@ -90,16 +91,16 @@ function insertAnswer(messages: ChatMessage[], answer: ChatMessage, userMessageI
   return [...messages.slice(0, at + 1), answer, ...messages.slice(at + 1)];
 }
 
-const blockText = (blocks: ChatBlock[]) =>
-  blocks
-    .filter((b): b is Extract<ChatBlock, { type: 'text' }> => !!b && b.type === 'text')
-    .map((b) => b.text)
-    .join('\n\n');
-
-function setBlock(draft: ChatBlock[], index: number, block: ChatBlock): ChatBlock[] {
+/**
+ * The draft after a block event – the shared reducer the server uses to build the stored message, so the answer
+ * on screen and the stored one cannot differ. It mutates: the touched block is copied first, earlier states stay
+ * as they were.
+ */
+function draftWith(draft: ChatBlock[], ev: BlockEvent): ChatBlock[] {
   const next = draft.slice();
-  next[index] = block;
-  return next;
+  const b = next[ev.index];
+  if (b) next[ev.index] = { ...b };
+  return applyBlockEvent(next, ev);
 }
 
 /** Apply one event in order (seq checks are done by the caller). */
@@ -120,19 +121,11 @@ function applyInOrder(state: ChatState, run: RunView, e: RunEvent): ChatState {
       break;
     }
     case 'block_start':
-      r = { ...r, status: 'running', draft: setBlock(r.draft, e.index, e.block) };
-      break;
     case 'text_delta':
-    case 'thinking_delta': {
-      const type = e.type === 'text_delta' ? 'text' : 'thinking';
-      const b = r.draft[e.index];
-      const text = (b && b.type === type ? b.text : '') + e.text;
-      r = { ...r, draft: setBlock(r.draft, e.index, { type, text }) };
-      break;
-    }
+    case 'thinking_delta':
     case 'tool_end': {
-      const b = r.draft[e.index];
-      if (b && b.type === 'tool') r = { ...r, draft: setBlock(r.draft, e.index, { ...b, status: e.status, ...(e.summary !== undefined ? { summary: e.summary } : {}) }) };
+      const { seq: _s, runId: _r, ...ev } = e;
+      r = { ...r, ...(e.type === 'block_start' ? { status: 'running' as const } : {}), draft: draftWith(r.draft, ev as BlockEvent) };
       break;
     }
     case 'run_done': {
@@ -144,7 +137,7 @@ function applyInOrder(state: ChatState, run: RunView, e: RunEvent): ChatState {
         const blocks = r.draft.filter(Boolean).map((b) => (b.type === 'tool' && b.status === 'running' ? { ...b, status: 'error' as const } : b));
         if (blocks.length) {
           const partial: ChatMessage = {
-            id: `partial:${run.id}`, threadId: '', role: 'assistant', kind: 'chat', content: blockText(blocks), blocks,
+            id: `partial:${run.id}`, threadId: '', role: 'assistant', kind: 'chat', content: blocksText(blocks), blocks,
             tools: blocks.flatMap((b) => (b.type === 'tool' ? [b.name] : [])), createdAt: new Date().toISOString(),
           };
           messages = insertAnswer(messages, partial, run.userMessageId);

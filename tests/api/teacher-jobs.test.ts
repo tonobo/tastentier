@@ -236,7 +236,7 @@ describe.skipIf(!hasDb)('durable teacher jobs', () => {
     }
   });
 
-  it('the chat answers 409 while a job holds the learner – and a job waits while the chat (of another replica) does', async () => {
+  it('a chat message queues while a job holds the learner and runs right after it – and a job waits while the chat (of another replica) does', async () => {
     const u = user('chatjob');
     await practise(u);
     let open!: () => void;
@@ -245,38 +245,52 @@ describe.skipIf(!hasDb)('durable teacher jobs', () => {
       if (input.jobId) await gate;
       return input.jobId ? writes()(input, sql) : { text: 'Hallo!', tools: [], turns: 1 };
     });
-    const chat = () => post(u, '/teacher/run', { kind: 'chat', message: 'Hallo' });
+    const thread = (await post(u, '/teacher/threads', {})).json().thread;
+    const chat = async () => {
+      const res = await post(u, `/teacher/threads/${thread.id}/messages`, { kind: 'chat', message: 'Hallo' });
+      expect(res.statusCode).toBe(202);
+      return res.json().run.id as string;
+    };
+    const statusOf = async (id: string) => (await get(u, `/teacher/runs/${id}`)).run.status;
     expect((await post(u, '/session/end')).json()).toEqual({ status: 'started' });
     for (let i = 0; i < 50 && !env.app.jobs.locks.holds(u.sub); i++) await sleep(10);
     expect(env.app.jobs.locks.holds(u.sub)).toBe(true);
-    const busy = await chat();
-    expect(busy.statusCode).toBe(409);
-    expect(busy.json()).toMatchObject({ error: 'teacher_busy', message: expect.stringContaining('beschäftigt') });
+    // the job holds the learner: the message is queued, not refused
+    const queued = await chat();
+    await sleep(300);
+    expect(await statusOf(queued)).toBe('queued');
     open();
     await env.app.jobs.idle();
-    expect((await chat()).statusCode).toBe(200);
+    await env.app.chat.idle();
+    expect(await statusOf(queued)).toBe('done');
     expect(env.app.jobs.locks.holds(u.sub)).toBe(false);
 
-    // another replica holds the learner (its chat runs): the chat here is refused, a job here waits
+    // another replica holds the learner (its chat runs): the chat here waits, a job here waits as well
     const sqlB = connect(process.env.DATABASE_URL!, 2);
     const other = new UserLocks(sqlB);
     try {
       const release = (await other.tryAcquire(u.sub))!;
       expect(release).toBeTypeOf('function');
-      expect((await chat()).statusCode).toBe(409);
+      const waiting = await chat();
+      await sleep(300);
+      expect(await statusOf(waiting)).toBe('queued');
       const res = await post(u, '/attempts', { ...playPayload('u4-haenschen', { tempoPct: 60 }), durationMs: 400_000 });
       await env.sql`UPDATE attempts SET created_at = now() + interval '30 minutes' WHERE id = ${res.json().attemptId}`;
       const before = runsOf(u);
       later(55);
       await env.app.jobs.tick();
       expect(runsOf(u)).toBe(before);
-      const [waiting] = await env.sql`SELECT status, attempts FROM teacher_jobs WHERE user_id = ${u.sub} ORDER BY id DESC LIMIT 1`;
-      expect(waiting).toMatchObject({ status: 'retry', attempts: 0 });
+      const [job] = await env.sql`SELECT status, attempts FROM teacher_jobs WHERE user_id = ${u.sub} ORDER BY id DESC LIMIT 1`;
+      expect(job).toMatchObject({ status: 'retry', attempts: 0 });
       expect(await feedbackOf(u)).toHaveLength(1);
       await release();
+      // the queued chat gets the lock first, then the job
+      await env.app.chat.idle();
+      expect(await statusOf(waiting)).toBe('done');
+      expect(runsOf(u)).toBe(before + 1);
       later(57);
       await env.app.jobs.tick();
-      expect(runsOf(u)).toBe(before + 1);
+      expect(runsOf(u)).toBe(before + 2);
       expect((await feedbackOf(u)).map((f) => f.source)).toEqual(['teacher', 'teacher']);
     } finally {
       await other.close();
@@ -284,15 +298,17 @@ describe.skipIf(!hasDb)('durable teacher jobs', () => {
     }
   });
 
-  it('the lock of the chat is released when the run fails or the client goes away', async () => {
+  it('the lock of the chat is released when the run fails or is stopped – a client going away does not stop it', async () => {
     const u = user('chatfail');
     behaviour.set(u.sub, fails('timeout'));
     const res = await post(u, '/teacher/run', { kind: 'chat', message: 'Hallo' });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('event: error');
     expect(env.app.jobs.locks.holds(u.sub)).toBe(false);
+    let aborted = false;
     behaviour.set(u.sub, async (input) => {
       await new Promise<void>((resolve) => input.signal?.addEventListener('abort', () => resolve()));
+      aborted = true;
       throw teacherError('timeout');
     });
     const address = await env.app.listen({ port: 0, host: '127.0.0.1' });
@@ -304,7 +320,16 @@ describe.skipIf(!hasDb)('durable teacher jobs', () => {
     expect(env.app.jobs.locks.holds(u.sub)).toBe(true);
     abort.abort();
     await started;
-    for (let i = 0; i < 500 && env.app.jobs.locks.holds(u.sub); i++) await sleep(10);
+    // the run is detached from the request: it keeps the lock and goes on
+    await sleep(200);
+    expect(aborted).toBe(false);
+    expect(env.app.jobs.locks.holds(u.sub)).toBe(true);
+    const [active] = (await get(u, '/teacher/runs')).runs;
+    expect(active).toMatchObject({ status: 'running' });
+    expect((await post(u, `/teacher/runs/${active.id}/stop`)).statusCode).toBe(200);
+    await env.app.chat.idle();
+    expect(aborted).toBe(true);
     expect(env.app.jobs.locks.holds(u.sub)).toBe(false);
+    expect((await get(u, `/teacher/runs/${active.id}`)).run.status).toBe('stopped');
   });
 });
