@@ -1,4 +1,5 @@
 import { marked } from 'marked';
+import { safeMarkdownHtml } from '../lib/safeMarkdown';
 import { Fragment, useMemo, type ReactNode } from 'react';
 import { formatDate, type Lang } from '../../shared/i18n/core';
 import { CLEAN_RUNS_PER_STEP, LADDER, type PieceProgress } from '../../shared/progress';
@@ -72,12 +73,9 @@ export function Markdown({ text, className }: { text: string; className?: string
   return <div className={`prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-/** Markdown from the model: rendered as text-only markdown with HTML escaped. */
+/** Markdown from the model: HTML escaped, links restricted, no images (lib/safeMarkdown.ts). */
 export function SafeMarkdown({ text, className }: { text: string; className?: string }) {
-  const html = useMemo(() => {
-    const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return marked.parse(escaped, { async: false }) as string;
-  }, [text]);
+  const html = useMemo(() => safeMarkdownHtml(text), [text]);
   return <div className={`prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
