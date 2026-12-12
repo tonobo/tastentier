@@ -339,7 +339,7 @@ describe('Tastentier with the MIDI keyboard emulator', () => {
     expect(hints).toBeGreaterThan(Number(await r.getAttribute('data-hint-limit')));
     expect(await r.getAttribute('data-stars')).toBe('0');
     expect(await r.getAttribute('data-events')).toBe('hintsBlocked');
-    expect(await page.getByTestId('hints-blocked').textContent()).toContain('Tastenmarkierung');
+    expect(await page.getByTestId('hints-blocked').textContent()).toContain('hat die Markierung geholfen');
 
     // with "Tasten markieren" switched off the same notes earn the star
     await openPracticeOptions(page);

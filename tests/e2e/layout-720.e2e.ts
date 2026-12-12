@@ -41,8 +41,14 @@ function inWindow(b: Box, label: string) {
 
 /** Stop, the current note and the hand guidance: all in the window, uncovered, the cursor between bar and dock. */
 async function expectRunLayout(page: Page, guidance: string[]) {
-  // the follow scroll is smooth: let it settle
-  await sleep(900);
+  // the follow scroll is smooth, and slow while the 3D hands render in software: wait until the cursor stands still
+  let last = NaN;
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    const top = (await box(page, '.score-cursor')).top;
+    if (Math.abs(top - last) < 0.5) break;
+    last = top;
+  }
   const stop = await box(page, '[data-testid="stop"]');
   inWindow(stop, 'stop');
   expect(stop.hit, 'stop is not covered').toBe(true);

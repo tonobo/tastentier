@@ -175,7 +175,7 @@ describe('practice page and trainers in English', () => {
     const text = (await result.textContent())!;
     expect(text).toContain('A loop is worthwhile here');
     // one wrong key: once more without a slip before the metronome (the play-mode step stays on offer)
-    expect(text).toMatch(/Almost: one wrong key\. Play it once more without a slip – then with the metronome at \d+%\./);
+    expect(text).toMatch(/Almost: one wrong key\. Play it once more without a wrong key – then with the metronome at \d+%\./);
     expect(text).not.toMatch(GERMAN);
     await expectEnglishPage(page, 'Practice with learn result');
   });
@@ -281,7 +281,7 @@ describe('practice page and trainers in English', () => {
     expect(facts[0]).toBe('Hit rate90%');
     expect(facts[1]).toMatch(/^Reaction time\d+\.\d s$/); // decimal point, not the German comma
     expect(facts[2]).toMatch(/^Streak\d+ \(best \d+\)$/);
-    expect(await page.getByTestId('reading-pairs').textContent()).toMatch(/Mixed up \(wanted ↔ played\).*\(treble\) ↔ /);
+    expect(await page.getByTestId('reading-pairs').textContent()).toMatch(/Mixed up \(wanted ↔ played\).*\(treble clef\) ↔ /);
     expect(await page.getByTestId('reading-again').textContent()).toBe('Another round');
     expect(await summary.getByRole('link', { name: 'Back to today’s plan' }).count()).toBe(1);
     // 90 % right: the next step is reading a new line
