@@ -421,6 +421,9 @@ export function SettingsPage() {
           <p className="muted small">{rich(t('namingNote'))}</p>
         </div>
         <label className="small check-row"><input type="checkbox" checked={s.showHands ?? true} onChange={(e) => void saveSettings({ showHands: e.target.checked })} data-testid="show-hands" /> {t('showHands')}</label>
+        {(s.showHands ?? true) && (
+          <label className="small check-row"><input type="checkbox" checked={s.hands3d ?? true} onChange={(e) => void saveSettings({ hands3d: e.target.checked })} data-testid="hands-3d" /> {t('hands3d')}</label>
+        )}
         {(s.showHands ?? true) && <HandToneSetting />}
         <MascotMotionSetting />
       </section>

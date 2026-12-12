@@ -35,6 +35,7 @@ import { looksMemorized, nowAdvice, practicePresets, resultActions, type ResultA
 import { deriveHandPlan } from '../../shared/engine/handPositions';
 import { handsContext, HandsBar, lineAt, simViews, StartPositionCard, useHandsSim, useLearnHands } from './practiceHands';
 import { handsMsg } from '../components/Hands.i18n';
+import { Hands3DPanel, useHands3dOpen, webglAvailable } from '../hands3d/Hands3DPanel';
 
 type Mode = 'learn' | 'play';
 
@@ -689,6 +690,24 @@ function Practice({ score }: { score: Score }) {
   });
 
   const busy = phase !== 'idle';
+  // the 3D hands (default) take the place of the 2D hands on the keyboard; folded away, switched off, without WebGL
+  // or on a phone lying on its side (no room) the 2D hands are drawn as before
+  const noRoomFor3d = useMedia(SHORT_LANDSCAPE_QUERY);
+  const [hands3dOpen, setHands3dOpen] = useHands3dOpen();
+  const [hands3dFailed, setHands3dFailed] = useState(false);
+  const hands3dPanel = handsOn && (settings.hands3d ?? true) && !noRoomFor3d && !hands3dFailed && (mode === 'learn' || !!sim.state) && handsCtx.hands.length > 0 && webglAvailable();
+  const hands3d = hands3dPanel && hands3dOpen;
+  const learn3d = useMemo(() => ({ index: learnPos.index, running: phase === 'running' && mode === 'learn' }), [learnPos.index, phase, mode]);
+  // wide screens: the panel stands on its own above the keyboard and stays in view during a run (hands3d.css);
+  // phones and tablets: it is part of the keyboard block, which sticks to the bottom there anyway
+  const hands3dAside = useMedia(WIDE_QUERY);
+  const hands3dView = hands3dPanel && (
+    <Hands3DPanel
+      open={hands3dOpen} onOpen={setHands3dOpen} ctx={handsCtx} learn={learn3d} sim={sim.state}
+      beatSeconds={60 / ((score.tempo * (sim.state?.speed ?? 100)) / 100)} tone={settings.handTone ?? 'tone3'}
+      middleC={naming === 'de' ? 'c¹' : 'C4'} onFail={() => setHands3dFailed(true)}
+    />
+  );
   const learnHands = useLearnHands(handsOn && mode === 'learn' ? handsCtx : null, learnPos.index, phase === 'running' && mode === 'learn');
   // phones: no app chrome during a run (styles-phone.css); in landscape one system fills the height
   usePracticeRun(busy);
@@ -1018,17 +1037,21 @@ function Practice({ score }: { score: Score }) {
       )}
 
       <RangeHint pitches={scorePitches} />
+      {hands3dAside && hands3dView}
       <Keyboard
         from={kbRange.from} to={kbRange.to} hints={hints} naming={naming} showNames={showNames}
-        hands={sim.state ? simViews(handsCtx, sim.state) : handsOn && mode === 'learn' ? learnHands : undefined}
+        hands={hands3d ? undefined : sim.state ? simViews(handsCtx, sim.state) : handsOn && mode === 'learn' ? learnHands : undefined}
         pressed={sim.state?.phase === 'press' ? sim.state.sounding : undefined} handsDots={shortLandscape}
         top={(mode === 'learn' || sim.state) && (
+          <>
+          {!hands3dAside && hands3dView}
           <HandsBar
             enabled={handsOn} onToggle={() => void saveSettings({ showHands: !handsOn })}
             line={sim.state ? lineAt(handsCtx, sim.state.index, th, naming, score.keySig) : lineAt(handsCtx, phase === 'running' ? learnPos.index : 0, th, naming, score.keySig)}
             canSimulate={handsOn && phase === 'idle' && selEvents.length > 0} onSimulate={startSim} sim={sim} onSimClose={closeSim}
             onStartCard={phase === 'idle' ? () => setStartCardOpen(true) : undefined} startCardOpen={startCardOpen}
           />
+          </>
         )}
       />
 

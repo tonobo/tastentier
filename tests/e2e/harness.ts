@@ -82,7 +82,7 @@ export interface Notebook {
  * delivers MIDI data to a renderer. The profile therefore starts with that setting granted –
  * the same state a user has after clicking "Allow".
  */
-export async function openNotebook(baseUrl: string, user: { sub: string; name?: string }, opts: { midi?: boolean; viewport?: { width: number; height: number }; colorScheme?: 'light' | 'dark'; auth?: boolean; hasTouch?: boolean; mobile?: boolean; deviceScaleFactor?: number } = {}): Promise<Notebook> {
+export async function openNotebook(baseUrl: string, user: { sub: string; name?: string }, opts: { midi?: boolean; viewport?: { width: number; height: number }; colorScheme?: 'light' | 'dark'; auth?: boolean; hasTouch?: boolean; mobile?: boolean; deviceScaleFactor?: number; webgl?: boolean; reducedMotion?: boolean } = {}): Promise<Notebook> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'tastentier-profile-'));
   mkdirSync(path.join(dir, 'Default'), { recursive: true });
   if (opts.midi !== false) {
@@ -96,9 +96,13 @@ export async function openNotebook(baseUrl: string, user: { sub: string; name?: 
   const context = await chromium.launchPersistentContext(dir, {
     executablePath: CHROMIUM,
     headless: true,
-    args: ['--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--mute-audio'],
+    // WebGL (software-rendered here) is only on for the tests of the 3D hands: everywhere else the page runs as on a
+    // device without 3D support, with the 2D hands, and no test pays for rendering on the CPU
+    args: ['--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--mute-audio',
+      ...(opts.webgl ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-3d-apis'])],
     viewport: opts.viewport ?? { width: 1280, height: 900 },
     colorScheme: opts.colorScheme ?? 'light',
+    ...(opts.reducedMotion ? { reducedMotion: 'reduce' as const } : {}),
     hasTouch: opts.hasTouch ?? opts.mobile ?? false,
     // phone emulation: meta viewport and coarse pointer
     ...(opts.mobile ? { isMobile: true } : {}),

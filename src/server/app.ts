@@ -172,6 +172,7 @@ const settingsSchema = z
     welcomeDone: z.boolean(),
     showHands: z.boolean(),
     handTone: z.enum(HAND_TONES),
+    hands3d: z.boolean(),
   })
   .partial()
   .strict();

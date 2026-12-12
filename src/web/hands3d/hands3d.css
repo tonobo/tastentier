@@ -1,0 +1,33 @@
+/* The 3D hands on the practice page: a dark stage above the on-screen keyboard, foldable. */
+.hands3d { position: relative; margin: 0.5rem 0 0.4rem; }
+.hands3d-fold {
+  display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem; border: 1px solid var(--line, #d8d4c8); border-radius: 999px;
+  background: var(--card, #fff); color: inherit; font: inherit; font-size: 0.8rem; cursor: pointer;
+}
+.hands3d-fold:hover { border-color: var(--brand, #235652); }
+.hands3d-fold .chev { font-size: 0.7rem; opacity: 0.7; }
+.hands3d.open .hands3d-fold {
+  position: absolute; top: 0.45rem; left: 0.5rem; z-index: 2; border-color: rgba(255, 255, 255, 0.22); background: rgba(22, 24, 28, 0.72); color: #f1efe8;
+}
+.hands3d.open .hands3d-fold:hover { border-color: rgba(255, 255, 255, 0.6); }
+/* the height never pushes the music off a notebook screen: a share of the viewport, capped */
+.hands3d-stage { height: clamp(150px, 27vh, 270px); border-radius: 12px; overflow: hidden; background: #16181c; }
+.hands3d-stage canvas { display: block; width: 100%; height: 100%; }
+@media (max-width: 700px) {
+  .hands3d-stage { height: clamp(130px, 21vh, 180px); border-radius: 10px; }
+  .hands3d { margin: 0.35rem 0 0.3rem; }
+}
+/* a short landscape screen (a phone on its side) has no room: the page draws the 2D dots there */
+
+/* The open panel stays in view while the learner plays. Wide screens: it stands on its own above the on-screen
+   keyboard and sticks to the bottom of the window during a run or a demonstration; the music's cursor keeps clear
+   of it (ScoreView). Phones and tablets: it is part of the keyboard block, which sticks there anyway. */
+.keyboard-wrap > .hands3d { align-self: stretch; width: 100%; }
+@media (min-width: 1181px) and (min-height: 501px) {
+  html[data-practice-run] .practice > .hands3d.open { position: sticky; bottom: 0.4rem; z-index: 6; box-shadow: 0 -0.6rem 0.8rem -0.4rem var(--bg, #f6f3ee); }
+  html[data-practice-run] .practice:has(> .hands3d.open) .score-view { --score-follow-bottom: 330; }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .practice:has(.hands3d.open) .score-view { --score-follow-bottom: 290; }
+  .practice:has(> .keyboard-wrap:is([data-midi='false'], [data-show='true']) .hands3d.open) .score-view { --score-follow-bottom: 420; }
+}

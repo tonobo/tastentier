@@ -47,13 +47,15 @@ export interface Settings {
   showHands: boolean;
   /** skin tone of the drawn hands (shared/handTones.ts) */
   handTone: HandTone;
+  /** the hands are shown in 3D above their own keyboard (web/hands3d); off or without WebGL: the 2D hands */
+  hands3d: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   language: null, naming: 'de', dailyMinutes: 20, weeklyGoal: 5, latencyMs: 0, calibratedAt: null, output: 'audio', midiOutChannel: 1,
   metronomeVolume: 0.7, bossId: null, autoWeekly: true, autoReview: true, goals: '', name: '',
   instrumentLow: 21, instrumentHigh: 108, velocityMode: 'auto', velocityDetected: null, pedalMode: 'auto', mascotMotion: 'full', welcomeDone: false,
-  showHands: true, handTone: 'tone3',
+  showHands: true, handTone: 'tone3', hands3d: true,
 };
 
 export function mergeSettings(stored: unknown): Settings {
