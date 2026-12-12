@@ -50,7 +50,7 @@ export interface AppDeps {
 /**
  * Security headers of every answer (SPA and API). The app loads nothing from other origins: scripts, styles and
  * fonts are bundled (VexFlow's music font arrives as a data: URL), images are its own, data: and blob: (previews
- * of attachments) plus YouTube thumbnails. Inline styles stay allowed: React and VexFlow set style attributes.
+ * of attachments) plus YouTube thumbnails; the only frame is the no-cookie YouTube player a video card embeds on request. Inline styles stay allowed: React and VexFlow set style attributes.
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -63,6 +63,7 @@ export const CONTENT_SECURITY_POLICY = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
+  "frame-src https://www.youtube-nocookie.com",
   "frame-ancestors 'none'",
 ].join('; ');
 
