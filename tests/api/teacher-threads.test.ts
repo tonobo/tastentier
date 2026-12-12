@@ -515,7 +515,7 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
       { route: '', page: 'practice', data: {} },
       { route: '/ueben/x', page: '<script>', data: {} },
       { route: '/ueben/x', page: 'practice', data: 'nope' },
-      { route: 'x'.repeat(201), page: 'practice', data: {} },
+      { route: 'x'.repeat(2001), page: 'practice', data: {} },
       { page: 'practice', data: {} },
     ]) {
       const res = await post({ kind: 'chat', message: 'Hallo', context });

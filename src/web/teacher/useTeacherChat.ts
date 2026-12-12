@@ -34,6 +34,11 @@ export interface TeacherChat {
   send: (kind: ChatKind, message?: string, attachmentIds?: string[], context?: PageContext) => Promise<boolean>;
   /** what the server offers to choose from (null: no choice) */
   models: ChatModelsResponse | null;
+  /**
+   * Look again at what the server has (the chat lives as long as the app is open): the list of chats, and the open
+   * chat when it changed elsewhere – a message from another device, a run that started there.
+   */
+  resync: () => Promise<void>;
   /** model and effort for the next message of the open chat */
   choice: ModelChoice;
   setChoice: (c: ModelChoice) => Promise<void>;
@@ -83,6 +88,8 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
   const currentRef = useRef<ThreadId | null>(null);
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
+  /** the first load is through (resync has something to compare with) */
+  const readyRef = useRef(false);
   const onRunDone = useRef(opts.onRunDone);
   onRunDone.current = opts.onRunDone;
 
@@ -187,6 +194,7 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
         const want = remembered();
         const pick = list.find((t) => t.id === want) ?? live[0] ?? null;
         await open(pick?.id ?? null);
+        readyRef.current = true;
       })
       .catch(() => {
         if (!alive) return;
@@ -249,6 +257,31 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
     [sendNow],
   );
 
+  const resync = useCallback(async () => {
+    const tr = transportRef.current;
+    if (!tr || !readyRef.current) return;
+    const quiet = () => inFlight.current === 0 && openRuns(chatRef.current).length === 0;
+    const before = threadsRef.current;
+    const list = await refreshThreads();
+    const id = currentRef.current;
+    if (!id || !quiet()) return;
+    const was = before.find((t) => t.id === id);
+    const now = list.find((t) => t.id === id);
+    // nothing new in the open chat: leave it alone
+    if (!now || (was && was.updatedAt === now.updatedAt && !now.activeRunId)) return;
+    try {
+      const { messages, runIds } = await tr.open(id);
+      if (currentRef.current !== id || !quiet()) return;
+      update((s) => loadMessages(s, messages));
+      for (const runId of runIds) {
+        update((s) => watchRun(s, runId));
+        follow(runId);
+      }
+    } catch {
+      /* the chat stays as it was */
+    }
+  }, [follow, refreshThreads, update]);
+
   const stop = useCallback(async (runId?: RunId) => {
     const tr = transportRef.current;
     const target = runId ?? openRuns(chatRef.current).find((r) => r.status === 'running')?.id ?? openRuns(chatRef.current)[0]?.id;
@@ -301,6 +334,6 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
 
   return {
     mode, threads, currentId, current, chat, loadingMessages, sending, sendError,
-    send, models, choice, setChoice, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
+    send, resync, models, choice, setChoice, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
   };
 }

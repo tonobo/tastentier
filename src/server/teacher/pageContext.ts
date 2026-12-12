@@ -11,15 +11,16 @@ const MAX_STRING = 200;
 const MAX_ENTRIES = 24;
 const MAX_DEPTH = 3;
 
-export const pageContextSchema = z.object({
-  route: z.string().trim().min(1).max(200),
-  page: z.string().trim().min(1).max(40).regex(/^[a-z][a-z0-9_-]*$/i),
-  data: z.record(z.string(), z.unknown()).default({}),
-});
-
 function clip(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
+
+export const pageContextSchema = z.object({
+  // a long path is cut, not refused: a message must not fail because of where it was written
+  route: z.string().trim().min(1).max(2000).transform((r) => clip(r, MAX_STRING)),
+  page: z.string().trim().min(1).max(40).regex(/^[a-z][a-z0-9_-]*$/i),
+  data: z.record(z.string(), z.unknown()).default({}),
+});
 
 /** A plain JSON copy with short strings, few entries and little depth; functions and the like are dropped. */
 function tidy(v: unknown, depth: number): unknown {

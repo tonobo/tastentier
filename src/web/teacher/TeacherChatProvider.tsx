@@ -57,6 +57,8 @@ export function TeacherChatProvider({ children }: { children: ReactNode }) {
     },
   });
   const active = openRuns(chat.chat).length > 0 || chat.sending;
+  const resync = useRef(chat.resync);
+  resync.current = chat.resync;
 
   const onRunDone = useCallback((fn: () => void) => {
     listeners.current.add(fn);
@@ -68,6 +70,8 @@ export function TeacherChatProvider({ children }: { children: ReactNode }) {
   const registerViewer = useCallback(() => {
     viewers.current += 1;
     setUnseen(false);
+    // the chat comes on screen: what was written elsewhere since (another device) shows up
+    if (viewers.current === 1) void resync.current();
     return () => {
       viewers.current -= 1;
     };

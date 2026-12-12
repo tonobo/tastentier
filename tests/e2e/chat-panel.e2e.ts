@@ -205,6 +205,95 @@ describe('floating chat panel', () => {
     await page.keyboard.press('Escape');
   });
 
+  it('a message written elsewhere (another device) is there when the chat comes on screen again', async () => {
+    const page = nb.page;
+    // the app stays open on Today; the open chat gets a message through the API, as from a second device
+    await page.getByTestId('chat-launcher').click();
+    await panel(page).waitFor();
+    await waitAttr(page, 'messages', 'data-loading', (v) => v === 'false');
+    const threadId = (await panel(page).getByTestId('messages').getAttribute('data-thread'))!;
+    expect(threadId).not.toBe('');
+    const before = await answers(page).count();
+    await page.keyboard.press('Escape');
+    await panel(page).waitFor({ state: 'detached' });
+    const r = await page.request.post(`${server.url}/api/teacher/threads/${threadId}/messages`, { data: { kind: 'chat', message: 'Vom Handy geschrieben' } });
+    expect(r.ok()).toBe(true);
+    await page.getByTestId('chat-launcher').click();
+    await panel(page).waitFor();
+    await panel(page).locator('.msg.user', { hasText: 'Vom Handy geschrieben' }).waitFor();
+    // and its answer (the run is followed, or already stored)
+    await expect.poll(() => answers(page).count(), { timeout: 30_000 }).toBe(before + 1);
+    await idle(page);
+    expect(await panel(page).locator('.msg.user', { hasText: 'Vom Handy geschrieben' }).count()).toBe(1);
+    await page.keyboard.press('Escape');
+  });
+
+  it('the mascot never lies on the on-screen keyboard: phone (also during "Show me"), landscape, a narrow window', async () => {
+    const phone = await openNotebook(server.url, { sub: `e2e-panel-keys-${randomUUID()}`, name: 'Keys' }, { midi: false, viewport: { width: 390, height: 844 }, mobile: true });
+    try {
+      const page = phone.page;
+      expect((await page.request.get(`${server.url}/api/state`)).ok()).toBe(true);
+      /** the mascot button and the keyboard block (hands line, keys) do not overlap; the button is on screen */
+      const clear = async (what: string) => {
+        await expect.poll(async () => page.evaluate(() => {
+          const l = document.querySelector<HTMLElement>('[data-testid="chat-launcher"]')!;
+          if (getComputedStyle(l).visibility === 'hidden' || getComputedStyle(l).display === 'none') return 'hidden';
+          const a = l.getBoundingClientRect();
+          if (a.top < 0 || a.right > innerWidth + 1) return 'off screen';
+          for (const k of document.querySelectorAll('[data-testid="keyboard-wrap"]')) {
+            const b = k.getBoundingClientRect();
+            if (b.width && b.height && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) return 'on the keyboard';
+          }
+          return 'clear';
+        }), { message: what, timeout: 5000 }).toBe('clear');
+      };
+      /** a tap in the middle of an element reaches it (nothing lies on top) */
+      const reachable = (testId: string) => page.evaluate((id) => {
+        const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+        const b = el.getBoundingClientRect();
+        const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return !!top && (top === el || el.contains(top));
+      }, testId);
+
+      await page.goto(`${server.url}/ueben/u1-c-finden`);
+      await page.getByTestId('practice').waitFor();
+      await page.getByTestId('hand-R').waitFor();
+      await clear('phone, before a run');
+      expect(await reachable('simulate')).toBe(true);
+      // "Show me": the transport takes the line above the keys – every button of it stays free
+      await page.getByTestId('simulate').click();
+      await page.getByTestId('sim').waitFor();
+      await clear('phone, during the simulation');
+      for (const id of ['sim-prev', 'sim-play', 'sim-next', 'sim-close']) expect(await reachable(id), id).toBe(true);
+      await page.getByTestId('sim-close').click();
+      await waitAttr(page, 'practice', 'data-phase', (v) => v === 'idle');
+      // a learn run: the mascot is a small dot, and still not on the keys
+      await page.getByTestId('start').click();
+      await waitAttr(page, 'practice', 'data-phase', (v) => v === 'running');
+      await clear('phone, during a learn run');
+      await page.getByTestId('stop').click();
+      await waitAttr(page, 'practice', 'data-phase', (v) => v === 'idle');
+
+      // landscape: the keys are docked at the bottom, the controls a rail on the right
+      await page.setViewportSize({ width: 844, height: 390 });
+      await waitAttr(page, 'hands-layer', 'data-mode', (v) => v === 'dots');
+      await clear('landscape');
+
+      // a narrow desktop window: the keyboard scrolls into the corner – the mascot sits on top of it, and goes back
+      await page.setViewportSize({ width: 1000, height: 700 });
+      await page.getByTestId('keyboard-wrap').scrollIntoViewIfNeeded();
+      await page.evaluate(() => {
+        const k = document.querySelector('[data-testid="keyboard-wrap"]')!.getBoundingClientRect();
+        window.scrollBy(0, k.bottom - innerHeight + 10);
+      });
+      await clear('narrow window, keyboard in the corner');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await clear('narrow window, top of the page');
+    } finally {
+      await phone.close();
+    }
+  });
+
   it('phone: the mascot above the tab bar, the panel a full-screen sheet; sending works', async () => {
     const phone = await openNotebook(server.url, { sub: `e2e-panel-phone-${randomUUID()}`, name: 'Phone' }, { midi: false, viewport: { width: 390, height: 844 }, mobile: true });
     try {
@@ -214,6 +303,15 @@ describe('floating chat panel', () => {
       await page.getByTestId('practice').waitFor();
       const launcher = page.getByTestId('chat-launcher');
       await launcher.waitFor();
+      // it moves on top of the on-screen keyboard above the dock (a short glide): wait until it stands clear of it
+      const kb = page.locator('.practice > .keyboard-wrap');
+      if (await kb.count()) {
+        await expect.poll(async () => {
+          const b = (await launcher.boundingBox())!;
+          return b.y + b.height <= (await kb.boundingBox())!.y;
+        }).toBe(true);
+        await page.waitForTimeout(200);
+      }
       const lb = (await launcher.boundingBox())!;
       const tabbar = (await page.locator('.tabbar').boundingBox())!;
       const dock = (await page.locator('.practice .controls').boundingBox())!;
@@ -222,7 +320,6 @@ describe('floating chat panel', () => {
       expect(lb.y + lb.height).toBeLessThanOrEqual(dock.y + 1);
       expect(lb.x + lb.width).toBeLessThanOrEqual(390);
       // and clear of the on-screen keyboard above the dock
-      const kb = page.locator('.practice > .keyboard-wrap');
       if (await kb.count()) expect(lb.y + lb.height).toBeLessThanOrEqual((await kb.boundingBox())!.y + 1);
       expect(lb.height).toBeGreaterThanOrEqual(44);
       await shot(page, 'phone-launcher.png');

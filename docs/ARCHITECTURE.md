@@ -627,7 +627,11 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
   panel (`ChatPanel.tsx`: the Tastentier bottom right on every page but `/lehrer`, a panel on wide screens, a sheet
   on phones) show the same threads and runs, so a run goes on when the panel closes; the mascot thinks while a run
   works and wears a dot when an answer came in unseen. Pages publish their context with `usePublishPageContext`
-  (`pageContext.ts`); the panel shows it as a chip the learner can remove.
+  (`pageContext.ts`); the panel shows it as a chip the learner can remove. The chat lives as long as the app is
+  open, so it looks at the server again whenever it comes on screen (`resync`: a message from another device, a run
+  started there). The mascot button never lies on an on-screen keyboard: anything marked `data-launcher-avoid`
+  (`Keyboard.tsx`) that takes its corner – the keys docked at the bottom on phones, the keyboard scrolled into the
+  corner of a narrow window – makes it sit on top of it (`launcherClearance.ts`, measured in `ChatPanel.tsx`).
 - **Old endpoints**: `POST /teacher/run` queues on the most recent thread and streams the run in the old event
   format (`start`, `delta`, `tool`, `done`, `error`); `GET /teacher/messages` shows the most recent thread.
 - **Stub**: `TEACHER_STUB=1` drives the whole flow (thinking, two tool cards, keyboard and practice widgets, streamed

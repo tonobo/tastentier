@@ -17,6 +17,12 @@ describe('sanitizePageContext', () => {
     expect(() => sanitizePageContext({ route: '/x', page: 'practice', data: [] as never })).toThrow();
   });
 
+  it('cuts a long route instead of refusing the message', () => {
+    const out = sanitizePageContext({ route: `/ueben/${'x'.repeat(600)}`, page: 'practice', data: {} });
+    expect(out.route.length).toBe(200);
+    expect(() => sanitizePageContext({ route: 'x'.repeat(3000), page: 'practice', data: {} })).toThrow();
+  });
+
   it('cuts long strings, long lists, deep nesting and odd numbers', () => {
     const out = sanitizePageContext({
       route: '/x', page: 'practice',

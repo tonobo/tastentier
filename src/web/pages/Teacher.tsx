@@ -77,7 +77,8 @@ export function TeacherPage() {
   // the same chat as the floating panel: threads and runs go on across pages
   const shared = useSharedTeacherChat();
   const { chat } = shared;
-  useEffect(() => shared.onRunDone(loadNotes), [shared, loadNotes]);
+  const { onRunDone } = shared;
+  useEffect(() => onRunDone(loadNotes), [onRunDone, loadNotes]);
   useChatViewer(true);
   const busy = openRuns(chat.chat).length > 0 || chat.sending;
   const threadsMode = chat.mode === 'threads';

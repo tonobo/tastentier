@@ -18,6 +18,7 @@ import '../pages/teacher.css';
 import { useApp } from '../state';
 import { ChatConversation, type ChatConversationHandle } from './ChatConversation';
 import { contextKey, contextLabel, contextMsg, routeContext, usePageContext } from './pageContext';
+import { launcherLift } from './launcherClearance';
 import { useChatViewer, useSharedTeacherChat } from './TeacherChatProvider';
 import { threadTitle } from './ThreadList';
 import './chatPanel.css';
@@ -178,6 +179,80 @@ function Panel({ onClose }: { onClose: (focusLauncher: boolean) => void }) {
   );
 }
 
+/**
+ * The mascot button never lies on an on-screen keyboard (or anything else marked `data-launcher-avoid`): where its
+ * corner is taken – the keys docked at the bottom on phones, the keyboard scrolled into the corner on a narrow
+ * window – it moves up and sits on top of it. Without room there it steps aside (the Teacher tab still leads to the chat).
+ */
+function useLauncherClearance(ref: React.RefObject<HTMLButtonElement | null>, on: boolean): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !on) return;
+    let raf = 0;
+    let timer = 0;
+    const measure = () => {
+      raf = 0;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none') return;
+      // the corner the styles give it, without the lift
+      const right = document.documentElement.clientWidth - parseFloat(cs.right);
+      const bottom = document.documentElement.clientHeight - parseFloat(cs.bottom);
+      const base = { left: right - parseFloat(cs.width), right, top: bottom - parseFloat(cs.height), bottom };
+      if (![base.left, base.top].every(Number.isFinite)) return;
+      const obstacles = Array.from(document.querySelectorAll<HTMLElement>('[data-launcher-avoid]'), (o) => o.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+      const { lift, fits } = launcherLift(base, obstacles);
+      const value = `${lift}px`;
+      if (el.style.getPropertyValue('--launcher-lift') !== value) el.style.setProperty('--launcher-lift', value);
+      if (el.dataset.crowded !== String(!fits)) el.dataset.crowded = String(!fits);
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    // layout that settles a moment later (the bars of the page slide away when a run starts)
+    const scheduleTwice = () => {
+      schedule();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(schedule, 280);
+    };
+    const resize = new ResizeObserver(scheduleTwice);
+    const watched = new Set<Element>();
+    const watch = () => {
+      for (const o of document.querySelectorAll('[data-launcher-avoid]')) {
+        if (watched.has(o)) continue;
+        watched.add(o);
+        resize.observe(o);
+      }
+      for (const o of watched) {
+        if (o.isConnected) continue;
+        watched.delete(o);
+        resize.unobserve(o);
+      }
+      scheduleTwice();
+    };
+    const main = document.getElementById('main');
+    if (main) resize.observe(main);
+    const dom = new MutationObserver(watch);
+    dom.observe(document.body, { childList: true, subtree: true });
+    // the page says "a run is on" / "focus view" on <html>
+    const root = new MutationObserver(scheduleTwice);
+    root.observe(document.documentElement, { attributes: true });
+    window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    window.addEventListener('resize', scheduleTwice);
+    el.addEventListener('transitionend', schedule);
+    watch();
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+      resize.disconnect();
+      dom.disconnect();
+      root.disconnect();
+      window.removeEventListener('scroll', schedule, { capture: true });
+      window.removeEventListener('resize', scheduleTwice);
+      el.removeEventListener('transitionend', schedule);
+    };
+  }, [ref, on]);
+}
+
 /** The mascot button and, when open, the panel. Mounted once in the shell. */
 export function ChatDock() {
   const shared = useSharedTeacherChat();
@@ -193,6 +268,7 @@ export function ChatDock() {
     setPanelOpen(false);
     if (focusLauncher) requestAnimationFrame(() => launcher.current?.focus());
   };
+  useLauncherClearance(launcher, !onTeacherPage && !panelOpen);
   if (onTeacherPage) return null;
   const status = active ? 'thinking' : unseen ? 'unseen' : 'idle';
   return (

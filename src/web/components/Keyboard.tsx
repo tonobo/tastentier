@@ -61,7 +61,7 @@ export function Keyboard({ autoHide = true, ...props }: Props) {
     }
   };
   return (
-    <div className="keyboard-wrap" data-testid="keyboard-wrap" data-midi={String(connected)} data-show={String(show)}>
+    <div className="keyboard-wrap" data-testid="keyboard-wrap" data-midi={String(connected)} data-show={String(show)} data-launcher-avoid="">
       {props.top}
       {connected && (
         <button type="button" className="btn tiny kb-toggle" onClick={toggle} aria-expanded={show} data-testid="keyboard-toggle">
