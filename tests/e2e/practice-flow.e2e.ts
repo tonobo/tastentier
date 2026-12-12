@@ -17,9 +17,9 @@ let nb: Notebook;
 const scoreReady = (page: Notebook['page']) => page.locator('[data-testid="score-view"][data-rendered="true"]').first().waitFor();
 
 /** A learn run of the whole piece, without mistakes, as fast as the app follows. */
-async function learnRun(page: Notebook['page'], scoreId: string) {
+async function learnRun(page: Notebook['page'], scoreId: string, opts: { start?: boolean } = {}) {
   const events = buildEvents(getScore(scoreId)!);
-  await page.getByTestId('start').click();
+  if (opts.start !== false) await page.getByTestId('start').click();
   await waitAttr(page, 'practice', 'data-phase', (v) => v === 'running');
   for (let i = 0; i < events.length; i++) {
     for (const n of events[i].notes) emu.noteOn(n.pitch, 70);
@@ -156,6 +156,37 @@ describe('practice flow', () => {
     await sleep(7000);
     expect(await count()).toBe(before + 2);
     expect(nb.cspViolations).toEqual([]);
+  });
+
+  it('"Repeat" in learn mode: a finished run starts the next one, leaving the page in the pause starts nothing', async () => {
+    const page = nb.page;
+    const scoreId = 'u1-finger-rechts';
+    const count = async () => ((await (await page.request.get(`${server.url}/api/attempts?scoreId=${scoreId}&limit=200`)).json()).attempts as unknown[]).length;
+    const before = await count();
+    await page.goto(`${server.url}/ueben/${scoreId}?modus=lern`);
+    await scoreReady(page);
+    await openPracticeOptions(page);
+    await page.getByTestId('toggle-repeat').check();
+    await page.getByTestId('controls-more').click();
+    await learnRun(page, scoreId);
+    // the next learn run starts by itself, from the first grip
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'running');
+    expect(await page.getByTestId('learn-progress').getAttribute('data-index')).toBe('0');
+    await learnRun(page, scoreId, { start: false });
+    expect(await count()).toBe(before + 2);
+    // leave in the pause before the third run
+    await page.locator('.topnav a[href="/stuecke"]').click();
+    await page.waitForURL(/\/stuecke$/);
+    await sleep(2500);
+    // a run started behind the learner's back would take these notes and record them
+    for (const ev of buildEvents(getScore(scoreId)!)) {
+      for (const n of ev.notes) emu.noteOn(n.pitch, 70);
+      await sleep(120);
+      for (const n of ev.notes) emu.noteOff(n.pitch);
+      await sleep(60);
+    }
+    await sleep(1500);
+    expect(await count()).toBe(before + 2);
   });
 
   it('phones show the sentence above the music, not in the dock', async () => {

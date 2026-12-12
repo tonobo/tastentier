@@ -235,6 +235,15 @@ function Practice({ score }: { score: Score }) {
     window.clearTimeout(repeatTimerRef.current);
     repeatTimerRef.current = 0;
   };
+  /** After a completed run (learn or play) and its upload: the next pass, if "Repeat" is still on and the page still open. */
+  const scheduleRepeat = useCallback(() => {
+    if (!mountedRef.current || !repeatRef.current) return;
+    window.clearTimeout(repeatTimerRef.current);
+    repeatTimerRef.current = window.setTimeout(() => {
+      repeatTimerRef.current = 0;
+      if (mountedRef.current && repeatRef.current && !runRef.current) startRef.current();
+    }, 900);
+  }, []);
   // aids are recorded with every attempt: note names count as used when they were visible at any time during the run
   const showNamesRef = useRef(showNames);
   showNamesRef.current = showNames;
@@ -385,7 +394,8 @@ function Practice({ score }: { score: Score }) {
       const aids: AttemptAids = { noteNames: namesUsedRef.current, keyHighlight: keyHelpUsed, metronome: false, hintsShown: hinted.size, hintDelayMs: keyHelpUsed ? delay : null };
       const local: LocalResult = { mode: 'learn', learn: { ...r, finished }, tempoPct: 100, full: isFull, aids, hintEvents: [...hinted] };
       setResult(local);
-      void submit(local, raw, performance.now() - t0);
+      // "Repeat" in learn mode: a finished run starts the next one (a cancelled one does not)
+      void submit(local, raw, performance.now() - t0).then(() => finished && scheduleRepeat());
     };
 
     const off = bus.subscribe((e) => {
@@ -437,7 +447,7 @@ function Practice({ score }: { score: Score }) {
     });
     runRef.current = { stop: (doSubmit) => (doSubmit ? finish(false) : (off(), window.clearTimeout(wrongTimer), window.clearTimeout(hintTimer), (runRef.current = null))) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [score, sel, isFull, submit, toast, guidance.keyHintDelayMs, t]);
+  }, [score, sel, isFull, submit, scheduleRepeat, toast, guidance.keyHintDelayMs, t]);
 
   const keyHelpRef = useRef(keyHelp);
   keyHelpRef.current = keyHelp;
@@ -576,18 +586,11 @@ function Practice({ score }: { score: Score }) {
       };
       setMarks(marksFromPlay(play));
       setResult(local);
-      void submit(local, raw, performance.now() - (startPerf - lead * beatMs)).then(() => {
-        if (!mountedRef.current || !repeatRef.current) return;
-        clearRepeatTimer();
-        repeatTimerRef.current = window.setTimeout(() => {
-          repeatTimerRef.current = 0;
-          if (mountedRef.current && repeatRef.current && !runRef.current) startRef.current();
-        }, 900);
-      });
+      void submit(local, raw, performance.now() - (startPerf - lead * beatMs)).then(scheduleRepeat);
     };
     runRef.current = { stop: () => finish(false) };
     raf = requestAnimationFrame(frame);
-  }, [score, sel, from, to, beatMs, bpm, tempoPct, metronome, settings.latencyMs, settings.pedalMode, isFull, submit, toast, t]);
+  }, [score, sel, from, to, beatMs, bpm, tempoPct, metronome, settings.latencyMs, settings.pedalMode, isFull, submit, scheduleRepeat, toast, t]);
 
   // ------------------------------------------------------------ demo and replay
   const [demoClock, setDemoClock] = useState<{ startPerf: number; beatMs: number; origin: number } | null>(null);

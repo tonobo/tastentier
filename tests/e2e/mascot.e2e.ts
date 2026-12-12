@@ -59,7 +59,11 @@ describe('the animated mascot', () => {
     await page.getByTestId('today-mascot').waitFor();
     await recordMoves(nb, '[data-testid="today-mascot"]');
     // first visit of the day: the signature greeting (fireworks at the turn of the year)
-    await page.waitForFunction('window.__moves.includes("wave") || window.__moves.includes("fireworks")');
+    // predicates as functions, not strings: a string is eval'd in the page, which the app's CSP forbids
+    await page.waitForFunction(() => {
+      const m = (window as unknown as { __moves: string[] }).__moves;
+      return m.includes('wave') || m.includes('fireworks');
+    });
     expect(await page.getByTestId('today-mascot').getAttribute('data-motion')).toBe('full');
     // petting: a little reaction with a speech bubble
     await sleep(2000);
@@ -139,9 +143,10 @@ describe('the animated mascot', () => {
         expect(overlaps(boxes.companion, boxes.actions)).toBe(false);
         expect(overlaps(boxes.companion, boxes.score)).toBe(false);
       }
-      await page.waitForFunction(
-        'window.__moves.some((m) => m !== "idle" && m !== "tailMetronome") && window.__moves[window.__moves.length - 1] === "idle"', undefined, { timeout: 15_000 },
-      );
+      await page.waitForFunction(() => {
+        const m = (window as unknown as { __moves: string[] }).__moves;
+        return m.some((x) => x !== 'idle' && x !== 'tailMetronome') && m[m.length - 1] === 'idle';
+      }, undefined, { timeout: 15_000 });
       seen = await moves(nb);
       all = [...all, ...seen];
       // during the attempt only the calm tail metronome ran; the reaction came afterwards
