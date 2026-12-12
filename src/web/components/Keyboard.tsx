@@ -4,6 +4,7 @@ import { instrumentRange } from '../../shared/settings';
 import { resumeAudio } from '../audio/output';
 import { bus } from '../midi/bus';
 import { KEY_LABELS, keyboardBase, onKeyboardBase } from '../midi/computerKeyboard';
+import { isThrough } from '../midi/ports';
 import { useMidi } from '../midi/provider';
 import { useT } from '../i18n';
 import { useApp } from '../state';
@@ -51,6 +52,8 @@ export function Keyboard({ autoHide = true, ...props }: Props) {
   const [show, setShow] = useState(readShow);
   const t = useT(keyboardMsg);
   const connected = autoHide && midi.activeInputs.length > 0;
+  // computer-key letters only help without an instrument: with a real MIDI input they are just noise on the keys
+  const instrument = midi.activeInputs.some((p) => !isThrough(p.name));
   const toggle = () => {
     const next = !show;
     setShow(next);
@@ -68,7 +71,7 @@ export function Keyboard({ autoHide = true, ...props }: Props) {
           {t(show ? 'hide' : 'show')}
         </button>
       )}
-      <PianoKeys {...props} />
+      <PianoKeys {...props} showComputerKeys={props.showComputerKeys ?? !instrument} />
     </div>
   );
 }
