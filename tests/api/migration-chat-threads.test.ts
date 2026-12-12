@@ -72,7 +72,8 @@ describe.skipIf(!hasDb)('migrations 010/011 on a database with real data', () =>
   });
 
   it('applies 010, 011 and 012 once, changes no learner data and keeps every old message as it was', async () => {
-    expect(await migrate(sql)).toEqual(['010_chat_threads.sql', '011_teacher_changes.sql', '012_chat_page_context.sql']);
+    // later migrations (013 …) may follow; they are covered by their own tests
+    expect((await migrate(sql)).slice(0, 3)).toEqual(['010_chat_threads.sql', '011_teacher_changes.sql', '012_chat_page_context.sql']);
     expect(await migrate(sql)).toEqual([]);
     expect(await snapshot(OLD_TABLES)).toEqual(before);
     const after = await sql`SELECT id, user_id, role, kind, content, tools, created_at FROM chat_messages ORDER BY id`;

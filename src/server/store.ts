@@ -25,9 +25,10 @@ import { RHYTHM_LEVELS, RHYTHM_RUNS_TO_ADVANCE, generateRhythm, rhythmSignature 
 import { generateSightread, type SightreadParams } from '../shared/sightread.js';
 import { computeStreak, type StreakInfo } from '../shared/streak.js';
 import { insertAttemptNotes, insertAttemptPedals, noteRowsFromLearn, noteRowsFromPlay, pedalRowsFromPlay, recentPerformance, type AttemptNoteRow, type AttemptPedalRow } from './attemptStats.js';
-import { tx, type Sql } from './db.js';
+import { inTx, tx, type Sql } from './db.js';
 import { httpError } from './errors.js';
 import { serverText } from './messages.js';
+import { APP_TIME_ZONE } from './timeZone.js';
 
 // per-note attempt data and the typed queries over it (problem measures, timing per hand, error classes …)
 export * from './attemptStats.js';
@@ -85,6 +86,15 @@ export async function updateSettings(sql: Sql, userId: string, patch: Partial<Se
 
 async function patchStats(sql: Sql, userId: string, patch: Partial<UserStats>): Promise<void> {
   await sql`UPDATE users SET stats = stats || ${J(sql, patch)} WHERE id = ${userId}`;
+}
+
+/**
+ * Serialise the recordings of one learner. Attempts and drills take this row lock first in their transaction, so
+ * two of them never interleave their read-modify-write of `users.stats` and the plan, and never deadlock on the
+ * rows they share (practice day, plan, user). NO KEY UPDATE: inserts that reference the user are not blocked.
+ */
+async function lockUser(sql: Sql, userId: string): Promise<void> {
+  await sql`SELECT 1 FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
 }
 
 // ------------------------------------------------------------------ scores
@@ -162,16 +172,20 @@ export async function getPieces(sql: Sql, userId: string): Promise<Record<string
 
 export interface LessonState {
   completedAt: string | null;
+  /** the learner's local day of the completion (see completedDaySql) */
+  completedDay: string | null;
   /** the lesson text was opened at least once */
   openedAt: string | null;
   checklist: number[];
 }
 
 export async function getLessons(sql: Sql, userId: string): Promise<Record<string, LessonState>> {
-  const rows = await sql`SELECT lesson_id, completed_at, opened_at, checklist FROM lesson_progress WHERE user_id = ${userId}`;
+  const rows = await sql`
+    SELECT lesson_id, completed_at, COALESCE(completed_day, (completed_at AT TIME ZONE ${APP_TIME_ZONE})::date) AS completed_day, opened_at, checklist
+    FROM lesson_progress WHERE user_id = ${userId}`;
   const out: Record<string, LessonState> = {};
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
-  for (const r of rows) out[r.lesson_id] = { completedAt: iso(r.completed_at), openedAt: iso(r.opened_at), checklist: r.checklist as number[] };
+  for (const r of rows) out[r.lesson_id] = { completedAt: iso(r.completed_at), completedDay: (r.completed_day as string | null) ?? null, openedAt: iso(r.opened_at), checklist: r.checklist as number[] };
   return out;
 }
 
@@ -330,8 +344,11 @@ export async function planInput(sql: Sql, userId: string, day: string, directive
   };
 }
 
-export async function getPlan(sql: Sql, userId: string, day: string): Promise<DailyPlan | null> {
-  const [row] = await sql`SELECT day, source, message, items, notes FROM daily_plans WHERE user_id = ${userId} AND day = ${day}`;
+/** `forUpdate` (inside a transaction): lock the row, for a read-modify-write of the plan. */
+export async function getPlan(sql: Sql, userId: string, day: string, forUpdate = false): Promise<DailyPlan | null> {
+  const [row] = forUpdate
+    ? await sql`SELECT day, source, message, items, notes FROM daily_plans WHERE user_id = ${userId} AND day = ${day} FOR UPDATE`
+    : await sql`SELECT day, source, message, items, notes FROM daily_plans WHERE user_id = ${userId} AND day = ${day}`;
   return row ? rowToPlan(row) : null;
 }
 
@@ -361,21 +378,26 @@ export async function regeneratePlan(sql: Sql, userId: string, day: string, dire
 }
 
 export async function setPlanItemDone(sql: Sql, userId: string, day: string, itemId: string, done: boolean): Promise<DailyPlan> {
-  const plan = await getPlan(sql, userId, day);
-  if (!plan) throw httpError(404, 'not_found', 'noPlanForDay');
-  const item = plan.items.find((i) => i.id === itemId);
-  if (!item) throw httpError(404, 'not_found', 'planItemNotFound');
-  item.done = done;
-  return savePlan(sql, userId, plan);
+  return inTx(sql, async (t) => {
+    const plan = await getPlan(t, userId, day, true);
+    if (!plan) throw httpError(404, 'not_found', 'noPlanForDay');
+    const item = plan.items.find((i) => i.id === itemId);
+    if (!item) throw httpError(404, 'not_found', 'planItemNotFound');
+    item.done = done;
+    return savePlan(t, userId, plan);
+  });
 }
 
 async function markPlan(sql: Sql, userId: string, day: string, ref: PlanRef, ctx: PlanDoneContext = {}, refresh?: Pick<PlanInput, 'pieces' | 'recent'>, lang?: Lang): Promise<void> {
-  const plan = await getPlan(sql, userId, day);
-  if (!plan) return;
-  const marked = markPlanDone(plan, ref, ctx);
-  // the texts of an automatic plan follow the progress ("2 saubere Durchläufe fehlen" must not outlive them)
-  const refreshed = refresh ? refreshPlanTexts(plan, { ...refresh, lang: await userLang(sql, userId, lang) }) : false;
-  if (marked || refreshed) await savePlan(sql, userId, plan);
+  // the row lock keeps a tick and a plan written at the same moment (teacher, regenerate) from overwriting each other
+  await inTx(sql, async (t) => {
+    const plan = await getPlan(t, userId, day, true);
+    if (!plan) return;
+    const marked = markPlanDone(plan, ref, ctx);
+    // the texts of an automatic plan follow the progress ("2 saubere Durchläufe fehlen" must not outlive them)
+    const refreshed = refresh ? refreshPlanTexts(plan, { ...refresh, lang: await userLang(t, userId, lang) }) : false;
+    if (marked || refreshed) await savePlan(t, userId, plan);
+  });
 }
 
 // ------------------------------------------------------------------ lessons
@@ -394,11 +416,13 @@ export async function setLesson(sql: Sql, userId: string, lessonId: string, patc
   }
   if (patch.checklist) await sql`UPDATE lesson_progress SET checklist = ${J(sql, patch.checklist)} WHERE user_id = ${userId} AND lesson_id = ${lessonId}`;
   if (patch.completed === true) {
-    await sql`UPDATE lesson_progress SET completed_at = COALESCE(completed_at, now()) WHERE user_id = ${userId} AND lesson_id = ${lessonId}`;
+    await sql`
+      UPDATE lesson_progress SET completed_at = now(), completed_day = ${day ?? null}
+      WHERE user_id = ${userId} AND lesson_id = ${lessonId} AND completed_at IS NULL`;
     if (day) await markPlan(sql, userId, day, { type: 'lesson', id: lessonId });
     await checkMilestones(sql, userId, day);
   } else if (patch.completed === false) {
-    await sql`UPDATE lesson_progress SET completed_at = NULL WHERE user_id = ${userId} AND lesson_id = ${lessonId}`;
+    await sql`UPDATE lesson_progress SET completed_at = NULL, completed_day = NULL WHERE user_id = ${userId} AND lesson_id = ${lessonId}`;
   }
   return (await getLessons(sql, userId))[lessonId];
 }
@@ -411,7 +435,7 @@ async function autoCompleteLesson(sql: Sql, userId: string, scoreId: string, pie
   const lesson = lessonForScore(scoreId);
   if (!lesson || !lesson.scores.every((s) => scoreReadyForLesson(pieces[s]))) return null;
   const rows = await sql`
-    UPDATE lesson_progress SET completed_at = now()
+    UPDATE lesson_progress SET completed_at = now(), completed_day = ${day}
     WHERE user_id = ${userId} AND lesson_id = ${lesson.id} AND completed_at IS NULL AND opened_at IS NOT NULL
     RETURNING lesson_id`;
   if (!rows.length) return null;
@@ -521,7 +545,11 @@ export async function recordAttempt(sql: Sql, userId: string, input: AttemptInpu
   const passage = full ? null : passageKey(input.hands, input.fromMeasure, input.toMeasure);
   const play = result.mode === 'play' ? result : null;
 
+  // One transaction for everything the attempt changes: the attempt, its notes, the piece's progress, the practice
+  // day, the plan tick, the lesson and the milestones. A failure leaves nothing behind, so a retry with the same
+  // clientId records it completely; a retry of a committed attempt is answered as a duplicate.
   const outcome = await tx(sql, async (t) => {
+    await lockUser(t, userId);
     const inserted = await t`
       INSERT INTO attempts (user_id, client_id, score_id, mode, hands, from_measure, to_measure, full_run, tempo_pct, bpm, clean, accuracy, timing_score, duration_ms, day, result, events,
                             scoring_version, finished, passage, target_bpm, latency_ms, aids, hints_shown, chord_spread_ms, bias_r_ms, spread_r_ms, bias_l_ms, spread_l_ms)
@@ -534,7 +562,7 @@ export async function recordAttempt(sql: Sql, userId: string, input: AttemptInpu
     if (!inserted.length) {
       const [old] = await t`SELECT id, result FROM attempts WHERE user_id = ${userId} AND client_id = ${input.clientId}`;
       const [pp] = await t`SELECT data FROM piece_progress WHERE user_id = ${userId} AND score_id = ${input.scoreId}`;
-      return { attemptId: String(old.id), duplicate: true, progress: { ...emptyProgress(), ...(pp?.data as PieceProgress | undefined) }, events: [] as ProgressEvent[] };
+      return { attemptId: String(old.id), duplicate: true, progress: { ...emptyProgress(), ...(pp?.data as PieceProgress | undefined) }, events: [] as ProgressEvent[], newMilestones: [] as MilestoneRow[], lessonCompleted: null as string | null };
     }
     const attemptId = String(inserted[0].id);
     await insertAttemptNotes(t, { attemptId, userId, scoreId: input.scoreId, day: input.day, mode: input.mode }, noteRows);
@@ -545,22 +573,19 @@ export async function recordAttempt(sql: Sql, userId: string, input: AttemptInpu
       mode: input.mode, full, tempoPct: input.tempoPct, clean, day: input.day, finished, aids: { noteNames: aids.noteNames }, hintsOk, passage: passage ?? undefined,
     });
     await t`UPDATE piece_progress SET data = ${J(t, applied.progress)}, updated_at = now() WHERE user_id = ${userId} AND score_id = ${input.scoreId}`;
-    return { attemptId, duplicate: false, progress: applied.progress, events: applied.events };
+
+    // a practice day counts as soon as one run was finished; an aborted learn run only adds its time
+    await addPracticeTime(t, userId, input.day, input.durationMs, finished);
+    if (dynamics?.contrast) await patchStats(t, userId, { dynamicsShown: true });
+    const pieces = await getPieces(t, userId);
+    const recent = await recentPerformance(t, userId, { today: input.day, days: PLAN_RECENT_DAYS });
+    if (finished) await markPlan(t, userId, input.day, { type: 'score', id: input.scoreId }, { full, mode: input.mode }, { pieces, recent }, input.lang);
+    const lessonCompleted = await autoCompleteLesson(t, userId, input.scoreId, pieces, input.day);
+    const newMilestones = await checkMilestones(t, userId, input.day, input.lang);
+    return { attemptId, duplicate: false, progress: applied.progress, events: applied.events, newMilestones, lessonCompleted };
   });
 
-  let newMilestones: MilestoneRow[] = [];
-  let lessonCompleted: string | null = null;
-  if (!outcome.duplicate) {
-    // a practice day counts as soon as one run was finished; an aborted learn run only adds its time
-    await addPracticeTime(sql, userId, input.day, input.durationMs, finished);
-    if (dynamics?.contrast) await patchStats(sql, userId, { dynamicsShown: true });
-    const pieces = await getPieces(sql, userId);
-    const recent = await recentPerformance(sql, userId, { today: input.day, days: PLAN_RECENT_DAYS });
-    if (finished) await markPlan(sql, userId, input.day, { type: 'score', id: input.scoreId }, { full, mode: input.mode }, { pieces, recent }, input.lang);
-    lessonCompleted = await autoCompleteLesson(sql, userId, input.scoreId, pieces, input.day);
-    newMilestones = await checkMilestones(sql, userId, input.day, input.lang);
-  }
-  return { ...outcome, result, dynamics, clean, full, aids, newMilestones, lessonCompleted };
+  return { ...outcome, result, dynamics, clean, full, aids };
 }
 
 /** "One step back" on the tempo ladder, offered after many unclean runs on one step. Stars are kept. */
@@ -571,7 +596,7 @@ export async function stepBackPiece(sql: Sql, userId: string, scoreId: string, d
     const next = stepBack({ ...emptyProgress(), ...(row.data as PieceProgress) });
     await t`UPDATE piece_progress SET data = ${J(t, next)}, updated_at = now() WHERE user_id = ${userId} AND score_id = ${scoreId}`;
     if (day) {
-      const plan = await getPlan(t, userId, day);
+      const plan = await getPlan(t, userId, day, true);
       if (plan && refreshPlanTexts(plan, { pieces: { [scoreId]: next }, lang: await userLang(t, userId, lang) })) await savePlan(t, userId, plan);
     }
     return next;
@@ -813,22 +838,27 @@ export async function recordDrill(sql: Sql, userId: string, input: DrillInput): 
     avgRt = rts.length ? Math.round(rts.reduce((s, x) => s + x, 0) / rts.length) : null;
   }
 
-  const inserted = await sql`
-    INSERT INTO drill_sessions (user_id, client_id, kind, day, duration_ms, total, correct, avg_rt_ms, detail)
-    VALUES (${userId}, ${input.clientId}, ${input.kind}, ${input.day}, ${Math.round(input.durationMs)}, ${total}, ${correct}, ${avgRt}, ${J(sql, detail)})
-    ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id`;
-  const user = await getUser(sql, userId);
-  const stats = { ...user.stats };
-  if (!inserted.length) {
-    return {
-      duplicate: true, readingStreak: stats.readingStreak, readingBestStreak: stats.readingBestStreak, rhythmLevel: stats.rhythmLevel, rhythmCleanAtLevel: stats.rhythmCleanPatterns.length,
-      rhythmLevelUp: false, unlockedStage: unlockedStage(await getCards(sql, userId), stats.readingStage), result: null, newMilestones: [],
-    };
-  }
-  const sessionId = String(inserted[0].id);
+  // One transaction for the session, its items, the SRS cards, the stats, the practice day, the plan tick and the
+  // milestones: a failure leaves nothing behind, so a retry with the same clientId records the round completely
+  // (and a retry of a committed round is answered as a duplicate, without touching the cards twice).
+  return tx(sql, async (t) => {
+    // also serialises the read-modify-write of users.stats below against other recordings of this learner
+    await lockUser(t, userId);
+    const inserted = await t`
+      INSERT INTO drill_sessions (user_id, client_id, kind, day, duration_ms, total, correct, avg_rt_ms, detail)
+      VALUES (${userId}, ${input.clientId}, ${input.kind}, ${input.day}, ${Math.round(input.durationMs)}, ${total}, ${correct}, ${avgRt}, ${J(t, detail)})
+      ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id`;
+    const user = await getUser(t, userId);
+    const stats = { ...user.stats };
+    if (!inserted.length) {
+      return {
+        duplicate: true, readingStreak: stats.readingStreak, readingBestStreak: stats.readingBestStreak, rhythmLevel: stats.rhythmLevel, rhythmCleanAtLevel: stats.rhythmCleanPatterns.length,
+        rhythmLevelUp: false, unlockedStage: unlockedStage(await getCards(t, userId), stats.readingStage), result: null, newMilestones: [],
+      };
+    }
+    const sessionId = String(inserted[0].id);
 
-  if (input.kind === 'noten' && reviews.length) {
-    await tx(sql, async (t) => {
+    if (input.kind === 'noten' && reviews.length) {
       const rows = await t`SELECT card_id, data FROM srs_cards WHERE user_id = ${userId} FOR UPDATE`;
       const cards = new Map<string, CardState>(rows.map((r) => [r.card_id as string, r.data as CardState]));
       // the personal speed threshold is fixed for the whole round
@@ -863,35 +893,35 @@ export async function recordDrill(sql: Sql, userId: string, input: DrillInput): 
       await insertItems(t, userId, sessionId, 'noten', input.day, items);
       // stages never close again: keep the high-water mark
       stats.readingStage = unlockedStage(cards, stats.readingStage);
-    });
-    await patchStats(sql, userId, { readingStreak: stats.readingStreak, readingBestStreak: stats.readingBestStreak, readingStage: stats.readingStage });
-  } else if (items.length) {
-    await tx(sql, (t) => insertItems(t, userId, sessionId, input.kind, input.day, items));
-  }
-
-  let rhythmLevelUp = false;
-  if (rhythm) {
-    if (rhythm.clean) stats.rhythmClean = true;
-    // the next level opens after three *different* patterns, each tapped cleanly at first sight
-    if (rhythm.clean && rhythm.firstTry && rhythm.level === stats.rhythmLevel && !stats.rhythmCleanPatterns.includes(rhythm.signature)) {
-      stats.rhythmCleanPatterns = [...stats.rhythmCleanPatterns, rhythm.signature];
-      if (stats.rhythmCleanPatterns.length >= RHYTHM_RUNS_TO_ADVANCE && stats.rhythmLevel < RHYTHM_LEVELS.length - 1) {
-        stats.rhythmLevel++;
-        stats.rhythmCleanPatterns = [];
-        rhythmLevelUp = true;
-      }
+      await patchStats(t, userId, { readingStreak: stats.readingStreak, readingBestStreak: stats.readingBestStreak, readingStage: stats.readingStage });
+    } else if (items.length) {
+      await insertItems(t, userId, sessionId, input.kind, input.day, items);
     }
-    stats.rhythmCleanAtLevel = stats.rhythmCleanPatterns.length;
-    await patchStats(sql, userId, { rhythmClean: stats.rhythmClean, rhythmLevel: stats.rhythmLevel, rhythmCleanAtLevel: stats.rhythmCleanAtLevel, rhythmCleanPatterns: stats.rhythmCleanPatterns });
-  }
 
-  await addPracticeTime(sql, userId, input.day, input.durationMs);
-  await markPlan(sql, userId, input.day, { type: 'drill', id: input.kind });
-  const newMilestones = await checkMilestones(sql, userId, input.day, input.lang);
-  return {
-    duplicate: false, readingStreak: stats.readingStreak, readingBestStreak: stats.readingBestStreak, rhythmLevel: stats.rhythmLevel, rhythmCleanAtLevel: stats.rhythmCleanPatterns.length,
-    rhythmLevelUp, unlockedStage: stats.readingStage, result, newMilestones,
-  };
+    let rhythmLevelUp = false;
+    if (rhythm) {
+      if (rhythm.clean) stats.rhythmClean = true;
+      // the next level opens after three *different* patterns, each tapped cleanly at first sight
+      if (rhythm.clean && rhythm.firstTry && rhythm.level === stats.rhythmLevel && !stats.rhythmCleanPatterns.includes(rhythm.signature)) {
+        stats.rhythmCleanPatterns = [...stats.rhythmCleanPatterns, rhythm.signature];
+        if (stats.rhythmCleanPatterns.length >= RHYTHM_RUNS_TO_ADVANCE && stats.rhythmLevel < RHYTHM_LEVELS.length - 1) {
+          stats.rhythmLevel++;
+          stats.rhythmCleanPatterns = [];
+          rhythmLevelUp = true;
+        }
+      }
+      stats.rhythmCleanAtLevel = stats.rhythmCleanPatterns.length;
+      await patchStats(t, userId, { rhythmClean: stats.rhythmClean, rhythmLevel: stats.rhythmLevel, rhythmCleanAtLevel: stats.rhythmCleanAtLevel, rhythmCleanPatterns: stats.rhythmCleanPatterns });
+    }
+
+    await addPracticeTime(t, userId, input.day, input.durationMs);
+    await markPlan(t, userId, input.day, { type: 'drill', id: input.kind });
+    const newMilestones = await checkMilestones(t, userId, input.day, input.lang);
+    return {
+      duplicate: false, readingStreak: stats.readingStreak, readingBestStreak: stats.readingBestStreak, rhythmLevel: stats.rhythmLevel, rhythmCleanAtLevel: stats.rhythmCleanPatterns.length,
+      rhythmLevelUp, unlockedStage: stats.readingStage, result, newMilestones,
+    };
+  });
 }
 
 // ------------------------------------------------------------------ trainer data for the adaptive layer

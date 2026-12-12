@@ -44,3 +44,8 @@ export async function migrate(sql: Sql, dir = migrationsDir()): Promise<string[]
 export function tx<T>(sql: Sql, fn: (tx: Sql) => Promise<T>): Promise<T> {
   return sql.begin((t) => fn(t as unknown as Sql)) as Promise<T>;
 }
+
+/** Like `tx`, but inside a transaction already it runs `fn` there: the caller's transaction covers it. */
+export function inTx<T>(sql: Sql, fn: (tx: Sql) => Promise<T>): Promise<T> {
+  return 'savepoint' in sql ? fn(sql) : tx(sql, fn);
+}
