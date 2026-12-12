@@ -77,7 +77,7 @@ describe('piano navigation', () => {
     const page = nb.page;
     expect((await api('/state')).settings.pianoNav).toBe(true);
     const setting = page.getByTestId('piano-nav-setting');
-    expect(await setting.textContent()).toContain('Steuern über die Klaviatur: A₂ + H₂ zusammen');
+    expect(await setting.textContent()).toContain('Steuern über die Klaviatur: A + H ganz links zusammen');
     expect(await page.getByTestId('piano-nav-toggle').isChecked()).toBe(true);
 
     // an instrument from c¹ up: the leader is c¹ + d¹, keys A and S of the computer keyboard

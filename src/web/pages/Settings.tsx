@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './settings.css';
 import { LANG_NAMES, LANGS, defaultNaming, formatDate, type Lang } from '../../shared/i18n/core';
-import { noteName } from '../../shared/music';
+import { noteName, pitchClassName } from '../../shared/music';
 import { KEYBOARD_SIZES, hasVelocity, instrumentRange } from '../../shared/settings';
 import { out, resumeAudio } from '../audio/output';
 import { Segmented } from '../components/bits';
@@ -332,7 +332,7 @@ export function SettingsPage() {
         <InputMonitor />
         <label className="small check-row" data-testid="piano-nav-setting">
           <input type="checkbox" checked={s.pianoNav ?? true} onChange={(e) => void saveSettings({ pianoNav: e.target.checked })} data-testid="piano-nav-toggle" />{' '}
-          {t('pianoNav', { leader: leaderKeys(inst.low, inst.high, null).keys.map((p) => noteName(p, s.naming)).join(' + ') })}
+          {t('pianoNav', { leader: leaderKeys(inst.low, inst.high, null).keys.map((p) => pitchClassName(p, s.naming)).join(' + ') + t('pianoNavFarLeft') })}
         </label>
         <Keyboard from={kbFrom} to={kbTo} naming={s.naming} autoHide={false} />
         <details className="inline-help">

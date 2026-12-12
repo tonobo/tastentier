@@ -16,6 +16,8 @@ export const pianoNavMsg = defineMessages({
     focusNext: 'nächster Knopf',
     closeHint: 'Schließen: Esc, {leader} noch einmal oder {s} s warten',
     secondsLeft: 'noch {s} s',
+    leaderLow: '{a} + {b} ganz links',
+    leaderHigh: '{a} + {b} ganz rechts',
     keysAria: 'Tasten der Befehle in einer Oktave',
   },
   en: {
@@ -32,6 +34,8 @@ export const pianoNavMsg = defineMessages({
     focusNext: 'next button',
     closeHint: 'Close: Esc, {leader} again or wait {s} s',
     secondsLeft: '{s} s left',
+    leaderLow: '{a} + {b} at the far left',
+    leaderHigh: '{a} + {b} at the far right',
     keysAria: 'Keys of the commands in one octave',
   },
 });

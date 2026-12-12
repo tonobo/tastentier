@@ -171,8 +171,8 @@ export function PianoNav({ nav }: { nav: NavTarget[] }) {
     };
   }, [menu]);
 
-  const leader = leaderKeys(inst.low, inst.high, musicLow()).keys;
-  const leaderName = `${noteName(leader[0], naming)} + ${noteName(leader[1], naming)}`;
+  const lk = leaderKeys(inst.low, inst.high, musicLow());
+  const leaderName = t(lk.zone === 'low' ? 'leaderLow' : 'leaderHigh', { a: pitchClassName(lk.keys[0], naming), b: pitchClassName(lk.keys[1], naming) });
   const state_ = <div hidden data-testid="piano-nav-state" data-enabled={String(enabled)} data-open={String(!!menu)} data-menu={menu ?? ''} />;
   if (!menu) return state_;
 
