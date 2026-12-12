@@ -56,3 +56,39 @@
   .practice:has(.keyboard-stage.with-hands) .score-view { --score-follow-bottom: 140; }
   .hands-bar { margin-bottom: 0.15rem; }
 }
+
+/* echo ("Vor- und Nachspielen"): whose turn it is, as a colour and a word – blue: listen, green: your turn */
+.echo-bar { gap: 0.3rem 0.7rem; padding: 0.3rem 0.6rem; border-radius: 10px; border: 2px solid var(--border); }
+.echo-bar .echo-turn { font-weight: 700; font-size: 1.05rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--surface-2); }
+.echo-bar.turn-app { border-color: #5b8bd6; }
+.echo-bar.turn-app .echo-turn { background: #5b8bd6; color: #fff; }
+.echo-bar.turn-user { border-color: #2f9e62; }
+.echo-bar.turn-user .echo-turn { background: #2f9e62; color: #fff; }
+.echo-bar.turn-cue { border-color: #c98a1b; }
+.echo-bar.turn-cue .echo-turn { background: #c98a1b; color: #fff; }
+.echo-bar .echo-where { font-size: 0.9rem; color: var(--ink-2); }
+.echo-bar .echo-verdict { font-size: 0.9rem; font-weight: 600; }
+.echo-bar .echo-verdict.good { color: #2f9e62; }
+.echo-bar .echo-verdict.again { color: #b5651d; }
+.echo-bar .echo-verdict.bad { color: #b03a2e; }
+.echo-bar .echo-hint { flex-basis: 100%; font-size: 0.82rem; color: var(--ink-3); }
+@media (max-width: 720px) {
+  .echo-bar { padding: 0.2rem 0.4rem; }
+  .echo-bar .echo-turn { font-size: 0.95rem; }
+  .echo-bar .echo-hint { display: none; }
+}
+.score-card.echo-app { border-color: #5b8bd6; box-shadow: inset 0 0 0 2px #5b8bd6; }
+.score-card.echo-user { border-color: #2f9e62; box-shadow: inset 0 0 0 2px #2f9e62; }
+.score-card.echo-cue, .score-card.echo-countin { border-color: #c98a1b; box-shadow: inset 0 0 0 2px #c98a1b; }
+.score-card .echo-badge {
+  position: absolute; top: 0.4rem; right: 0.5rem; z-index: 2; display: inline-flex; align-items: center; gap: 0.4rem; pointer-events: none;
+  font-weight: 700; font-size: 0.95rem; padding: 0.15rem 0.65rem; border-radius: 999px; color: #fff; background: #c98a1b;
+}
+.score-card .echo-badge.turn-app { background: #5b8bd6; }
+.score-card .echo-badge.turn-user { background: #2f9e62; }
+.score-card .echo-badge .echo-count { font-size: 1.2rem; }
+.score-view .score-extras .xhead.faint { opacity: 0.3; }
+.score-view .score-extras .xacc.faint { opacity: 0.3; }
+.practice .echo-result .next-step + .chips { margin-top: 0.6rem; }
+.practice .echo-result .echo-chunks { margin: 0.3rem 0 0; padding-left: 1.2rem; font-size: 0.9rem; }
+.practice .echo-result .echo-chunks li[data-right='false'] { color: #b03a2e; }

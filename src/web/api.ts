@@ -3,9 +3,9 @@ import type { DailyPlan } from '../shared/plan';
 import type { Settings, TeacherMode } from '../shared/settings';
 import type { CardState } from '../shared/srs';
 import type { PieceProgress } from '../shared/progress';
-import type { AppState, AttemptInput, AttemptListItem, AttemptOutcome, CustomScore, DrillInput, DrillOutcome, LearnResult, LessonState, MilestoneRow, Statistics, TrainerInsights } from '../server/store';
+import type { AppState, AttemptInput, AttemptListItem, AttemptOutcome, CustomScore, DrillInput, DrillOutcome, EchoRunInput, EchoRunItem, EchoRunOutcome, LearnResult, LessonState, MilestoneRow, Statistics, TrainerInsights } from '../server/store';
 import { consumeReported } from './lib/activeTime';
-import { createUploader, QueuedError } from './lib/reliableUpload';
+import { createUploader, QueuedError, type UploadPath } from './lib/reliableUpload';
 import type { RawEvent } from '../shared/midi';
 import type { ChatAttachment, ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatRun, ChatThread, PageContext, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
 import { createSseParser } from './teacher/sse';
@@ -35,7 +35,7 @@ const t = (key: keyof typeof shellMsg.de, p?: Record<string, string | number>) =
 export type { TeacherChange };
 export type { AutoStatus, CheckpointState, Coach, Directive, Feedback, LearnerProfile, ProfileHistoryPoint };
 
-export type { AppState, AttemptOutcome, AttemptListItem, CustomScore, DrillInput, DrillOutcome, LearnResult, TrainerInsights, MilestoneRow, Statistics };
+export type { AppState, AttemptOutcome, AttemptListItem, CustomScore, DrillInput, DrillOutcome, EchoRunInput, EchoRunItem, EchoRunOutcome, LearnResult, TrainerInsights, MilestoneRow, Statistics };
 
 export type { ChatAttachment, ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatRun, ChatThread, RunEvent, RunId, ThreadId };
 
@@ -102,7 +102,7 @@ export const uploads = createUploader({
 });
 
 /** A run that could not be sent yet: kept on this device, the message says so. */
-async function reliably<T>(path: '/attempts' | '/drills', body: { clientId: string } & Record<string, unknown>): Promise<T> {
+async function reliably<T>(path: UploadPath, body: { clientId: string } & Record<string, unknown>): Promise<T> {
   try {
     return await uploads.send<T>(path, body);
   } catch (e) {
@@ -162,6 +162,10 @@ export const api = {
   srs: () => request<{ cards: CardState[] }>('GET', '/srs'),
   postDrill: (d: Omit<DrillInput, 'day'>) =>
     (consumeReported(d.durationMs), reliably<DrillOutcome>('/drills', { ...d, day: localDay() })),
+  /** An echo run ("Vor- und Nachspielen"): reliable like attempts, but its own record that no progress reads. */
+  postEchoRun: (r: Omit<EchoRunInput, 'day' | 'lang'>) =>
+    (consumeReported(r.durationMs), reliably<EchoRunOutcome>('/echo-runs', { ...r, day: localDay() })),
+  echoRuns: (scoreId?: string, limit = 20) => request<{ runs: EchoRunItem[] }>('GET', `/echo-runs?limit=${limit}${scoreId ? `&scoreId=${encodeURIComponent(scoreId)}` : ''}`),
   trainerInsights: (days = 28) => request<TrainerInsights>('GET', `/trainer/insights?days=${days}`),
   plan: () => request<DailyPlan>('GET', '/plan'),
   regeneratePlan: () => request<DailyPlan>('POST', '/plan/regenerate'),

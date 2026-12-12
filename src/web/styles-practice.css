@@ -141,3 +141,18 @@
 
 /* the teacher's "practise now" button opened the page: what was preset */
 .practice .practice-preset { border-left: 3px solid var(--accent); padding-left: 0.5rem; color: var(--ink); }
+
+/* ---------- echo ("Vor- und Nachspielen"): the chunk length sits next to the mode; during a run only Stop */
+.practice .control.echo-chunk .segmented button { white-space: nowrap; }
+.practice:not([data-phase='idle']) .controls > .control.echo-chunk { display: none; }
+@media (min-width: 1181px) and (min-height: 501px) {
+  .practice .control.echo-chunk { order: 1; }
+  .practice .control.echo-chunk .label { display: none; }
+}
+@media (max-width: 720px) and (min-height: 501px) {
+  .practice .control.echo-chunk { grid-area: echo; }
+  .practice .controls:not(.more-open) > .control.echo-chunk { display: none; }
+  .practice[data-mode='echo'] .controls.more-open {
+    grid-template-areas: 'hands hands hands' 'tempo tempo tempo' 'echo echo echo' 'loop loop loop' 'toggles toggles toggles' 'demo demo focus' 'mode mode mode' 'opts start start';
+  }
+}

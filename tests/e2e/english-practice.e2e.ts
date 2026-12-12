@@ -61,7 +61,7 @@ describe('practice page and trainers in English', () => {
     expect(await page.getByTestId('tempo-value').textContent()).toBe('100%');
     expect(await page.getByTestId('start').textContent()).toBe('Start playing');
     expect(await page.getByTestId('demo').textContent()).toBe('Demo');
-    expect(await page.getByTestId('mode').locator('button').allTextContents()).toEqual(['Learn', 'Play']);
+    expect(await page.getByTestId('mode').locator('button').allTextContents()).toEqual(['Learn', 'Play', 'Echo']);
     expect(await page.getByTestId('mode').getAttribute('aria-label')).toBe('Mode');
     expect(await page.getByTestId('focus-toggle').getAttribute('aria-label')).toBe('Focus');
     const controls = (await page.locator('section.controls').textContent())!;

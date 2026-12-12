@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { translator, type Bundle, type Messages } from '../../src/shared/i18n/core';
 import { scoreMsg, tendencyText } from '../../src/web/components/ScoreView.i18n';
 import { practiceMsg } from '../../src/web/pages/Practice.i18n';
+import { echoMsg } from '../../src/web/pages/Echo.i18n';
 import { earMsg, hubMsg, intervalMsg, partsMsg, readingMsg, rhythmMsg, sightreadMsg, trainerMsg } from '../../src/web/pages/trainers.i18n';
 
-const bundles: Record<string, Bundle<Messages>> = { scoreMsg, practiceMsg, trainerMsg, hubMsg, partsMsg, readingMsg, rhythmMsg, intervalMsg, earMsg, sightreadMsg };
+const bundles: Record<string, Bundle<Messages>> = { scoreMsg, practiceMsg, echoMsg, trainerMsg, hubMsg, partsMsg, readingMsg, rhythmMsg, intervalMsg, earMsg, sightreadMsg };
 
 describe('practice and trainer message bundles', () => {
   it('have the same keys and the same placeholders in German and English', () => {

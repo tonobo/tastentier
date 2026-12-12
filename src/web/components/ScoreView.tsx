@@ -19,6 +19,8 @@ export interface ExtraMark {
   pitch: number;
   /** beat in the played score */
   beat: number;
+  /** drawn faintly: a key that was not scored (echo: struck while the app played) */
+  faint?: boolean;
 }
 
 const MARK_RANK: Record<NoteMark, number> = { done: 1, perfekt: 1, gut: 2, ok: 3, trouble: 4, frueh: 5, spaet: 5, verpasst: 6 };
@@ -759,8 +761,8 @@ export const ScoreView = forwardRef<ScoreViewHandle, Props>(function ScoreView(
       // ledger lines
       for (let y = staff.topY - 10; y >= cy - 1; y -= 10) svgEl(g, 'line', { x1: cx - 8, y1: y, x2: cx + 8, y2: y, class: 'ledger' });
       for (let y = staff.topY + 50; y <= cy + 1; y += 10) svgEl(g, 'line', { x1: cx - 8, y1: y, x2: cx + 8, y2: y, class: 'ledger' });
-      svgEl(g, 'path', { d: `M ${cx - 4.5} ${cy - 4.5} L ${cx + 4.5} ${cy + 4.5} M ${cx - 4.5} ${cy + 4.5} L ${cx + 4.5} ${cy - 4.5}`, class: 'xhead', 'data-pitch': x.pitch });
-      if (sp.acc) svgEl(g, 'text', { x: cx - 13, y: cy + 4, class: 'xacc' }, sp.acc === 1 ? '♯' : '♭');
+      svgEl(g, 'path', { d: `M ${cx - 4.5} ${cy - 4.5} L ${cx + 4.5} ${cy + 4.5} M ${cx - 4.5} ${cy + 4.5} L ${cx + 4.5} ${cy - 4.5}`, class: x.faint ? 'xhead faint' : 'xhead', 'data-pitch': x.pitch });
+      if (sp.acc) svgEl(g, 'text', { x: cx - 13, y: cy + 4, class: x.faint ? 'xacc faint' : 'xacc' }, sp.acc === 1 ? '♯' : '♭');
     }
   }, [extras, renderTick, wf, score]);
 

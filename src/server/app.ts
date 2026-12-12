@@ -127,6 +127,24 @@ const attemptSchema = z.object({
     .optional(),
 });
 
+// an echo run ("Vor- und Nachspielen"): a practice record of its own, never an attempt (see store.recordEchoRun)
+const echoRunSchema = z.object({
+  clientId: z.uuid(),
+  scoreId: z.string().min(1).max(120),
+  hands: z.enum(['both', 'R', 'L']),
+  fromMeasure: z.number().int().min(0).max(999),
+  toMeasure: z.number().int().min(0).max(999),
+  chunkBars: z.number().int().min(1).max(8),
+  tempoPct: z.number().min(20).max(200),
+  bpm: z.number().min(10).max(400),
+  durationMs: z.number().min(0).max(3_600_000),
+  day: daySchema.optional(),
+  completed: z.boolean(),
+  latencyMs: z.number().min(-200).max(500).optional(),
+  chunks: z.array(z.object({ from: z.number().int().min(0).max(999), to: z.number().int().min(0).max(999), tries: z.number().int().min(0).max(50), right: z.boolean() })).max(500),
+  finalEvents: z.array(rawEvent).max(20_000).optional(),
+});
+
 const pitchSchema = z.number().int().min(0).max(127);
 const rangeSchema = z.tuple([pitchSchema, pitchSchema]);
 const rhythmCellSchema = z.array(z.number().min(-8).max(8)).min(1).max(16);
@@ -307,6 +325,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const a = await store.getAttempt(sql, req.user.id, (req.params as { id: string }).id);
       if (!a) throw httpError(404, 'not_found', 'attemptNotFound');
       return a;
+    });
+
+    api.post('/echo-runs', async (req) => {
+      const body = echoRunSchema.parse(req.body);
+      return store.recordEchoRun(sql, req.user.id, { ...body, day: clientDay(req, body.day), lang: req.lang });
+    });
+
+    api.get('/echo-runs', async (req) => {
+      const q = z.object({ scoreId: z.string().max(120).optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(req.query);
+      return { runs: await store.listEchoRuns(sql, req.user.id, q) };
     });
 
     // "one step back" on the tempo ladder

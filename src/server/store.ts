@@ -4,6 +4,7 @@ import { CURRICULUM_SCORES, LESSONS, getLesson, lessonForScore } from '../shared
 import { addDays, diffDays, weekStart } from '../shared/dates.js';
 import { dynamicsReport, type DynamicsReport } from '../shared/engine/dynamics.js';
 import { scoreAttempt } from '../shared/engine/attempt.js';
+import { scoreEchoTurn } from '../shared/engine/echo.js';
 import { SCORING_VERSION, type PlayResult } from '../shared/engine/play.js';
 import { hintLimit, hintedEvents, lowErrorLimit, replayWait, type WaitResult } from '../shared/engine/wait.js';
 import type { RawEvent } from '../shared/midi.js';
@@ -661,6 +662,95 @@ export async function getAttempt(sql: Sql, userId: string, id: string): Promise<
   if (!/^\d+$/.test(id)) return null;
   const [r] = await sql`SELECT * FROM attempts WHERE user_id = ${userId} AND id = ${id}`;
   return r ? { ...attemptItem(r), result: r.result, events: r.events as RawEvent[] } : null;
+}
+
+// ------------------------------------------------------------------ echo runs ("Vor- und Nachspielen")
+
+export interface EchoRunInput {
+  lang?: Lang;
+  clientId: string;
+  scoreId: string;
+  hands: HandSel;
+  fromMeasure: number;
+  toMeasure: number;
+  chunkBars: number;
+  tempoPct: number;
+  bpm: number;
+  durationMs: number;
+  day: string;
+  completed: boolean;
+  latencyMs?: number;
+  chunks: { from: number; to: number; tries: number; right: boolean }[];
+  /** the learner's keys of the final pass, ms from the selection's first beat, latency already subtracted */
+  finalEvents?: RawEvent[];
+}
+
+export interface EchoRunOutcome {
+  id: string;
+  duplicate: boolean;
+  /** the final pass as the server scored it (null: not reached) */
+  final: { right: boolean; result: PlayResult } | null;
+}
+
+export interface EchoRunItem {
+  id: string;
+  scoreId: string;
+  hands: HandSel;
+  fromMeasure: number;
+  toMeasure: number;
+  chunkBars: number;
+  tempoPct: number;
+  durationMs: number;
+  day: string;
+  completed: boolean;
+  chunks: EchoRunInput['chunks'];
+  finalRight: boolean | null;
+  createdAt: string;
+}
+
+/**
+ * An echo run: stored on its own (table echo_runs), never as an attempt – so the tempo ladder, the stars, the clean
+ * streaks, the passages, the learner model and the plan stay exactly as they were. Its time counts as practice time;
+ * a run that reached its end counts as a practice session of the day. The final pass is scored again here.
+ */
+export async function recordEchoRun(sql: Sql, userId: string, input: EchoRunInput): Promise<EchoRunOutcome> {
+  const score = await resolveScore(sql, userId, input.scoreId);
+  if (!score) throw httpError(404, 'not_found', 'scoreNotFound');
+  if (input.fromMeasure > input.toMeasure || input.toMeasure >= measureCount(score)) throw httpError(400, 'validation', 'invalidMeasureRange');
+  const chunks = input.chunks.filter((c) => c.from >= input.fromMeasure && c.to <= input.toMeasure && c.from <= c.to);
+  let final: EchoRunOutcome['final'] = null;
+  if (input.finalEvents) {
+    const r = scoreEchoTurn(score, { hands: input.hands, from: input.fromMeasure, to: input.toMeasure, bpm: input.bpm }, input.finalEvents);
+    final = { right: r.right, result: r.play };
+  }
+  return tx(sql, async (t) => {
+    await lockUser(t, userId);
+    const inserted = await t`
+      INSERT INTO echo_runs (user_id, client_id, score_id, hands, from_measure, to_measure, chunk_bars, tempo_pct, bpm, duration_ms, day, completed, chunks,
+                             final_right, final_result, final_events, latency_ms)
+      VALUES (${userId}, ${input.clientId}, ${input.scoreId}, ${input.hands}, ${input.fromMeasure}, ${input.toMeasure}, ${input.chunkBars}, ${Math.round(input.tempoPct)},
+              ${input.bpm}, ${Math.round(input.durationMs)}, ${input.day}, ${input.completed}, ${J(t, chunks)},
+              ${final ? final.right : null}, ${final ? J(t, final.result) : null}, ${input.finalEvents ? J(t, input.finalEvents) : null}, ${input.latencyMs ?? null})
+      ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id`;
+    if (!inserted.length) {
+      const [old] = await t`SELECT id FROM echo_runs WHERE user_id = ${userId} AND client_id = ${input.clientId}`;
+      return { id: String(old.id), duplicate: true, final };
+    }
+    await addPracticeTime(t, userId, input.day, input.durationMs, input.completed);
+    return { id: String(inserted[0].id), duplicate: false, final };
+  });
+}
+
+export async function listEchoRuns(sql: Sql, userId: string, opts: { scoreId?: string; limit?: number }): Promise<EchoRunItem[]> {
+  const rows = await sql`
+    SELECT id, score_id, hands, from_measure, to_measure, chunk_bars, tempo_pct, duration_ms, day, completed, chunks, final_right, created_at
+    FROM echo_runs WHERE user_id = ${userId} ${opts.scoreId ? sql`AND score_id = ${opts.scoreId}` : sql``}
+    ORDER BY created_at DESC, id DESC LIMIT ${Math.min(200, opts.limit ?? 20)}`;
+  return rows.map((r) => ({
+    id: String(r.id), scoreId: r.score_id as string, hands: r.hands as HandSel, fromMeasure: r.from_measure as number, toMeasure: r.to_measure as number,
+    chunkBars: r.chunk_bars as number, tempoPct: r.tempo_pct as number, durationMs: r.duration_ms as number, day: r.day as string, completed: r.completed as boolean,
+    chunks: r.chunks as EchoRunInput['chunks'], finalRight: r.final_right as boolean | null, createdAt: new Date(r.created_at as string).toISOString(),
+  }));
 }
 
 // ------------------------------------------------------------------ drills

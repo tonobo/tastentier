@@ -397,6 +397,19 @@ MIDI out or Web Audio), fading aids (note names at the note heads, keyboard high
 reduced automatically with progress ("guidance fading") and stored with every attempt. From unit 2 on the key
 highlight is a delayed aid: it only appears after about 2 s of hesitation or after a wrong key.
 
+**Echo** ("Vor- und Nachspielen", third mode of the practice page; `shared/engine/echo.ts`, `web/pages/echoRun.ts`):
+one count-in bar, then the app plays a chunk of 1 or 2 bars (sound, MIDI out, the 3D hands) and the learner plays
+it back in the very next bar(s), alternating, over one continuous metronome (accent on every downbeat; every turn is
+a whole number of bars, a pickup goes with the bar it leads into and ends with its turn). A turn is scored with the
+play-mode windows on the chunk's own timeline (keys from one match window before the turn up to
+`ECHO_DECIDE_LEAD_MS` before its end; fermatas are ordinary notes, the pedal is not judged); right = every note
+inside "ok", no wrong key. Right → next chunk; wrong → the same chunk again, at most `ECHO_MAX_REPEATS` times, then
+on (marked). With more than one chunk a final pass follows: one cue bar, then the whole selection by the learner.
+Keys during the app's turn are not scored (drawn faintly). Echo runs are stored in `echo_runs` (migration 015,
+`POST/GET /api/echo-runs`, the server scores the final pass again) and add practice time to `practice_days` (a
+completed run also makes the day a practice day); they are never attempts, so the tempo ladder, stars, clean streaks,
+passages, the plan and the learner model's performance data do not see them. Stop and Escape end a run (what was played counts as time), holding the piano-nav leader throws it away.
+
 **Tempo ladder** per piece: steps of 60%, 70%, 80%, 90%, 100% of the target tempo; the next step opens after
 **three clean runs in a row** on the current step. No skipping: a clean run above the step's tempo counts as one run
 of the current step. From the 80% step on only runs without note names count. Loops and single hands have a small

@@ -1,11 +1,11 @@
-// Attempts and drills must not get lost on a bad connection, a deploy or an expired login.
+// Attempts, drills and echo runs must not get lost on a bad connection, a deploy or an expired login.
 //
 // Every upload carries a clientId made once per run; the server records a clientId once and answers a repeat as a
 // duplicate, so sending the same run again is always safe. An upload is kept in localStorage *before* the first
 // try and removed when the server has answered: a short outage is bridged by a few retries with backoff, a longer
 // one (or a closed tab) by sending what is left on the next load, when the tab comes back online or visible.
 
-export type UploadPath = '/attempts' | '/drills';
+export type UploadPath = '/attempts' | '/drills' | '/echo-runs';
 
 export interface PendingUpload {
   path: UploadPath;

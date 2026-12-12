@@ -48,7 +48,7 @@ export interface PracticeContextInput {
   route: string;
   scoreId: string;
   title: string;
-  mode: 'learn' | 'play';
+  mode: 'learn' | 'play' | 'echo';
   hands: 'both' | 'L' | 'R';
   /** printed bar numbers of the loop; null: the whole piece */
   bars: { from: number; to: number } | null;

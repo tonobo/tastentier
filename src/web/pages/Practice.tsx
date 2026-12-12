@@ -38,8 +38,14 @@ import { handsContext, HandsBar, lineAt, simViews, StartPositionCard, useHandsSi
 import { handsMsg } from '../components/Hands.i18n';
 import { Hands3DPanel, useHands3dOpen, webglAvailable } from '../hands3d/Hands3DPanel';
 import { usePianoActions, usePianoNavLock, usePianoRange } from '../pianoNav/registry';
+import { startViews } from '../lib/handViews';
+import type { EchoChunk } from '../../shared/engine/echo';
+import { echoMsg } from './Echo.i18n';
+import { startEchoRun, type EchoTurnResult, type EchoView } from './echoRun';
+import { EchoBar, EchoChunkControl, EchoResultCard, useEchoChunkBars, type EchoResultState } from './practiceEcho';
 
-type Mode = 'learn' | 'play';
+/** learn: the app waits; play: an exam run with metronome; echo: "Vor- und Nachspielen" (practice only, see echoRun.ts) */
+type Mode = 'learn' | 'play' | 'echo';
 
 const OPTIONS_OPEN_KEY = 'tastentier.ueben.optionen';
 const MEMORIZED_HIDDEN_KEY = 'tastentier.ueben.auswendig-ausgeblendet';
@@ -62,10 +68,10 @@ function writeFlag(key: string, on: boolean): void {
     /* private mode: not remembered */
   }
 }
-type Phase = 'idle' | 'countin' | 'running' | 'demo' | 'replay' | 'sim';
+type Phase = 'idle' | 'countin' | 'running' | 'demo' | 'replay' | 'sim' | 'echo';
 
 interface LocalResult {
-  mode: Mode;
+  mode: 'learn' | 'play';
   play?: PlayResult;
   learn?: WaitResult & { finished: boolean };
   outcome?: AttemptOutcome;
@@ -110,6 +116,7 @@ function QuickGuide({ guided }: { guided: boolean }) {
         <div><dt>{t('guideLadderTerm')}</dt><dd>{t('guideLadderText')}</dd></div>
         <div><dt>{t('guideLoopTerm')}</dt><dd>{t('guideLoopText')}</dd></div>
         <div><dt>{t('guideDemoTerm')}</dt><dd>{t('guideDemoText')}</dd></div>
+        <div><dt>{t('guideEchoTerm')}</dt><dd>{t('guideEchoText')}</dd></div>
       </dl>
       <button type="button" className="btn tiny" onClick={(e) => { remember(); setOpen(false); (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; }} data-testid="quick-guide-close">{t('guideClose')}</button>
     </details>
@@ -377,6 +384,7 @@ function Practice({ score }: { score: Score }) {
     armHint();
     setMarks({});
     setResult(null);
+    setEchoResult(null);
     setStartCardOpen(false);
     setPhase('running');
     setLearnPos({ index: 0, total: events.length, wrong: 0 });
@@ -521,6 +529,7 @@ function Practice({ score }: { score: Score }) {
     namesUsedRef.current = showNamesRef.current;
     setMarks({});
     setResult(null);
+    setEchoResult(null);
     setHints({});
     setPhase('countin');
     setStartEpoch(performance.timeOrigin + startPerf);
@@ -685,17 +694,106 @@ function Practice({ score }: { score: Score }) {
     setPhase('idle');
   };
 
+  // ------------------------------------------------------------ echo ("Vor- und Nachspielen")
+  // The app plays a chunk, the learner plays it back in the next bar(s), over one continuous metronome (echoRun.ts).
+  // Practice only: recorded as an echo run, never as an attempt – the ladder, stars and streaks stay untouched.
+  const te = useT(echoMsg);
+  const [chunkBars, setChunkBars] = useEchoChunkBars();
+  const [echoView, setEchoView] = useState<EchoView | null>(null);
+  const [echoPlay, setEchoPlay] = useState<{ startPerf: number; beatMs: number; origin: number; chunk: EchoChunk } | null>(null);
+  const [echoLast, setEchoLast] = useState<EchoTurnResult | null>(null);
+  const [echoExtras, setEchoExtras] = useState<ExtraMark[]>([]);
+  const [echoResult, setEchoResult] = useState<EchoResultState | null>(null);
+  const startEcho = useCallback(() => {
+    const clientId = crypto.randomUUID();
+    const runSel = sel;
+    const runTempo = tempoPct;
+    const runBpm = bpm;
+    const latencyMs = settings.latencyMs;
+    const noteIdx = (c: { from: number; to: number }) => new Set(selectNotes(score, { hands: runSel.hands, fromMeasure: c.from, toMeasure: c.to }).map((n) => n.idx));
+    let seenSeq = -1;
+    const run = startEchoRun({ score, hands: runSel.hands, from: runSel.fromMeasure, to: runSel.toMeasure, chunkBars, beatMs, latencyMs }, {
+      onView: (v) => {
+        setEchoView(v);
+        if (v.seq === seenSeq) return;
+        seenSeq = v.seq;
+        // the learner's turn: the marks of the last try of this chunk make room; the final pass starts on clean music
+        if (v.turn === 'user' && !v.final) {
+          const idx = noteIdx(v.chunk);
+          setMarks((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !idx.has(Number(k)))));
+          setEchoExtras((x) => x.filter((e) => e.faint));
+        }
+        if (v.turn === 'cue') {
+          setMarks({});
+          setEchoExtras([]);
+        }
+      },
+      onAppPlay: (p) => {
+        setEchoPlay(p);
+        if (p) setEchoExtras((x) => x.filter((e) => !e.faint));
+      },
+      onTurnResult: (r) => {
+        setEchoLast(r);
+        setMarks((m) => ({ ...m, ...marksFromPlay(r.play) }));
+        setEchoExtras((x) => [...x.filter((e) => e.faint), ...r.play.extras.filter((e) => !e.ghost).map((e) => ({ pitch: e.pitch, beat: r.chunk.origin + e.t / beatMs }))]);
+      },
+      // keys while the app plays: not scored, drawn faintly where they fell
+      onIgnored: (x) => setEchoExtras((xs) => [...xs, { ...x, faint: true }].slice(-24)),
+      onCursor: (b) => viewRef.current?.setCursor(b),
+      onEnd: (summary) => {
+        runRef.current = null;
+        setPhase('idle');
+        setEchoView(null);
+        setEchoPlay(null);
+        setEchoLast(null);
+        setEchoExtras((x) => x.filter((e) => !e.faint));
+        const state: EchoResultState = { summary, saved: false };
+        setEchoResult(state);
+        // nothing played back yet (stopped during the count-in or the first demo): nothing to record
+        if (!summary.chunks.some((c) => c.tries > 0)) return;
+        api.postEchoRun({
+          clientId, scoreId: score.id, hands: runSel.hands, fromMeasure: runSel.fromMeasure, toMeasure: runSel.toMeasure, chunkBars, tempoPct: runTempo, bpm: runBpm,
+          durationMs: summary.durationMs, completed: summary.completed, latencyMs, chunks: summary.chunks.map(({ from: f, to: e, tries, right }) => ({ from: f, to: e, tries, right })),
+          finalEvents: summary.final?.events,
+        }).then(
+          () => {
+            if (!mountedRef.current) return;
+            setEchoResult((r) => (r === state ? { ...state, saved: true } : r));
+            void refresh();
+          },
+          (e) => {
+            if (e instanceof ApiError && e.code === 'queued') toast({ kind: 'info', title: t('toastAttemptQueued'), text: e.message });
+            else toast({ kind: 'error', title: t('toastAttemptNotSaved'), text: e instanceof Error ? e.message : undefined });
+          },
+        );
+      },
+    });
+    if (!run) {
+      toast({ kind: 'info', title: t('toastNoNotes') });
+      return;
+    }
+    setResult(null);
+    setEchoResult(null);
+    setHints({});
+    setStartCardOpen(false);
+    setPhase('echo');
+    runRef.current = { stop: run.stop };
+  }, [score, sel, tempoPct, bpm, beatMs, chunkBars, settings.latencyMs, refresh, toast, t]);
+  const echoChunkLabel = (c: { from: number; to: number }) => barRangeLabel(c.from, c.to);
+
   const start = () => {
     if (runRef.current) return;
     if (mode === 'learn') startLearn();
+    else if (mode === 'echo') startEcho();
     else startPlay();
   };
   startRef.current = start;
   const stop = () => {
     setRepeat(false);
     clearRepeatTimer();
-    runRef.current?.stop(mode === 'learn' && phase === 'running');
-    if (phase !== 'running' || mode !== 'learn') setPhase('idle');
+    // a learn run with notes and an echo run with turns are kept (the echo run as practice time only)
+    runRef.current?.stop((mode === 'learn' && phase === 'running') || phase === 'echo');
+    if ((phase !== 'running' || mode !== 'learn') && phase !== 'echo') setPhase('idle');
   };
 
   useEffect(() => {
@@ -718,6 +816,12 @@ function Practice({ score }: { score: Score }) {
           return;
         }
       }
+      // echo: Escape ends the run (like the stop button)
+      if (phase === 'echo' && e.code === 'Escape') {
+        e.preventDefault();
+        stop();
+        return;
+      }
       if (e.code !== 'Space' || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(el.tagName)) return;
       e.preventDefault();
       if (runRef.current) stop();
@@ -733,7 +837,16 @@ function Practice({ score }: { score: Score }) {
   const noRoomFor3d = useMedia(SHORT_LANDSCAPE_QUERY);
   const [hands3dOpen, setHands3dOpen] = useHands3dOpen();
   const [hands3dFailed, setHands3dFailed] = useState(false);
-  const hands3dPanel = handsOn && (settings.hands3d ?? true) && !noRoomFor3d && !hands3dFailed && (mode === 'learn' || !!sim.state || phase === 'demo') && handsCtx.hands.length > 0 && webglAvailable();
+  const hands3dPanel = handsOn && (settings.hands3d ?? true) && !noRoomFor3d && !hands3dFailed && (mode === 'learn' || mode === 'echo' || !!sim.state || phase === 'demo') && handsCtx.hands.length > 0 && webglAvailable();
+  // echo: the hands show the chunk of the turn – they play it with the app, and wait in its start position while the
+  // learner plays it back
+  const echoChunk = phase === 'echo' ? echoPlay?.chunk ?? echoView?.chunk ?? null : null;
+  const echoFrom = echoChunk?.from ?? -1;
+  const echoTo = echoChunk?.to ?? -1;
+  const echoCtx = useMemo(
+    () => (echoFrom < 0 ? null : handsContext(handPlan, buildEvents(score, { hands: sel.hands, fromMeasure: echoFrom, toMeasure: echoTo }), sel.hands, measureStart(score, echoFrom))),
+    [echoFrom, echoTo, handPlan, score, sel.hands],
+  );
   const hands3d = hands3dPanel && hands3dOpen;
   const learn3d = useMemo(() => ({ index: learnPos.index, running: phase === 'running' && mode === 'learn' }), [learnPos.index, phase, mode]);
   // wide screens: the panel stands on its own above the keyboard and stays in view during a run (hands3d.css);
@@ -741,8 +854,8 @@ function Practice({ score }: { score: Score }) {
   const hands3dAside = useMedia(WIDE_QUERY);
   const hands3dView = hands3dPanel && (
     <Hands3DPanel
-      open={hands3dOpen} onOpen={setHands3dOpen} ctx={handsCtx} learn={learn3d} sim={sim.state}
-      beatSeconds={60 / ((score.tempo * (sim.state?.speed ?? 100)) / 100)} play={demoClock} tone={settings.handTone ?? 'tone3'}
+      open={hands3dOpen} onOpen={setHands3dOpen} ctx={echoCtx ?? handsCtx} learn={learn3d} sim={sim.state}
+      beatSeconds={60 / ((score.tempo * (sim.state?.speed ?? 100)) / 100)} play={phase === 'echo' ? echoPlay : demoClock} tone={settings.handTone ?? 'tone3'}
       middleC={naming === 'de' ? 'c¹' : 'C4'} onFail={() => setHands3dFailed(true)}
     />
   );
@@ -785,8 +898,8 @@ function Practice({ score }: { score: Score }) {
   const keysH = useElementHeight(pageRef, '.practice > .keyboard-wrap .keyboard-scroll');
   // a fresh result should be in view without hunting for it (no-op when it already is)
   useEffect(() => {
-    if (result && !busy) revealTogether(resultRef.current, controlsRef.current);
-  }, [result, busy]);
+    if ((result || echoResult) && !busy) revealTogether(resultRef.current, controlsRef.current);
+  }, [result, echoResult, busy]);
   const measureOptions = Array.from({ length: mCount }, (_, i) => i);
   // the mascot in the corner reacts to results and keeps time while the piece is played (src/web/mascot)
   usePracticeMascot({ phase, mode, beatMs, startEpoch, result });
@@ -839,8 +952,9 @@ function Practice({ score }: { score: Score }) {
   };
   const barRangeLabel = (a: number, b: number) => (a === b ? t('barOne', { a: barLabel(a) }) : t('barRange', { a: barLabel(a), b: barLabel(b) }));
   const loopLabel = `${sel.hands === 'R' ? t('loopRightHand') : sel.hands === 'L' ? t('loopLeftHand') : ''}${barRangeLabel(from, to)}`;
-  const now = nowAdvice({ mode, progress, guided, full: isFull, tempoPct });
-  const nowText = t(now.key, { pct: now.pct, n: now.n, label: loopLabel });
+  const playNow = nowAdvice({ mode: mode === 'echo' ? 'play' : mode, progress, guided, full: isFull, tempoPct });
+  const now = mode === 'echo' ? { key: 'nowEcho' as const, pct: tempoPct, n: chunkBars } : playNow;
+  const nowText = mode === 'echo' ? t('nowEcho', { bars: te('chunkBarsShort', { n: chunkBars }), pct: tempoPct }) : t(playNow.key, { pct: playNow.pct, n: playNow.n, label: loopLabel });
   const resultClean = play ? play.clean : !!learn?.lowError;
   const actions = result
     ? resultActions({
@@ -871,6 +985,14 @@ function Practice({ score }: { score: Score }) {
     setCount(null);
     viewRef.current?.setCursor(null);
     if (phase === 'running' && mode === 'learn') setMarks({});
+    if (phase === 'echo') {
+      // thrown away: no result, no marks, nothing recorded
+      setEchoView(null);
+      setEchoPlay(null);
+      setEchoLast(null);
+      setEchoExtras([]);
+      setMarks({});
+    }
   };
   usePianoNavLock(phase !== 'idle', abortRun);
   usePianoRange(scorePitches);
@@ -879,9 +1001,9 @@ function Practice({ score }: { score: Score }) {
   usePianoActions({
     main: phase !== 'idle' ? null
       : firstAction ? { label: actionLabel(firstAction), run: () => (firstAction.kind === 'plan' ? navigate('/') : runAction(firstAction)) }
-      : { label: t(mode === 'learn' ? 'startLearn' : 'startPlay'), run: start },
+      : { label: t(mode === 'learn' ? 'startLearn' : mode === 'echo' ? 'startEcho' : 'startPlay'), run: start },
     keyD: canSimulate && mode === 'learn' ? { label: th('simulate'), run: startSim } : null,
-    keyE: phase === 'idle' ? { label: t(mode === 'learn' ? 'switchToPlay' : 'switchToLearn'), run: () => setMode((m) => (m === 'learn' ? 'play' : 'learn')) } : null,
+    keyE: phase === 'idle' ? { label: t(mode === 'play' ? 'switchToLearn' : 'switchToPlay'), run: () => setMode((m) => (m === 'play' ? 'learn' : 'play')) } : null,
   });
   const resultButtons = result && phase === 'idle' && (
     <div className="result-actions" data-testid="result-actions">
@@ -935,7 +1057,7 @@ function Practice({ score }: { score: Score }) {
   const startCard = handsOn && mode === 'learn' && phase === 'idle' && startCardOpen && (
     <StartPositionCard ctx={handsCtx} score={score} naming={naming} onClose={() => setStartCardOpen(false)} figure={!hands3dAside} />
   );
-  const handsBar = (mode === 'learn' || !!sim.state) && (
+  const handsBar = phase === 'echo' && echoView ? <EchoBar view={echoView} last={echoLast} chunkLabel={echoChunkLabel} /> : (mode === 'learn' || !!sim.state) && (
     <HandsBar
       enabled={handsOn} onToggle={() => void saveSettings({ showHands: !handsOn })}
       line={sim.state ? lineAt(handsCtx, sim.state.index, th, naming, score.keySig) : lineAt(handsCtx, phase === 'running' ? learnPos.index : 0, th, naming, score.keySig)}
@@ -955,6 +1077,14 @@ function Practice({ score }: { score: Score }) {
       data-beat-ms={beatMs}
       data-score={score.id}
       data-focus={String(focus.active)}
+      data-echo-turn={echoView?.turn ?? ''}
+      data-echo-seq={echoView?.seq ?? ''}
+      data-echo-from={echoView?.chunk.from ?? ''}
+      data-echo-to={echoView?.chunk.to ?? ''}
+      data-echo-attempt={echoView?.attempt ?? ''}
+      data-echo-final={echoView ? String(echoView.final) : ''}
+      data-echo-user-epoch={echoView?.userEpoch ?? ''}
+      data-echo-verdict={echoLast?.verdict ?? ''}
       data-wake-lock={wakeLock}
       style={hands3dAside && dockH ? ({ '--run-dock-clear': dockH + 16 } as CSSProperties) : undefined}
     >
@@ -990,9 +1120,10 @@ function Practice({ score }: { score: Score }) {
           <Segmented
             label={t('mode')} testId="mode" value={mode}
             onChange={(m) => !busy && setMode(m)}
-            options={[{ value: 'learn', label: t('modeLearn'), disabled: busy }, { value: 'play', label: t('modePlay'), disabled: busy }]}
+            options={[{ value: 'learn', label: t('modeLearn'), disabled: busy }, { value: 'play', label: t('modePlay'), disabled: busy }, { value: 'echo', label: t('modeEcho'), disabled: busy }]}
           />
         </div>
+        {mode === 'echo' && <EchoChunkControl value={chunkBars} onChange={setChunkBars} disabled={busy} />}
         {hands.length === 2 && (
           <div className="control hands">
             <span className="label">{t('hands')}</span>
@@ -1038,7 +1169,7 @@ function Practice({ score }: { score: Score }) {
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className="controls-more-icon"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4" /></svg>
           <span className="controls-summary">
             {hands.length === 2 ? t(handSel === 'both' ? 'summaryBothHands' : handSel === 'R' ? 'handsRight' : 'handsLeft') : ''}
-            {mode === 'play' ? `${hands.length === 2 ? ' · ' : ''}${t('pct', { n: tempoPct })}` : ''}
+            {mode !== 'learn' ? `${hands.length === 2 ? ' · ' : ''}${t('pct', { n: tempoPct })}` : ''}
             {from !== 0 || to !== mCount - 1 ? ` · ${t('summaryBars', { from: from + 1, to: to + 1 })}` : ''}
           </span>
           <span className="controls-more-label">{t(moreOpen ? 'less' : 'options')}</span>
@@ -1047,13 +1178,13 @@ function Practice({ score }: { score: Score }) {
           {!busy ? (
             <>
               <button type="button" className="btn primary big" onClick={start} data-testid="start">
-                {t(mode === 'learn' ? 'startLearn' : 'startPlay')}
+                {t(mode === 'learn' ? 'startLearn' : mode === 'echo' ? 'startEcho' : 'startPlay')}
               </button>
               <button type="button" className="btn" onClick={startDemo} data-testid="demo">{t('demo')}</button>
             </>
           ) : (
             <button type="button" className="btn big" onClick={stop} data-testid="stop">
-              {t(phase === 'demo' || phase === 'replay' || phase === 'sim' ? 'stop' : 'cancel')}
+              {t(phase === 'demo' || phase === 'replay' || phase === 'sim' || phase === 'echo' ? 'stop' : 'cancel')}
             </button>
           )}
           <button type="button" className="btn focus-toggle" onClick={focus.toggle} aria-pressed={focus.active} data-testid="focus-toggle" aria-label={t(focus.active ? 'focusExit' : 'focus')} title={t(focus.active ? 'focusExit' : 'focusTitle')}>
@@ -1063,7 +1194,7 @@ function Practice({ score }: { score: Score }) {
         </div>
       </section>
 
-      {(!isFull || aidsOff || presets.fromTeacher || (stepBackOffer(progress) && !busy)) && (
+      {((!isFull && mode !== 'echo') || aidsOff || presets.fromTeacher || (stepBackOffer(progress) && !busy && mode !== 'echo')) && (
         <div className="hint-line hint-stack">
       {presets.fromTeacher && (
         <p
@@ -1080,7 +1211,7 @@ function Practice({ score }: { score: Score }) {
           })}
         </p>
       )}
-      {!isFull && (
+      {!isFull && mode !== 'echo' && (
         <p data-testid="passage-info" data-step={passageStep} data-streak={passage?.cleanStreak ?? 0} data-sits={String(!!progress && passageSits(progress, passage))}>
           {t('passageIntro', { label: loopLabel })}{' '}
           {passageDone ? t('passageDone') : t('passageStep', { step: passageStep, streak: passage?.cleanStreak ?? 0, runs: CLEAN_RUNS_PER_STEP })}{' '}
@@ -1088,7 +1219,7 @@ function Practice({ score }: { score: Score }) {
         </p>
       )}
       {aidsOff && <p data-testid="aids-off">{t('aidsOff')}</p>}
-      {stepBackOffer(progress) && !busy && (
+      {stepBackOffer(progress) && !busy && mode !== 'echo' && (
         <p data-testid="step-back-offer">
           {t('stepBackOffer', { pct: step })}{' '}
           <button type="button" className="btn tiny" disabled={backBusy} onClick={() => void doStepBack()} data-testid="step-back">{t('stepBackButton', { pct: LADDER[Math.max(0, (progress?.ladderIdx ?? 1) - 1)] })}</button>
@@ -1105,8 +1236,14 @@ function Practice({ score }: { score: Score }) {
       {/* wide screens: where the hands go, right under the start button (the hands themselves are shown below) */}
       {hands3dAside && startCard}
 
-      <section ref={scoreCardRef} className={`card score-card phase-${phase}`}>
+      <section ref={scoreCardRef} className={`card score-card phase-${phase}${echoView ? ` echo-${echoView.turn}` : ''}`}>
         {count && <div className="countin" data-testid="countin" aria-live="assertive">{count}</div>}
+        {echoView && (
+          <div className={`echo-badge turn-${echoView.turn}`} data-testid="echo-badge" aria-hidden="true">
+            {echoView.count !== null ? <span className="echo-count" data-testid="echo-count">{echoView.count}</span> : null}
+            {te(echoView.turn === 'app' ? 'turnListen' : echoView.turn === 'user' ? 'turnYou' : echoView.turn === 'cue' ? 'turnCue' : 'turnCountin')}
+          </div>
+        )}
         {phase === 'running' && mode === 'learn' && (
           <div className="run-info" data-testid="learn-progress" data-index={learnPos.index} data-total={learnPos.total} data-wrong={learnPos.wrong}>
             {t('learnProgress', { index: learnPos.index, total: learnPos.total, wrong: learnPos.wrong })}
@@ -1114,9 +1251,10 @@ function Practice({ score }: { score: Score }) {
         )}
         <ScoreView
           ref={viewRef} score={score} naming={naming} showNoteNames={showNames} showFingering hands={sel.hands} range={range} marks={marks}
-          fitHeight={shortLandscape ? vh - 24 - keysH : undefined} maxScale={1.6} extras={phase === 'idle' ? result?.extras : undefined} showCounts={showCounts}
+          fitHeight={shortLandscape ? vh - 24 - keysH : undefined} maxScale={1.6} extras={phase === 'echo' || (phase === 'idle' && echoResult) ? echoExtras : phase === 'idle' ? result?.extras : undefined} showCounts={showCounts}
         />
         {result?.play && phase === 'idle' && <ScoreLegend wrong={result.play.wrongNotes > 0} />}
+        {echoResult?.summary.final && phase === 'idle' && <ScoreLegend wrong={echoResult.summary.final.play.wrongNotes > 0} />}
         {score.license && <p className="license">{score.license}</p>}
       </section>
 
@@ -1133,7 +1271,7 @@ function Practice({ score }: { score: Score }) {
       )}
       <Keyboard
         from={kbRange.from} to={kbRange.to} hints={hints} naming={naming} showNames={showNames}
-        hands={hands3d ? undefined : sim.state ? simViews(handsCtx, sim.state) : handsOn && mode === 'learn' ? learnHands : undefined}
+        hands={hands3d ? undefined : sim.state ? simViews(handsCtx, sim.state) : handsOn && mode === 'learn' ? learnHands : handsOn && echoCtx ? startViews(echoCtx) : undefined}
         pressed={sim.state?.phase === 'press' ? sim.state.sounding : undefined} handsDots={shortLandscape}
         top={!dock3d && handsBar && (
           <>
@@ -1143,6 +1281,13 @@ function Practice({ score }: { score: Score }) {
         )}
       />
 
+      {echoResult && !result && phase === 'idle' && (
+        <EchoResultCard
+          state={echoResult} chunkLabel={echoChunkLabel} resultRef={resultRef}
+          onAgain={() => setPendingStart(true)}
+          onPractise={(c) => { setFrom(c.from); setTo(c.to); setPendingStart(true); }}
+        />
+      )}
       {result && (
         <section
           ref={resultRef} className="card result" data-testid="result" data-mode={result.mode} data-saved={outcome ? 'true' : 'false'}
