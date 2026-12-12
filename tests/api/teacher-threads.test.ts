@@ -256,7 +256,7 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     const ev = await call(u, 'POST', `/teacher/threads/${t2.id}/messages`, { kind: 'evaluation' });
     await follow(u, ev.json().run.id);
     const list = (await call(u, 'GET', '/teacher/threads')).json().threads;
-    expect(list.map((t: any) => t.title)).toEqual(['Stunde auswerten', 'Erste Unterhaltung']);
+    expect(list.map((t: any) => t.title)).toEqual(['Session auswerten', 'Erste Unterhaltung']);
 
     const renamed = await call(u, 'PATCH', `/teacher/threads/${t1.id}`, { title: 'Handhaltung' });
     expect(renamed.json().thread.title).toBe('Handhaltung');

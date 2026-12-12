@@ -311,7 +311,16 @@
   .teacher .model-panel { position: fixed; left: 0.6rem; right: 0.6rem; bottom: calc(var(--tabbar-h, 4rem) + 7rem); width: auto; }
 }
 
-/* desktop: the chat fits the window – header, quick actions and composer stay in view while the messages scroll */
+/* desktop: the chat fits the window from where it starts – header, quick actions and the composer are in view
+   without scrolling (a 720 px notebook too) while the messages scroll. The quick help repeats the empty chat's own
+   sentence, so it goes. */
 @media (min-width: 1181px) and (min-height: 501px) {
-  .teacher .messages { max-height: max(20rem, calc(100dvh - 31.5rem)); }
+  .page.teacher > h1 { margin-bottom: 0.2rem; }
+  .page.teacher > .lead { margin-bottom: 0.9rem; }
+  .page.teacher .chat { height: max(28rem, calc(100dvh - var(--topbar-h, 57px) - 10.75rem)); }
+  .page.teacher .chat .messages-wrap { flex: 1; min-height: 0; }
+  .page.teacher .chat .messages { flex: 1; min-height: 4rem; max-height: none; }
+  /* the empty chat's sentence starts at the top (centred in a short scrolling box it would be cut off) */
+  .page.teacher .chat .messages .empty { margin: 0.3rem auto; }
+  .page.teacher .quick-actions .quick-help { display: none; }
 }

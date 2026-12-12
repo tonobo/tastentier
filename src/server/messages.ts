@@ -75,7 +75,7 @@ export const serverMsg = defineMessages({
     autoFailed: 'Die automatische Auswertung ist fehlgeschlagen.',
     autoRetry: 'Der Lehrer war gerade nicht erreichbar – er versucht es gleich noch einmal.',
     autoRetryRateLimit: 'Das Nutzungslimit ist erreicht – der Lehrer versucht es später noch einmal.',
-    kindEvaluation: 'Stunde auswerten',
+    kindEvaluation: 'Session auswerten',
     kindWeekly: 'Wochenrückblick',
     threadEarlier: 'Bisheriger Verlauf',
     threadNew: 'Neues Gespräch',

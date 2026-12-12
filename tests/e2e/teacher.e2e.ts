@@ -66,6 +66,6 @@ describe.skipIf(!enabled)('Claude teacher (real model call)', () => {
 
     const msgs = (await (await page.request.get(`${server.url}/api/teacher/messages`)).json()).messages;
     expect(msgs.map((m: any) => m.role)).toEqual(['user', 'assistant']);
-    expect(msgs[0].content).toBe('Stunde auswerten');
+    expect(msgs[0].content).toBe('Session auswerten');
   }, 300_000);
 });

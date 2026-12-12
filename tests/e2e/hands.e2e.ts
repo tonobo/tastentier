@@ -46,11 +46,14 @@ describe('hands in learn mode', () => {
     await waitAttr(page, 'midi-pill', 'data-connected', (v) => v === 'true');
     await scoreReady(page);
 
-    // start position card: where the hand goes, with the lesson keyboard figure
+    // start position card: where the hand goes, right under the start button; on a wide screen without the lesson
+    // keyboard figure (the hands on the on-screen keyboard show the same at the same time)
     const card = page.getByTestId('start-position');
     expect(await card.getByTestId('start-R').textContent()).toContain('Rechte Hand: Daumen (1) auf c¹');
     expect(await card.getByTestId('start-R').textContent()).toContain('C ist die weiße Taste links neben den Zwillingen');
-    expect(await card.locator('[data-testid="static-keyboard"] .k.marked').count()).toBe(5);
+    expect(await card.getAttribute('data-figure')).toBe('false');
+    expect(await card.locator('[data-testid="static-keyboard"]').count()).toBe(0);
+    expect((await card.boundingBox())!.y).toBeLessThan((await page.getByTestId('score-view').boundingBox())!.y);
 
     // the hand on the keyboard: thumb on c¹ … little finger on g¹, the thumb plays first
     const hand = page.getByTestId('hand-R');

@@ -61,6 +61,19 @@ describe('sentences about the hands', () => {
     const w = getScore('u1-weisse-tasten')!;
     expect(startLines(de, 'R', frameAtBeat(w, 0, 'R'), 'de').frame).toBe('Die anderen Finger liegen daneben, bis g¹.');
   });
+
+  it('tells G and A apart in the triplets, and D in the twins (genitive, not "von den")', () => {
+    const h = getScore('u4-haenschen')!;
+    const g = frameAtBeat(h, 0, 'R');
+    expect(startLines(de, 'R', g, 'de').landmark).toBe('G liegt zwischen der ersten und der zweiten schwarzen Taste der Drillinge (drei schwarze Tasten).');
+    expect(startLines(en, 'R', g, 'en').landmark).toBe('G lies between the first and the second black key of the triplets (three black keys).');
+    const at = (pitch: number) => ({ ...g, plays: [{ ...g.plays[0], finger: 1 as const, pitch }] });
+    expect(startLines(de, 'R', at(69), 'de').landmark).toBe('A liegt zwischen der zweiten und der dritten schwarzen Taste der Drillinge (drei schwarze Tasten).');
+    expect(startLines(en, 'R', at(69), 'en').landmark).toBe('A lies between the second and the third black key of the triplets (three black keys).');
+    expect(startLines(de, 'R', at(62), 'de').landmark).toBe('D liegt zwischen den beiden schwarzen Tasten der Zwillinge (zwei schwarze Tasten).');
+    expect(startLines(de, 'R', at(66), 'de').landmark).toBe('Fis ist eine schwarze Taste der Drillinge (drei schwarze Tasten).');
+    expect(startLines(de, 'R', at(65), 'de').landmark).toBe('F ist die weiße Taste links neben den Drillingen (drei schwarze Tasten).');
+  });
 });
 
 describe('what the keyboard draws', () => {

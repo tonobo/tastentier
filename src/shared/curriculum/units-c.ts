@@ -413,8 +413,8 @@ Mit Pedal (ein Wechsel pro Takt) klingt das schon nach einem richtigen Stück. V
   ]),
 
   unit(14, 'Rhythmus II und Ausdruck', 'Monat 9–10', 'Sechzehntel, Synkopen, der Sechsachteltakt – und die Zeichen, die sagen, wohin es geht: Wiederholung, Klammern, Fermate.', [
-    lesson('u14-sechzehntel', 'rhythmus', 'Sechzehntel', ['Sechzehntel als Viertelschläge zählen: „1 e und e“', 'Viertel, Achtel und Sechzehntel im selben Puls spielen'], `
-Eine **Sechzehntel** dauert einen Viertelschlag: Vier Sechzehntel füllen ein Viertel. Sie hat zwei Fähnchen oder – in Gruppen – einen **Doppelbalken**.
+    lesson('u14-sechzehntel', 'rhythmus', 'Sechzehntel', ['Sechzehntel zählen – vier auf jeden Schlag: „1 e und e“', 'Viertel, Achtel und Sechzehntel im selben Puls spielen'], `
+Eine **Sechzehntel** dauert ein Viertel eines Schlags: Vier Sechzehntel füllen einen Schlag, also eine Viertelnote. Sie hat zwei Fähnchen oder – in Gruppen – einen **Doppelbalken**.
 
 ${noten('zaehlen ohne-finger', `
 titel: Ein Schlag, geteilt in zwei Achtel und in vier Sechzehntel

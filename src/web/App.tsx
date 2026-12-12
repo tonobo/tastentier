@@ -1,34 +1,38 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
-import { EarTrainer } from './pages/EarTrainer';
-import { SightreadTrainer } from './pages/SightreadTrainer';
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { useActiveTime } from './lib/activeTime';
 import { installComputerKeyboard } from './midi/computerKeyboard';
 import { MidiProvider, useMidi } from './midi/provider';
-import { NotationDemoPage } from './pages/NotationDemo';
-import { MascotGalleryPage } from './pages/MascotGallery';
-import { WidgetGalleryPage } from './teacher/widgets/WidgetGallery';
 import { MascotCompanion } from './mascot/MascotCompanion';
 import { PianoNav } from './pianoNav/PianoNav';
 import { ChatDock } from './teacher/ChatPanel';
 import { TeacherChatProvider } from './teacher/TeacherChatProvider';
 import { LessonPage, PathPage } from './pages/Path';
-import { IntervalTrainer } from './pages/IntervalTrainer';
 import { PiecesPage } from './pages/Pieces';
 import { PracticePage } from './pages/Practice';
-import { ProgressPage } from './pages/Progress';
-import { ReadingTrainer } from './pages/ReadingTrainer';
-import { RhythmTrainer } from './pages/RhythmTrainer';
-import { SettingsPage } from './pages/Settings';
-import { TeacherPage } from './pages/Teacher';
 import { TodayPage } from './pages/Today';
-import { TrainerPage } from './pages/Trainer';
 import { scrollRoot } from './lib/scrollRoot';
+import { useRouteTitle } from './lib/docTitle';
+import { lazyPage } from './lib/lazyPage';
 import { AuthGate } from './auth';
 import { AppProvider, useApp } from './state';
 import { useT } from './i18n';
 import { shellMsg } from './shell.i18n';
+
+// pages off the daily path load on first visit (lib/lazyPage.ts)
+const EarTrainer = lazyPage(() => import('./pages/EarTrainer'), 'EarTrainer');
+const SightreadTrainer = lazyPage(() => import('./pages/SightreadTrainer'), 'SightreadTrainer');
+const NotationDemoPage = lazyPage(() => import('./pages/NotationDemo'), 'NotationDemoPage');
+const MascotGalleryPage = lazyPage(() => import('./pages/MascotGallery'), 'MascotGalleryPage');
+const WidgetGalleryPage = lazyPage(() => import('./teacher/widgets/WidgetGallery'), 'WidgetGalleryPage');
+const IntervalTrainer = lazyPage(() => import('./pages/IntervalTrainer'), 'IntervalTrainer');
+const ProgressPage = lazyPage(() => import('./pages/Progress'), 'ProgressPage');
+const ReadingTrainer = lazyPage(() => import('./pages/ReadingTrainer'), 'ReadingTrainer');
+const RhythmTrainer = lazyPage(() => import('./pages/RhythmTrainer'), 'RhythmTrainer');
+const SettingsPage = lazyPage(() => import('./pages/Settings'), 'SettingsPage');
+const TeacherPage = lazyPage(() => import('./pages/Teacher'), 'TeacherPage');
+const TrainerPage = lazyPage(() => import('./pages/Trainer'), 'TrainerPage');
 
 const GEAR = 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1';
 
@@ -59,6 +63,24 @@ function MidiPill() {
       <span>{label}</span>
     </NavLink>
   );
+}
+
+const TRAINER_TITLES = {
+  noten: 'titleReading', rhythmus: 'titleRhythm', intervalle: 'titleIntervals', blattspiel: 'titleSightread', gehoer: 'titleEar',
+} as const satisfies Record<string, keyof typeof shellMsg.de>;
+
+/** document.title for every route; pages with a more specific name set it themselves (lib/docTitle.ts) */
+function RouteTitle() {
+  const { pathname } = useLocation();
+  const t = useT(shellMsg);
+  const [, first = '', second = ''] = pathname.split('/');
+  const nav = NAV.find((n) => n.to === `/${first}`);
+  const page = first === 'trainer' && second in TRAINER_TITLES ? t(TRAINER_TITLES[second as keyof typeof TRAINER_TITLES])
+    : first === 'ueben' ? t('titlePractice')
+    : nav ? t(nav.label)
+    : null;
+  useRouteTitle(pathname, page);
+  return null;
 }
 
 function ScrollTop() {
@@ -95,6 +117,7 @@ function Shell() {
     >
       <TeacherChatProvider>
       <ScrollTop />
+      <RouteTitle />
       <a className="skip-link" href="#main">{t('skipToContent')}</a>
       <div className="shell">
         <header className="topbar">
@@ -123,6 +146,7 @@ function Shell() {
         </nav>
         <main id="main" tabIndex={-1}>
           <ErrorBoundary key={pathname}>
+          <Suspense fallback={<div className="page narrow" aria-busy="true" data-testid="page-loading"><p className="muted">{t('loading')} …</p></div>}>
           <Routes>
             <Route path="/" element={<TodayPage />} />
             <Route path="/lernpfad" element={<PathPage />} />
@@ -143,6 +167,7 @@ function Shell() {
             <Route path="/teacher-widgets" element={<WidgetGalleryPage />} />
             <Route path="*" element={<div className="page narrow"><h1>{t('notFound')}</h1><NavLink className="btn" to="/">{t('toHome')}</NavLink></div>} />
           </Routes>
+          </Suspense>
           </ErrorBoundary>
         </main>
         <MascotCompanion />

@@ -184,7 +184,7 @@ describe('adaptive teacher with the MIDI keyboard emulator', () => {
     expect(params.focusNotes).toEqual([67]);
     expect(await page.getByTestId('coach-bias').textContent()).toMatch(/Heute mit Schwerpunkt: mehr g¹ \(gingen zuletzt öfter daneben\)\./);
     await page.goto(`${server.url}/trainer/noten`);
-    expect(await page.getByTestId('coach-bias').textContent()).toMatch(/Heute öfter dabei: g¹ \(Violin\)\./);
+    expect(await page.getByTestId('coach-bias').textContent()).toMatch(/Heute öfter dabei: g¹ \(Violinschlüssel\)\./);
   });
 
   it('shows the skill overview with trend text and problem spots on Fortschritt', async () => {

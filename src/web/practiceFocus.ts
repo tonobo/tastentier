@@ -285,3 +285,24 @@ export function useElementHeight(root: RefObject<HTMLElement | null>, selector: 
   }, [root, selector]);
   return h;
 }
+
+/**
+ * Height of an element that comes and goes with the page's state (px, 0 while absent): looked up again whenever
+ * `key` changes, then followed with a ResizeObserver.
+ */
+export function useLiveElementHeight(root: RefObject<HTMLElement | null>, selector: string | null, key: string): number {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const el = selector ? root.current?.querySelector<HTMLElement>(selector) : null;
+    if (!el) {
+      setH(0);
+      return;
+    }
+    const measure = () => setH(Math.round(el.getBoundingClientRect().height));
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  }, [root, selector, key]);
+  return h;
+}

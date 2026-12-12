@@ -301,7 +301,7 @@ describe('Tastentier with the MIDI keyboard emulator', () => {
     expect(await r.getAttribute('data-hints')).toBe('2');
     expect(await r.getAttribute('data-hint-limit')).toBe('2');
     expect(await r.getAttribute('data-names')).toBe('true');
-    expect(await r.textContent()).toContain('2 Tastenhinweise');
+    expect(await r.textContent()).toContain('2 Markierungen');
     expect(await r.textContent()).toContain('11 Töne');
     expect(await page.locator('.score-host .mark-done').count()).toBeGreaterThan(5);
     expect(await page.locator('.score-host .mark-trouble').count()).toBeGreaterThan(0);
@@ -341,7 +341,7 @@ describe('Tastentier with the MIDI keyboard emulator', () => {
     expect(await r.getAttribute('data-events')).toBe('hintsBlocked');
     expect(await page.getByTestId('hints-blocked').textContent()).toContain('Tastenmarkierung');
 
-    // with "Tasten zeigen" switched off the same notes earn the star
+    // with "Tasten markieren" switched off the same notes earn the star
     await openPracticeOptions(page);
     await page.getByTestId('toggle-keys').uncheck();
     await page.getByTestId('start').click();
@@ -405,9 +405,9 @@ describe('Tastentier with the MIDI keyboard emulator', () => {
     expect(await page.getByTestId('result').textContent()).toContain('cis¹ (Takt 3)');
     // the wrong note is drawn into the score as a red ×-head, and a legend explains the colours
     expect(await page.locator('[data-testid="score-extras"] .xhead[data-pitch="61"]').count()).toBe(1);
-    expect(await page.getByTestId('score-legend').textContent()).toContain('falscher Ton');
+    expect(await page.getByTestId('score-legend').textContent()).toContain('falsche Taste');
 
-    expect(await page.getByTestId('result').textContent()).toContain('1 falscher Ton');
+    expect(await page.getByTestId('result').textContent()).toContain('1 falsche Taste');
     expect(await page.getByTestId('result').textContent()).toContain('mindestens 85 %');
 
     // a careful performance with human-sized jitter is a clean run – but one lucky run at 100 % is no longer

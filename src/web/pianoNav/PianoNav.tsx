@@ -52,10 +52,11 @@ function resolveMain(): PianoAction | null {
 const keyAction = (key: ActionKey): PianoAction | null => currentActions()?.[key === 'D' ? 'keyD' : 'keyE'] ?? null;
 
 /**
- * The buttons and links hint mode labels: visible in the viewport and not covered (by the overlay, the chat, a
- * sticky bar), in reading order.
+ * The buttons and links hint mode labels: visible in the viewport and not covered (by the chat, a sticky bar), in
+ * reading order. The hint card itself (`own`) does not count as a cover: what lies under it still gets a label
+ * (drawn above the card), or it could not be reached at all – there is no scrolling from the piano.
  */
-function collectHintTargets(): HTMLElement[] {
+function collectHintTargets(own: Element | null): HTMLElement[] {
   const roots = [document.getElementById('main'), ...document.querySelectorAll('nav')].filter((r): r is HTMLElement => !!r);
   const seen = new Set<Element>();
   const items: { el: HTMLElement; top: number; left: number }[] = [];
@@ -73,7 +74,7 @@ function collectHintTargets(): HTMLElement[] {
       const x = (Math.max(r.left, 0) + Math.min(r.right, vw)) / 2;
       const y = (Math.max(r.top, 0) + Math.min(r.bottom, vh)) / 2;
       const hit = document.elementFromPoint(x, y);
-      if (hit && !el.contains(hit) && !hit.contains(el)) continue;
+      if (hit && !el.contains(hit) && !hit.contains(el) && !own?.contains(hit)) continue;
       items.push({ el, top: r.top, left: r.left });
     }
   }
@@ -267,11 +268,27 @@ export function PianoNav({ nav }: { nav: NavTarget[] }) {
     };
   }, [menu]);
 
-  // hint mode: count the targets once its (small) overlay is on screen, so nothing under it gets a label
+  // hint mode: count the targets once its (small) card is on screen; the card then takes the edge of the window
+  // (bottom or top) that covers fewer of them
+  const [hintPlace, setHintPlace] = useState<'bottom' | 'top'>('bottom');
   useLayoutEffect(() => {
     if (menu !== 'hint' || hints) return;
-    targetsRef.current = collectHintTargets();
-    machineRef.current?.setHintCount(targetsRef.current.length);
+    const card = document.querySelector<HTMLElement>('.piano-nav.hint');
+    const targets = collectHintTargets(card);
+    targetsRef.current = targets;
+    if (card) {
+      const c = card.getBoundingClientRect();
+      const gap = 12;
+      const covered = (top: number, bottom: number) =>
+        targets.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.bottom > top && r.top < bottom && r.right > c.left && r.left < c.right;
+        }).length;
+      const atBottom = covered(window.innerHeight - c.height - gap, window.innerHeight);
+      const atTop = covered(0, c.height + gap);
+      setHintPlace(atTop < atBottom ? 'top' : 'bottom');
+    }
+    machineRef.current?.setHintCount(targets.length);
   }, [menu, hints]);
 
   const lk = leaderKeys(inst.low, inst.high, musicLow());
@@ -310,6 +327,10 @@ export function PianoNav({ nav }: { nav: NavTarget[] }) {
     const firstKeys = new Set(labels.filter((l) => prefix === null || l[0] === prefix).map((l) => (prefix === null ? l[0] : l[1])));
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    // a label whose spot lies on the hint card goes to the card's edge, so the card's own text stays readable
+    const card = document.querySelector('.piano-nav.hint')?.getBoundingClientRect();
+    const onCard = (x: number, y: number) => !!card && x >= card.left && x <= card.right && y >= card.top - 6 && y <= card.bottom;
+    const clearOfCard = (y: number) => (card ? (hintPlace === 'top' ? card.bottom + 14 : card.top - 10) : y);
     return (
       <>
         {state_}
@@ -323,17 +344,20 @@ export function PianoNav({ nav }: { nav: NavTarget[] }) {
             const nextKey = prefix === null ? l[0] : l[1];
             // a low target (a text link) gets its label beside it, so the text stays readable; others at the top left
             const side = r.height < 30 && r.left > 72;
+            const x = side ? r.left - 4 : Math.max(4, r.left);
+            const y0 = side ? r.top + r.height / 2 : Math.max(12, r.top);
+            const y = onCard(x, y0) ? clearOfCard(y0) : y0;
             return (
               <span
                 key={i} className={`piano-hint ${nextKey >= 72 ? 'upper' : 'middle'}${l.length === 2 ? ' pair' : ''}${side ? ' side' : ''}`}
-                style={side ? { top: r.top + r.height / 2, left: r.left - 4 } : { top: Math.max(12, r.top), left: Math.max(4, r.left) }} data-testid="piano-hint" data-label={l.join(',')} data-target={textOf(el).slice(0, 60)}
+                style={{ top: y, left: x }} data-testid="piano-hint" data-label={l.join(',')} data-target={textOf(el).slice(0, 60)}
               >
                 {l.map((p, k) => <b key={k} className={prefix !== null && k === 0 ? 'done' : ''}>{noteName(p, naming)}</b>)}
               </span>
             );
           })}
         </div>
-        <section className="piano-nav hint" data-testid="piano-nav" data-menu="hint" role="dialog" aria-modal="false" aria-label={t('title')}>
+        <section className="piano-nav hint" data-testid="piano-nav" data-menu="hint" data-place={hintPlace} role="dialog" aria-modal="false" aria-label={t('title')}>
           {head(<><span className="crumb">{t('title')} › </span>{t('hintTitle')}</>, pages > 1 ? t('pageOf', { page: page + 1, pages }) : undefined)}
           <div className="piano-nav-body hint-body">
             <TwoOctaves used={firstKeys} naming={naming} aria={t('hintKeysAria')} />

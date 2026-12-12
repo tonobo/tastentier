@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useDocumentTitle } from '../lib/docTitle';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { lessonContext, usePublishPageContext } from '../teacher/pageContext';
 import { getCurriculumScore, getLesson, getUnit, LESSONS, localized, scoreKindLabel, songRoad, songsOf, STRANDS, UNITS, upcomingSongs, type Lesson, type Strand } from '../../shared/curriculum';
@@ -169,6 +170,7 @@ export function LessonPage() {
   const lang = useLang();
   const base = getLesson(lessonId);
   const lesson = base && localized(base, lang);
+  useDocumentTitle(lesson?.title);
   // Opening the text is part of the lesson: it is recorded once, and a lesson never completes itself unread.
   const wasOpened = !lesson || !!state.lessons[lesson.id]?.openedAt || !!state.lessons[lesson.id]?.completedAt;
   useEffect(() => {

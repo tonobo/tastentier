@@ -24,12 +24,21 @@
 /* a short landscape screen (a phone on its side) has no room: the page draws the 2D dots there */
 
 /* The open panel stays in view while the learner plays. Wide screens: it stands on its own above the on-screen
-   keyboard and sticks to the bottom of the window during a run or a demonstration; the music's cursor keeps clear
-   of it (ScoreView). Phones and tablets: it is part of the keyboard block, which sticks there anyway. */
+   keyboard, together with the line above it (what to do now, "Show me" and its controls) as the dock
+   (.practice-dock), which sticks to the bottom of the window during a run, a demonstration or "Show me"; the
+   music's cursor keeps clear of its measured height (--run-dock-clear, set by the page). Phones and tablets: it is
+   part of the keyboard block, which sticks there anyway. */
 .keyboard-wrap > .hands3d { align-self: stretch; width: 100%; }
 @media (min-width: 1181px) and (min-height: 501px) {
-  html[data-practice-run] .practice > .hands3d.open { position: sticky; bottom: 0.4rem; z-index: 6; box-shadow: 0 -0.6rem 0.8rem -0.4rem var(--bg, #f6f3ee); }
-  html[data-practice-run] .practice:has(> .hands3d.open) .score-view { --score-follow-bottom: 330; }
+  .practice > .practice-dock > .hands3d { margin: 0; }
+  .practice > .practice-dock > .hands-bar { margin: 0 0 0.35rem; }
+  /* a 720 px notebook screen: the music, the stop button and the hands all fit at once */
+  .practice > .practice-dock .hands3d-stage { height: clamp(150px, 24vh, 270px); }
+  html[data-practice-run] .practice > .practice-dock[data-docked='true'] {
+    position: sticky; bottom: 0; z-index: 6; padding: 0.4rem 0 0.4rem; background: var(--bg, #f6f3ee);
+    box-shadow: 0 -0.6rem 0.8rem -0.4rem var(--bg, #f6f3ee);
+  }
+  html[data-practice-run] .practice:has(> .practice-dock[data-docked='true']) .score-view { --score-follow-bottom: var(--run-dock-clear, 330); }
 }
 @media (max-width: 720px) and (orientation: portrait) {
   .practice:has(.hands3d.open) .score-view { --score-follow-bottom: 290; }

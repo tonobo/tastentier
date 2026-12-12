@@ -116,8 +116,8 @@ text: Erst Finger 1–2–3 auf C D E. In der Pause rückt der Daumen aufs F, da
 
 - Jedes C spielst du mit dem **Mittelfinger (3)** – das ist die kleine 3 über bzw. unter der Note. Die Hand bleibt hier nicht liegen, sie **springt** von C zu C, und mit dem Mittelfinger triffst du am sichersten.
 - Such beim Springen nicht das C, sondern die **Zwillinge**: Blick auf die nächste Zweiergruppe, Mittelfinger links daneben.
-- Spring früh: Auf die „2“ einer Halben loslassen und schon rüber – dann bist du auf der nächsten „1“ da.
-- **c** und **C** sind beide ein C, eine Oktave (acht weiße Tasten) auseinander. Kleiner Buchstabe = höher.
+- Spring rechtzeitig: Halte die Halbe fast bis zum Ende und lös die Hand erst kurz vor dem nächsten Ton – dann bist du pünktlich da.
+- **c** und **C** sind beide ein C, eine Oktave auseinander (sieben weiße Tasten weiter). Kleiner Buchstabe = höher.
 - Links am Ende: erst eine **Halbe** (hohl, mit Hals – 2 Schläge), zuletzt eine **Ganze** (hohl, ohne Hals – 4 Schläge). Dieselbe Taste, nur länger halten. Lesen musst du das noch nicht – genauer kommt es gleich in „Puls, Viertel, Halbe, Ganze“.
 - Erst im Lernmodus ohne Zeitdruck, bis jeder Sprung ohne Fehlgriff sitzt – dann mit Metronom.
 

@@ -128,7 +128,7 @@ export const settingsMsg = defineMessages({
     goals: 'Deine Ziele',
     goalsHelp: 'Der Lehrer liest sie und richtet Rückmeldungen und Plan danach aus.',
     goalsPlaceholder: 'z. B. Weihnachtslieder begleiten, irgendwann Für Elise, vom Blatt spielen können',
-    autoReview: 'Jede Übe-Session von selbst auswerten (etwa 20 Minuten nach dem letzten Ton, ab fünf Minuten Übezeit)',
+    autoReview: 'Jede Session von selbst auswerten (etwa 20 Minuten nach dem letzten Ton, ab fünf Minuten Übezeit)',
     autoWeekly: 'Einmal pro Woche einen Wochenbrief schreiben (wenn du die App in der neuen Woche zum ersten Mal öffnest)',
     autoToday: 'Heute {n} von höchstens {max} automatischen Auswertungen.',
     autoLast: ' Zuletzt: {kind} am {date}',

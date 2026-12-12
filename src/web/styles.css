@@ -132,6 +132,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
+/* wide screens: a known height, so bars below it (the practice controls during a run) can stick right under it */
+@media (min-width: 1181px) {
+  :root { --topbar-h: 57px; }
+  .topbar { min-height: var(--topbar-h); }
+}
 .brand { display: flex; align-items: center; gap: 0.5rem; font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; color: var(--ink); text-decoration: none; flex: none; }
 .brand .b-fill { fill: var(--accent); }
 .brand .b-ink { fill: var(--accent-ink); }

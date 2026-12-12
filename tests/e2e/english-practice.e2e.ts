@@ -65,7 +65,7 @@ describe('practice page and trainers in English', () => {
     expect(await page.getByTestId('mode').getAttribute('aria-label')).toBe('Mode');
     expect(await page.getByTestId('focus-toggle').getAttribute('aria-label')).toBe('Focus');
     const controls = (await page.locator('section.controls').textContent())!;
-    for (const label of ['Tempo', 'Ladder: 60%', 'Bars (loop)', 'Note names', 'Show keys', 'Counts', 'Metronome', 'Repeat']) expect(controls, label).toContain(label);
+    for (const label of ['Tempo', 'Ladder: 60%', 'Loop (bars)', 'Note names', 'Highlight keys', 'Counts', 'Metronome', 'Play again and again']) expect(controls, label).toContain(label);
     expect(controls).not.toMatch(GERMAN);
     expect(await page.getByLabel('from bar').count()).toBe(1);
     expect(await page.locator('.practice-head').textContent()).toContain('4/4 time · target tempo ♩ = 80');
@@ -92,16 +92,16 @@ describe('practice page and trainers in English', () => {
     expect(await result.locator('h2').textContent()).toBe('Not clean yet');
     expect(await result.locator('.chips .chip').allTextContents()).toEqual([
       `${await result.getAttribute('data-perfekt')} perfect`, `${await result.getAttribute('data-gut')} good`, `${await result.getAttribute('data-ok')} ok`,
-      `${await result.getAttribute('data-verpasst')} missed`, '1 wrong note',
+      `${await result.getAttribute('data-verpasst')} missed`, '1 wrong key',
     ]);
     const text = (await result.textContent())!;
-    for (const part of ['Notes hit', 'Timing', 'Tendency', '1× clearly too late.', 'Marked orange (early) or violet (late) in the score.', 'Wrong notes: ', 'Problem bars', 'Clean means: nothing missed, nothing wrong and at least']) {
+    for (const part of ['Notes hit', 'Timing', 'Tendency', '1× clearly too late.', 'Marked orange (early) or violet (late) in the score.', 'Wrong keys: ', 'A loop is worthwhile here', 'Clean means: nothing missed, nothing wrong and at least']) {
       expect(text, part).toContain(part);
     }
     expect(text).toMatch(/Practise bar \d+/);
-    expect(text).toMatch(/Wrong notes: \S+ \(bar \d+\)/);
+    expect(text).toMatch(/Wrong keys: \S+ \(bar \d+\)/);
     expect(text).not.toMatch(GERMAN);
-    expect(await page.getByTestId('score-legend').locator('li').allTextContents()).toEqual(['perfect', 'good', 'ok', 'too early', 'too late', 'missed', '×wrong note']);
+    expect(await page.getByTestId('score-legend').locator('li').allTextContents()).toEqual(['perfect', 'good', 'ok', 'too early', 'too late', 'missed', '×wrong key']);
     expect(await page.getByTestId('score-legend').getAttribute('aria-label')).toBe('Colours in the score');
 
     // the attempt is listed in the history, with an English date and badge
@@ -136,7 +136,7 @@ describe('practice page and trainers in English', () => {
     const result = page.getByTestId('result');
     expect(await result.getAttribute('data-clean')).toBe('true');
     expect(await result.locator('h2').textContent()).toBe('Clean run');
-    expect(await result.locator('.chips .chip').last().textContent()).toBe('0 wrong notes');
+    expect(await result.locator('.chips .chip').last().textContent()).toBe('0 wrong keys');
     expect(await page.getByTestId('next-step').textContent()).toBe('2 more clean runs in a row until the next step.');
     expect(await result.textContent()).not.toMatch(GERMAN);
     await expectEnglishPage(page, 'Practice with clean result');
@@ -151,12 +151,12 @@ describe('practice page and trainers in English', () => {
     await page.getByTestId('start').click();
     await waitAttr(page, 'practice', 'data-phase', (v) => v === 'running');
     const events = buildEvents(score);
-    expect(await page.getByTestId('learn-progress').textContent()).toBe(`0 / ${events.length} · 0 wrong`);
+    expect(await page.getByTestId('learn-progress').textContent()).toBe(`0 / ${events.length} · wrong keys: 0`);
     for (let i = 0; i < events.length; i++) {
       if (i === 3) {
         await emu.playNote(events[i].notes[0].pitch + 1, { holdMs: 50 });
         await waitAttr(page, 'learn-progress', 'data-wrong', (v) => v === '1');
-        expect(await page.getByTestId('learn-progress').textContent()).toBe(`3 / ${events.length} · 1 wrong`);
+        expect(await page.getByTestId('learn-progress').textContent()).toBe(`3 / ${events.length} · wrong keys: 1`);
       }
       for (const n of events[i].notes) emu.noteOn(n.pitch, emu.humanVelocity());
       if (i < events.length - 1) await waitAttr(page, 'learn-progress', 'data-index', (v) => v === String(i + 1));
@@ -169,8 +169,8 @@ describe('practice page and trainers in English', () => {
     expect(await result.locator('h2').textContent()).toBe('Played through with few mistakes');
     const chips = await result.locator('.chips .chip').allTextContents();
     expect(chips[0]).toBe(`${score.notes.length} notes`);
-    expect(chips[1]).toBe('1 wrong');
-    expect(chips[2]).toMatch(/^\d+ key hints?$/);
+    expect(chips[1]).toBe('1 wrong key');
+    expect(chips[2]).toMatch(/^\d+ highlights?$/);
     expect(chips[3]).toMatch(/^\d+ s$/);
     const text = (await result.textContent())!;
     expect(text).toContain('A loop is worthwhile here');

@@ -47,6 +47,8 @@
 
 /* hint mode: a small card at the bottom, the labels on the buttons */
 .piano-nav.hint { width: min(34rem, calc(100vw - 2rem)); padding: 0.55rem 0.9rem 0.5rem; }
+/* the card takes the edge that covers fewer targets (PianoNav.tsx); a target under it still gets its label above it */
+.piano-nav.hint[data-place='top'] { top: max(0.5rem, env(safe-area-inset-top)); bottom: auto; }
 .piano-nav.hint .piano-nav-head { justify-content: flex-start; }
 .piano-nav.hint .piano-nav-head span:last-child { margin-left: auto; }
 .piano-nav.hint .piano-nav-bar { margin: 0.35rem 0 0.45rem; }
