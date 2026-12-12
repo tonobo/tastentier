@@ -8,7 +8,7 @@ import { getScore } from '../../src/shared/curriculum';
 import { buildEvents } from '../../src/shared/score';
 import { learnPayload } from '../helpers';
 import { MidiKeyboardEmulator } from '../../tools/midi-keyboard-emulator';
-import { openNotebook, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
+import { openNotebook, openPracticeOptions, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
 
 let server: ServerHandle;
 let emu: MidiKeyboardEmulator;
@@ -128,6 +128,34 @@ describe('practice flow', () => {
     await learnRun(page, 'u1-weisse-tasten');
     await sleep(300);
     expect(await page.getByTestId('memorized-nudge').count()).toBe(0);
+  });
+
+  it('"Repeat" starts no run after the page was left in the pause between two passes', async () => {
+    const page = nb.page;
+    const count = async () => ((await (await page.request.get(`${server.url}/api/attempts?scoreId=u2-lamm&limit=200`)).json()).attempts as unknown[]).length;
+    const before = await count();
+    // one bar at 150 %: a pass of a few seconds that ends by itself (nothing is played)
+    const res = await page.goto(`${server.url}/ueben/u2-lamm?modus=spiel&bars=1&tempo=150`);
+    // the SPA comes with its security headers (the harness fails the run on any CSP violation)
+    expect(res!.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(res!.headers()['x-content-type-options']).toBe('nosniff');
+    expect(res!.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
+    await scoreReady(page);
+    await openPracticeOptions(page);
+    await page.getByTestId('toggle-repeat').check();
+    await page.getByTestId('start').click();
+    await waitAttr(page, 'result', 'data-saved', (v) => v === 'true');
+    // "Repeat" works: the next pass starts by itself …
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'countin' || v === 'running');
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'idle');
+    await waitAttr(page, 'result', 'data-saved', (v) => v === 'true');
+    expect(await count()).toBe(before + 2);
+    // … and leaving the page in the pause before the third one ends it: no ghost run, no attempt nobody played
+    await page.locator('.topnav a[href="/stuecke"]').click();
+    await page.waitForURL(/\/stuecke$/);
+    await sleep(7000);
+    expect(await count()).toBe(before + 2);
+    expect(nb.cspViolations).toEqual([]);
   });
 
   it('phones show the sentence above the music, not in the dock', async () => {
