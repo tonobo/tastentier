@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CURRICULUM_SCORES, getLesson, localized, scoreKindLabel, STRANDS, UNITS, type Strand } from '../../shared/curriculum';
 import type { Lang } from '../../shared/i18n/core';
 import { parseScoreText, ScoreParseError } from '../../shared/parser';
@@ -10,6 +10,7 @@ import { ScoreView } from '../components/ScoreView';
 import { useLang, useT } from '../i18n';
 import { rich } from '../lib/rich';
 import { useApp } from '../state';
+import { usePianoActions } from '../pianoNav/registry';
 import { currentLessonId } from '../../shared/plan';
 import { piecesMsg } from './Pieces.i18n';
 import './path.css';
@@ -39,6 +40,11 @@ export function PiecesPage() {
   const [source, setSource] = useState(EXAMPLE);
   const [saving, setSaving] = useState(false);
   const boss = state.settings.bossId;
+  // piano navigation: C practises the chosen challenge, or the first piece of the next lesson that has no 3 stars yet
+  const navigate = useNavigate();
+  const lessonPieces = current ? getLesson(current)!.scores : [];
+  const mainId = boss ?? lessonPieces.find((id) => (state.pieces[id]?.stars ?? 0) < 3) ?? lessonPieces[0] ?? null;
+  usePianoActions({ main: editing || !mainId ? null : { label: `${t('practise')}: ${scoreTitle(mainId)}`, run: () => navigate(`/ueben/${mainId}`) } });
 
   const preview = useMemo((): { score?: Score; error?: string } => {
     if (!editing) return {};

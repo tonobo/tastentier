@@ -3,12 +3,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bus, type InputEvent, type InputSource } from '../../src/web/midi/bus';
-import { CHORD_MS, leaderKeys, PianoNavMachine, TIMEOUT_MS, type NavConfig, type NavEffect } from '../../src/web/pianoNav/machine';
+import { HINT_KEYS, HINT_PAGE_SIZE, hintLabels, hintStep, readingOrder } from '../../src/web/pianoNav/hints';
+import { abortAllowed, CHORD_MS, HOLD_MS, leaderKeys, PianoNavMachine, TIMEOUT_MS, type ActionKey, type NavConfig, type NavEffect } from '../../src/web/pianoNav/machine';
 
 const A0 = 21;
 const H0 = 23;
 
-function setup(cfg: Partial<NavConfig> = {}) {
+function setup(cfg: Partial<NavConfig> = {}, actions: Partial<Record<ActionKey, boolean>> = { D: true, E: true }) {
   const config: NavConfig = { enabled: true, locked: false, leader: [A0, H0], ...cfg };
   const delivered: InputEvent[] = [];
   const effects: NavEffect[] = [];
@@ -18,7 +19,7 @@ function setup(cfg: Partial<NavConfig> = {}) {
     if (e.type === 'off') held.delete(e.pitch);
     delivered.push(e);
   };
-  const m = new PianoNavMachine({ config: () => config, deliver, effect: (e) => effects.push(e), heldCount: () => held.size });
+  const m = new PianoNavMachine({ config: () => config, deliver, effect: (e) => effects.push(e), heldCount: () => held.size, hasAction: (k) => !!actions[k] });
   let now = 1000;
   /** an event as the bus would get it: what the machine does not take is delivered right away */
   const send = (e: InputEvent) => {
@@ -176,9 +177,9 @@ describe('command mode', () => {
     s.wait(200);
     s.on(61);
     s.on(63, 'midi', 100);
-    s.on(64, 'midi', 100); // E: nothing in v1
     s.on(66, 'midi', 100); // Fis: nothing
-    expect(s.effects.slice(1)).toEqual([{ type: 'focus', dir: -1 }, { type: 'focus', dir: 1 }, { type: 'ignored', pitch: 64 }, { type: 'ignored', pitch: 66 }]);
+    s.on(70, 'midi', 100); // Ais: nothing
+    expect(s.effects.slice(1)).toEqual([{ type: 'focus', dir: -1 }, { type: 'focus', dir: 1 }, { type: 'ignored', pitch: 66 }, { type: 'ignored', pitch: 70 }]);
     expect(s.m.open).toBe(true);
     expect(s.delivered).toEqual([]);
   });
@@ -311,5 +312,229 @@ describe('bus interceptor', () => {
     offInt();
     offSub();
     err.mockRestore();
+  });
+});
+
+describe('D and E', () => {
+  it('run the page’s second and third action and close; unbound they do nothing and the mode stays open', () => {
+    const s = setup();
+    s.leader();
+    s.on(50, 'midi', 200); // D
+    expect(s.effects.slice(1)).toEqual([{ type: 'action', key: 'D' }, { type: 'close', reason: 'command' }]);
+    s.off(A0);
+    s.off(H0);
+    s.leader();
+    s.on(76, 'midi', 200); // E
+    expect(s.effects.slice(-2)).toEqual([{ type: 'action', key: 'E' }, { type: 'close', reason: 'command' }]);
+
+    const u = setup({}, {});
+    u.leader();
+    u.on(62, 'midi', 200);
+    u.on(64, 'midi', 100);
+    expect(u.effects.slice(1)).toEqual([{ type: 'ignored', pitch: 62 }, { type: 'ignored', pitch: 64 }]);
+    expect(u.m.open).toBe(true);
+  });
+});
+
+describe('abort a run by holding the leader', () => {
+  const run = { locked: true, abortable: true };
+
+  it(`holding both leader keys for ${HOLD_MS} ms aborts; the keys never reach the run, nor their note-offs`, () => {
+    const s = setup(run);
+    s.on(A0);
+    expect(s.types()).toEqual([]);
+    s.on(H0, 'midi', 300); // not a chord in time: a hold only needs both down together
+    expect(s.types()).toEqual(['hold']);
+    expect(s.effects[0]).toEqual({ type: 'hold', on: true });
+    s.wait(HOLD_MS - 1);
+    expect(s.types()).toEqual(['hold']);
+    s.wait(1);
+    expect(s.types()).toEqual(['hold', 'abort']);
+    s.off(A0, 'midi', 100);
+    s.off(H0);
+    expect(s.delivered).toEqual([]);
+    expect(s.m.open).toBe(false);
+  });
+
+  it('letting go too early aborts nothing; a single leader key is swallowed too (it is never a wrong note)', () => {
+    const s = setup(run);
+    s.on(A0);
+    s.on(H0, 'midi', 20);
+    s.wait(HOLD_MS - 100);
+    s.off(H0);
+    s.wait(1000);
+    expect(s.types()).toEqual(['hold', 'hold']);
+    expect(s.effects[1]).toEqual({ type: 'hold', on: false });
+    s.off(A0);
+    s.on(A0, 'midi', 100);
+    s.off(A0, 'midi', 100);
+    expect(s.delivered).toEqual([]);
+  });
+
+  it('the music goes on meanwhile: other keys pass through and do not stop the hold; a key between the two does', () => {
+    const s = setup(run);
+    s.on(60);
+    s.leader();
+    s.on(64, 'midi', 100);
+    s.wait(HOLD_MS);
+    expect(s.types()).toEqual(['hold', 'abort']);
+    expect(s.delivered.map((e) => e.type === 'on' && e.pitch)).toEqual([60, 64]);
+
+    const t = setup(run);
+    t.leader();
+    t.on(22, 'midi', 50); // A0, B0, H0: a forearm
+    t.wait(HOLD_MS);
+    expect(t.types()).toEqual(['hold', 'hold']);
+    expect(t.delivered.map((e) => e.type === 'on' && e.pitch)).toEqual([22]);
+  });
+
+  it('does nothing when the run cannot be aborted (a timed run, the piece uses the leader keys) or is over', () => {
+    const s = setup({ locked: true, abortable: false });
+    s.leader();
+    s.wait(HOLD_MS * 2);
+    expect(s.types()).toEqual([]);
+    expect(s.delivered).toHaveLength(2);
+
+    const t = setup(run);
+    t.leader();
+    t.config.locked = false; // the run ended by itself during the hold
+    t.wait(HOLD_MS);
+    expect(t.types()).toEqual(['hold', 'hold']);
+    // their note-offs are still swallowed
+    t.off(A0);
+    t.off(H0);
+    expect(t.delivered).toEqual([]);
+  });
+
+  it('cancelHold() stops a hold under way', () => {
+    const s = setup(run);
+    s.leader();
+    s.m.cancelHold();
+    s.wait(HOLD_MS);
+    expect(s.types()).toEqual(['hold', 'hold']);
+  });
+
+  it('zone check: the abort is only allowed when the music on screen uses neither leader key', () => {
+    expect(abortAllowed([21, 23], null)).toBe(true);
+    expect(abortAllowed([21, 23], [48, 60, 72])).toBe(true);
+    expect(abortAllowed([21, 23], [22, 60])).toBe(true); // B0 is not a leader key
+    expect(abortAllowed([21, 23], [23, 60])).toBe(false);
+    // a piece down in the bass moves the leader up; there the top keys are checked
+    const lk = leaderKeys(21, 108, 28).keys;
+    expect(lk).toEqual([107, 108]);
+    expect(abortAllowed(lk, [28, 60, 96])).toBe(true);
+    expect(abortAllowed(lk, [28, 60, 108])).toBe(false);
+  });
+});
+
+describe('hint labels', () => {
+  const key = (l: readonly number[]) => l.join(',');
+
+  it('single white keys around middle C first: c¹ … h¹, then c² … h²', () => {
+    expect(hintLabels(0)).toEqual([]);
+    expect(hintLabels(3)).toEqual([[60], [62], [64]]);
+    expect(hintLabels(14)).toEqual(HINT_KEYS.map((p) => [p]));
+    expect(HINT_KEYS.every((p) => [0, 2, 4, 5, 7, 9, 11].includes(p % 12))).toBe(true);
+    expect(Math.min(...HINT_KEYS)).toBe(60);
+    expect(Math.max(...HINT_KEYS)).toBe(83);
+  });
+
+  it('more than 14 targets: the top keys become prefixes of two-key labels, as few as needed', () => {
+    const l = hintLabels(15);
+    expect(l.slice(0, 13)).toEqual(HINT_KEYS.slice(0, 13).map((p) => [p]));
+    expect(l.slice(13)).toEqual([[83, 60], [83, 62]]);
+    expect(hintLabels(28).filter((x) => x.length === 1)).toHaveLength(12);
+    expect(hintLabels(HINT_PAGE_SIZE).every((x) => x.length === 2)).toBe(true);
+    expect(hintLabels(HINT_PAGE_SIZE + 50)).toHaveLength(HINT_PAGE_SIZE);
+  });
+
+  it('every count gets distinct labels, and no label is the start of another', () => {
+    for (let n = 1; n <= HINT_PAGE_SIZE; n++) {
+      const l = hintLabels(n);
+      expect(l).toHaveLength(n);
+      expect(new Set(l.map(key)).size).toBe(n);
+      const singles = new Set(l.filter((x) => x.length === 1).map((x) => x[0]));
+      expect(l.some((x) => x.length === 2 && singles.has(x[0]))).toBe(false);
+    }
+  });
+
+  it('hintStep: a single picks, a prefix waits for the second key, anything else misses', () => {
+    const l = hintLabels(20);
+    expect(hintStep(l, null, 60)).toEqual({ kind: 'pick', index: 0 });
+    expect(hintStep(l, null, 83)).toEqual({ kind: 'prefix', pitch: 83 });
+    expect(hintStep(l, 83, 64)).toEqual({ kind: 'pick', index: 15 });
+    expect(hintStep(l, 83, 79)).toEqual({ kind: 'miss' }); // only 7 pairs are in use
+    expect(hintStep(l, null, 48)).toEqual({ kind: 'miss' }); // c, an octave too low
+  });
+
+  it('reading order: rows from the top, left to right inside a row', () => {
+    const items = [{ id: 'c', top: 100, left: 10 }, { id: 'b', top: 12, left: 300 }, { id: 'a', top: 10, left: 20 }, { id: 'd', top: 105, left: 5 }];
+    expect(readingOrder(items).map((x) => x.id)).toEqual(['a', 'b', 'd', 'c']);
+  });
+});
+
+describe('hint mode in the machine', () => {
+  const openHints = (count: number) => {
+    const s = setup();
+    s.leader();
+    s.on(65, 'midi', 200); // F
+    expect(s.m.currentMenu).toBe('hint');
+    s.m.setHintCount(count);
+    return s;
+  };
+
+  it('F opens it; the page then reports its targets and gets the labels', () => {
+    const s = openHints(5);
+    expect(s.effects.slice(1)).toEqual([{ type: 'menu', menu: 'hint' }, { type: 'hints', page: 0, pages: 1, labels: [[60], [62], [64], [65], [67]], prefix: null }]);
+    s.on(64, 'midi', 100);
+    expect(s.effects.slice(-2)).toEqual([{ type: 'hintPick', index: 2 }, { type: 'close', reason: 'command' }]);
+    expect(s.delivered).toEqual([]);
+  });
+
+  it('two-key labels: the first key narrows, the second picks; a wrong second key starts over', () => {
+    const s = openHints(20);
+    s.on(83, 'midi', 100);
+    expect(s.effects.at(-1)).toMatchObject({ type: 'hints', prefix: 83 });
+    s.on(50, 'midi', 100); // d: no label
+    expect(s.effects.at(-1)).toEqual({ type: 'ignored', pitch: 50 });
+    expect(s.m.open).toBe(true);
+    s.on(83, 'midi', 100);
+    s.on(62, 'midi', 100);
+    expect(s.effects.slice(-2)).toEqual([{ type: 'hintPick', index: 14 }, { type: 'close', reason: 'command' }]);
+  });
+
+  it('an A that labels nothing leaves it; an A that is a label picks', () => {
+    const s = openHints(3);
+    s.on(69, 'midi', 100); // a¹: only c¹ d¹ e¹ are labels
+    expect(s.effects.at(-1)).toEqual({ type: 'close', reason: 'escape' });
+    const t = openHints(6);
+    t.on(69, 'midi', 100);
+    expect(t.effects.slice(-2)).toEqual([{ type: 'hintPick', index: 5 }, { type: 'close', reason: 'command' }]);
+    const u = openHints(6);
+    u.on(57, 'midi', 100); // a: an octave below the labels
+    expect(u.effects.at(-1)).toEqual({ type: 'close', reason: 'escape' });
+  });
+
+  it('the black keys page when one page is not enough', () => {
+    const s = openHints(HINT_PAGE_SIZE + 4);
+    expect(s.effects.at(-1)).toMatchObject({ type: 'hints', page: 0, pages: 2 });
+    s.on(63, 'midi', 100); // Dis: on
+    expect(s.effects.at(-1)).toEqual({ type: 'hints', page: 1, pages: 2, labels: [[60], [62], [64], [65]], prefix: null });
+    s.on(65, 'midi', 100);
+    expect(s.effects.slice(-2)).toEqual([{ type: 'hintPick', index: HINT_PAGE_SIZE + 3 }, { type: 'close', reason: 'command' }]);
+    const t = openHints(10);
+    t.on(61, 'midi', 100); // Cis with one page: nothing
+    expect(t.effects.at(-1)).toEqual({ type: 'ignored', pitch: 61 });
+  });
+
+  it('the leader again, Esc and the timeout close it', () => {
+    const s = openHints(4);
+    s.off(A0);
+    s.off(H0);
+    s.leader();
+    expect(s.effects.at(-1)).toEqual({ type: 'close', reason: 'leader' });
+    const t = openHints(4);
+    t.wait(TIMEOUT_MS);
+    expect(t.effects.at(-1)).toEqual({ type: 'close', reason: 'timeout' });
   });
 });

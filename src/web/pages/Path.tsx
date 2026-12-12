@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { lessonContext, usePublishPageContext } from '../teacher/pageContext';
 import { getCurriculumScore, getLesson, getUnit, LESSONS, localized, scoreKindLabel, songRoad, songsOf, STRANDS, UNITS, upcomingSongs, type Lesson, type Strand } from '../../shared/curriculum';
 import type { Lang } from '../../shared/i18n/core';
@@ -9,6 +9,7 @@ import { Ladder, Stars } from '../components/bits';
 import { LessonText } from '../components/LessonText';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { usePianoActions } from '../pianoNav/registry';
 import { pathMsg } from './Path.i18n';
 import './path.css';
 
@@ -30,6 +31,12 @@ export function PathPage() {
   // every unit before the one with the next lesson is complete (the next lesson is the first open one)
   const unitState = (i: number, n: number, total: number): UnitState =>
     n === total ? 'done' : i === currentUnitIdx ? 'current' : i === currentUnitIdx + 1 ? 'next' : 'later';
+  // piano navigation: C opens the next lesson (the one primary action of the path)
+  const navigate = useNavigate();
+  const opened = !!(currentLesson && state.lessons[currentLesson.id]?.openedAt);
+  usePianoActions({
+    main: currentLesson ? { label: `${t(opened ? 'continueLesson' : 'startLesson')}: ${localized(currentLesson, lang).title}`, run: () => navigate(`/lernpfad/${currentLesson.id}`) } : null,
+  });
   const ahead = upcomingSongs(done);
   const songsDone = songRoad().length - ahead.length;
   const nextSong = ahead[0];

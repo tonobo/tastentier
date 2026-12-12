@@ -17,7 +17,7 @@ import { MascotMotionSetting } from '../mascot/MascotSetting';
 import { HandToneSetting } from '../components/HandToneSetting';
 import { settingsMsg } from './Settings.i18n';
 import { leaderKeys } from '../pianoNav/machine';
-import { usePianoNavLock } from '../pianoNav/registry';
+import { usePianoActions, usePianoNavLock } from '../pianoNav/registry';
 
 const CAL_CLICKS = 16;
 const CAL_LEAD = 4;
@@ -280,6 +280,8 @@ function Group({ testId, title, state, children }: { testId: string; title: stri
 
 export function SettingsPage() {
   const { state, saveSettings, teacher } = useApp();
+  // piano navigation: no main action in the settings (F labels every switch and button)
+  usePianoActions({ main: null });
   const midi = useMidi();
   const t = useT(settingsMsg);
   const lang = useLang();

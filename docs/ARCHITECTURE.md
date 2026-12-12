@@ -154,14 +154,29 @@ is set; otherwise `local`. Never an open instance by accident.
   permission add-on; Chromium is recommended).
 - **Piano navigation** (`web/pianoNav/`, setting `pianoNav`, default on): the two lowest white keys of the instrument
   pressed together (A0+H0 on 88 keys; H7+C8 when the piece on screen reaches into A0–H1) open a command mode with an
-  overlay at the bottom. Any C = the page's main button, A = back, H = Today, G = a go menu (C…H = the seven nav
-  entries), Cis/Dis = move a focus ring. Esc, the chord again or 10 s close it. The state machine (`machine.ts`) is
-  the bus interceptor (`bus.intercept`): it only looks at notes from MIDI, holds a leader key back for 150 ms to
-  see whether the chord comes (then hands it on with its original time stamp), and swallows the chord and every
-  command key with their note-offs, so they never reach a run or a trainer. During a practice run, "Listen", "Show
-  me", a timed run and the range learning it claims nothing. Pages declare their main action with
-  `usePianoActions`; without one the first `.btn.primary` (or `[data-piano-main]`) in `<main>` is used. In the
-  interval and ear trainers any key goes on after an answer (400 ms settle, only a key pressed after the answer).
+  overlay at the bottom. Any C = the page's main action, D/E = a second and third action where the page has one
+  (Practice: "Show me", learn ⇄ play; the rhythm trainer: same pattern again), F = hint mode, G = a go menu (C…H = the
+  seven nav entries), A = back, H = Today, Cis/Dis = move a focus ring. Esc, the chord again or 10 s close it. The state
+  machine (`machine.ts`) is the bus interceptor (`bus.intercept`): it only looks at notes from MIDI, holds a leader key
+  back for 150 ms to see whether the chord comes (then hands it on with its original time stamp), and swallows the
+  chord and every command key with their note-offs, so they never reach a run or a trainer.
+  - **Hint mode** (F, `hints.ts`): every visible, enabled, uncovered button and link in `<main>` and the nav gets a
+    label in reading order: the white keys c¹…h¹, then c²…h² (in the learner's naming); with more than 14 targets the
+    top keys become prefixes of two-key labels (Vimium style, no label is the start of another). Playing a label
+    clicks its target; Cis/Dis page when one page (14 × 14) is not enough; an A that labels nothing, Esc or the
+    timeout leave it.
+  - **Runs**: during a practice run, "Listen" and "Show me" the commands are locked, but the leader keys are
+    swallowed at once (they never count as notes) and holding both for 600 ms aborts the run (`usePianoNavLock(active,
+    abort)`). That abort discards: no attempt is posted. (The cancel button keeps its meaning: a learn run with notes
+    is saved as unfinished.) When the piece uses a leader key, nothing is swallowed and the abort is off for it. Timed
+    runs in the trainers and the range learning in Settings lock without an abort and claim nothing.
+  - Pages declare their actions with `usePianoActions({ main, keyD, keyE, back })`: Practice, Path (the next lesson),
+    the trainer hub (the recommended trainer), each trainer (start, next, another round; nothing while a question is
+    asked), Pieces (the challenge or the next lesson's piece), Progress (the piece played last); Teacher and Settings
+    declare none. Without a declaration the first `.btn.primary` (or `[data-piano-main]`) in `<main>` is used.
+  - "Any key = next" (400 ms settle, only a key pressed after the answer): the interval and ear trainers after an
+    answer, the rhythm and sight-reading trainers after a result. There it only shows the next pattern or line and
+    never starts the counted try or the pass.
 
 ## Score model
 

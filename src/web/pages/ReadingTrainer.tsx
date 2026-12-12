@@ -20,6 +20,7 @@ import { bus } from '../midi/bus';
 import { localized } from '../../shared/curriculum';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { usePianoActions } from '../pianoNav/registry';
 import { mascotDrillResult } from '../mascot/hooks';
 import { readingMsg, trainerMsg } from './trainers.i18n';
 import { HowTo, markHowToSeen, RoundProgress, TrainerHead } from './trainerParts';
@@ -258,6 +259,12 @@ export function ReadingTrainer() {
 
   usePracticeRun(phase === 'question' || phase === 'feedback');
   useWakeLock(true);
+  // C: start a round or another one; nothing during the round (the keys are the answers, the cards go on by themselves)
+  usePianoActions({
+    main: phase === 'intro' ? (status.locked ? undefined : { label: t('startRound'), run: start })
+      : phase === 'summary' ? { label: tt('anotherRound'), run: start }
+      : null,
+  });
 
   const scoreTitle = t('scoreTitle');
   const mini = useMemo(() => (card ? cardScore(card, scoreTitle) : null), [card, scoreTitle]);

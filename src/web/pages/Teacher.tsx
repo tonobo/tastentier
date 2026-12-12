@@ -10,6 +10,7 @@ import { ThreadHeader, ThreadList } from '../teacher/ThreadList';
 import { useChatViewer, useSharedTeacherChat } from '../teacher/TeacherChatProvider';
 import { useLang, useT } from '../i18n';
 import { useApp, useDataLang } from '../state';
+import { usePianoActions } from '../pianoNav/registry';
 import { teacherMsg } from './Teacher.i18n';
 import './teacher.css';
 
@@ -53,6 +54,8 @@ function MetaLinks({ tools, t }: { tools: string[]; t: T }) {
 
 export function TeacherPage() {
   const { teacher, refreshPlan, toast } = useApp();
+  // piano navigation: no main action here, the chat is for the mouse and the computer keyboard
+  usePianoActions({ main: null });
   const t = useT(teacherMsg);
   const lang = useLang();
   const dataLang = useDataLang();

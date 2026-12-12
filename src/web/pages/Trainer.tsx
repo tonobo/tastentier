@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { completedLessonIds, drillStages, gateText, isDrillUnlocked, stageStatus, unlockedStages } from '../../shared/gating';
 import { RHYTHM_LEVELS, RHYTHM_RUNS_TO_ADVANCE } from '../../shared/rhythm';
 import { localized } from '../../shared/curriculum';
@@ -6,6 +6,7 @@ import { accidentalDeck, READING_STAGES, readingStageText } from '../../shared/s
 import { LockIcon } from '../components/TrainerGate';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { usePianoActions } from '../pianoNav/registry';
 import { hubMsg } from './trainers.i18n';
 import './trainers.css';
 
@@ -61,6 +62,10 @@ export function TrainerPage() {
     },
   ];
   const anyOpen = [...reading, ...more].some((x) => isDrillUnlocked(x.kind, done));
+  // piano navigation: C opens the recommended trainer
+  const navigate = useNavigate();
+  const recommended = [...reading, ...more].find((x) => x.recommended && isDrillUnlocked(x.kind, done));
+  usePianoActions({ main: recommended ? { label: recommended.title, run: () => navigate(recommended.to) } : null });
 
   const tile = (x: Tile) => {
     const unlocked = isDrillUnlocked(x.kind, done);

@@ -12,7 +12,7 @@ import { useCoach } from '../lib/coach';
 import { useWakeLock } from '../practiceFocus';
 import { bus } from '../midi/bus';
 import { useMidi } from '../midi/provider';
-import { useAnyKeyNext } from '../pianoNav/registry';
+import { useAnyKeyNext, usePianoActions } from '../pianoNav/registry';
 import { localized } from '../../shared/curriculum';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
@@ -175,6 +175,13 @@ export function EarTrainer() {
 
   const stages = drillStages('gehoer');
   const locked = gate.unlocked.size === 0;
+  // C: start a round, the next item, another round; nothing while an item is asked (the keys are the answer)
+  usePianoActions({
+    main: step === 'intro' ? (locked ? undefined : { label: t('startRound', { n: ROUND }), run: startRound })
+      : step === 'done' ? { label: tt(tally.total >= ROUND ? 'summary' : 'next'), run: () => void next() }
+      : step === 'summary' ? { label: tt('anotherRound'), run: startRound }
+      : null,
+  });
   const melody = item?.type === 'melodie' ? item : null;
   const triad = item?.type === 'dur-moll' ? item : null;
 

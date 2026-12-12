@@ -5,13 +5,14 @@ import { parseReadingCardId, READING_STAGES, readingStageText } from '../../shar
 import { api, type Statistics } from '../api';
 import { formatDate, formatNumber, formatSeconds } from '../../shared/i18n/core';
 import { formatDay, formatMinutes, Stars } from '../components/bits';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Mascot } from '../components/Mascot';
 import { AnimatedMascot } from '../mascot/AnimatedMascot';
 import { mascotUiMsg } from '../mascot/mascot.i18n';
 import { SkillOverview } from '../components/SkillOverview';
 import { useLang, useT } from '../i18n';
 import { useApp, useDataLang } from '../state';
+import { usePianoActions } from '../pianoNav/registry';
 import { progressMsg } from './Progress.i18n';
 import './progress.css';
 
@@ -135,6 +136,11 @@ export function ProgressPage() {
   const naming = state.settings.naming;
   const earned = new Map(state.milestones.map((m) => [m.id, m]));
   const pieces = Object.entries(state.pieces).filter(([, p]) => p.stars > 0).sort((a, b) => b[1].stars - a[1].stars || (b[1].lastPlayed ?? '').localeCompare(a[1].lastPlayed ?? ''));
+
+  // piano navigation: C goes back to the piece played last
+  const navigate = useNavigate();
+  const lastId = Object.entries(state.pieces).filter(([, p]) => p.lastPlayed).sort((a, b) => (b[1].lastPlayed ?? '').localeCompare(a[1].lastPlayed ?? ''))[0]?.[0];
+  usePianoActions({ main: lastId ? { label: t('practiseLast', { title: scoreTitle(lastId) }), run: () => navigate(`/ueben/${lastId}`) } : null });
 
   const days = stats?.days.slice(-28) ?? [];
   const today = days.at(-1)?.day;

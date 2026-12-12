@@ -1,6 +1,7 @@
-// Piano navigation, what the pages tell it: their main action and "back" (usePianoActions), when the leader must
-// stay out of the way (usePianoNavLock: a run, the range learning in Settings), the lowest note of the music in use
-// (usePianoRange: a piece down in the bass moves the leader to the top keys) and "any key = next" in the trainers.
+// Piano navigation, what the pages tell it: their main action, D, E and "back" (usePianoActions), when the leader
+// must stay out of the way (usePianoNavLock: a run, the range learning in Settings) and how such a run is aborted
+// from the keys, the notes of the music in use (usePianoRange: a piece down in the bass moves the leader to the top
+// keys; a piece that uses the leader keys cannot be aborted by them) and "any key = next" in the trainers.
 
 import { useEffect, useRef } from 'react';
 import { bus } from '../midi/bus';
@@ -15,13 +16,17 @@ export interface PianoActions {
   main?: PianoAction | null;
   /** A; leave out for the default (one step back in the history, or the start page) */
   back?: PianoAction | null;
+  /** D and E: a second and third action (Practice: "Show me" and learn ⇄ play); null or left out = nothing */
+  keyD?: PianoAction | null;
+  keyE?: PianoAction | null;
 }
 
 type Entry = { get: () => PianoActions };
 
 const stack: Entry[] = [];
-const locks = new Set<symbol>();
-const ranges: { low: number | null }[] = [];
+/** every lock with how to abort what it locks for (null: cannot be aborted from the keys) */
+const locks = new Map<symbol, { abort: (() => void) | null }>();
+const ranges: { low: number | null; pitches: ReadonlySet<number> }[] = [];
 const lockListeners = new Set<() => void>();
 let enabled = true;
 
@@ -52,10 +57,27 @@ export function onPianoNavLock(fn: () => void): () => void {
   return () => lockListeners.delete(fn);
 }
 
-/** Lock the leader (the notes then pass through exactly as without piano navigation); returns the release. */
-export function lockPianoNav(): () => void {
+/**
+ * How to abort what is going on, when every lock allows it (a practice run, "Listen", "Show me"); null when nothing
+ * is locked or a lock cannot be aborted (a timed run in a trainer, the range learning).
+ */
+export function pianoNavAbort(): (() => void) | null {
+  if (!locks.size) return null;
+  let abort: (() => void) | null = null;
+  for (const l of locks.values()) {
+    if (!l.abort) return null;
+    abort = l.abort;
+  }
+  return abort;
+}
+
+/**
+ * Lock the leader (the notes then pass through exactly as without piano navigation); returns the release. With
+ * `abort`, holding the leader aborts what is going on, and the leader keys are swallowed meanwhile.
+ */
+export function lockPianoNav(abort?: () => void): () => void {
   const id = Symbol('lock');
-  locks.add(id);
+  locks.set(id, { abort: abort ?? null });
   for (const fn of lockListeners) fn();
   return () => {
     if (!locks.delete(id)) return;
@@ -63,8 +85,12 @@ export function lockPianoNav(): () => void {
   };
 }
 
-export function usePianoNavLock(active: boolean): void {
-  useEffect(() => (active ? lockPianoNav() : undefined), [active]);
+/** `abort`: what holding the leader does while `active` (leave out: the leader keys pass through, nothing aborts). */
+export function usePianoNavLock(active: boolean, abort?: (() => void) | null): void {
+  const ref = useRef(abort);
+  ref.current = abort;
+  const abortable = !!abort;
+  useEffect(() => (active ? lockPianoNav(abortable ? () => ref.current?.() : undefined) : undefined), [active, abortable]);
 }
 
 /** Lowest pitch of the music on screen (null = none). */
@@ -72,16 +98,22 @@ export function musicLow(): number | null {
   return ranges.at(-1)?.low ?? null;
 }
 
+/** Every pitch of the music on screen (null = none). */
+export function musicPitches(): ReadonlySet<number> | null {
+  return ranges.at(-1)?.pitches ?? null;
+}
+
 export function usePianoRange(pitches: readonly number[] | null): void {
-  const low = pitches?.length ? Math.min(...pitches) : null;
+  const key = pitches?.length ? [...new Set(pitches)].sort((a, b) => a - b).join(',') : '';
   useEffect(() => {
-    const entry = { low };
+    const set = new Set(key ? key.split(',').map(Number) : []);
+    const entry = { low: set.size ? Math.min(...set) : null, pitches: set };
     ranges.push(entry);
     return () => {
       const i = ranges.indexOf(entry);
       if (i >= 0) ranges.splice(i, 1);
     };
-  }, [low]);
+  }, [key]);
 }
 
 /** The learner's setting "control from the piano keys"; kept here so non-React code (any key = next) can read it. */

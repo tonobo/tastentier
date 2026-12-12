@@ -15,6 +15,8 @@ import { usePracticeRun, useWakeLock } from '../practiceFocus';
 import { localized } from '../../shared/curriculum';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { useMidi } from '../midi/provider';
+import { useAnyKeyNext, usePianoActions } from '../pianoNav/registry';
 import { mascotDrillResult } from '../mascot/hooks';
 import { rhythmMsg, trainerMsg } from './trainers.i18n';
 import { HowTo, markHowToSeen, TrainerHead } from './trainerParts';
@@ -127,6 +129,17 @@ export function RhythmTrainer() {
     setSaved(false);
   };
 
+  // piano navigation. After a result any key goes on to the next pattern: that only shows a new pattern, it never
+  // starts a try (the first try of a pattern is the one that counts, so a run starts only by C or the button).
+  const midi = useMidi();
+  const afterResult = phase === 'idle' && !!result && !status.locked;
+  const anyKey = afterResult && midi.activeInputs.length > 0 && (state.settings.pianoNav ?? true);
+  useAnyKeyNext(afterResult, next);
+  usePianoActions({
+    main: status.locked ? undefined : phase !== 'idle' ? null : result ? { label: t('nextPattern'), run: next } : { label: tt('start'), run: start },
+    keyD: !status.locked && phase === 'idle' && result ? { label: t('sameAgain'), run: start } : null,
+  });
+
   const stages = drillStages('rhythmus');
   const atTop = level === reached;
   const upLevel = info?.levelUp != null ? localized(RHYTHM_LEVELS[info.levelUp]!, lang) : null;
@@ -175,6 +188,7 @@ export function RhythmTrainer() {
                   ? <button type="button" className="btn primary big" onClick={next} data-testid="rhythm-next">{t('nextPattern')}</button>
                   : <button type="button" className="btn primary big" onClick={start} data-testid="rhythm-start">{tt('start')}</button>}
                 {result ? <button type="button" className="btn" onClick={start} data-testid="rhythm-again">{t('sameAgain')}</button> : <button type="button" className="btn" onClick={next}>{t('otherPattern')}</button>}
+                {anyKey && <span className="small muted" data-testid="any-key-next">{tt('anyKeyNextOnly')}</span>}
               </>
             ) : (
               <button type="button" className="btn big" onClick={() => runRef.current?.stop()}>{tt('cancel')}</button>

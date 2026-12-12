@@ -14,7 +14,7 @@ import { useCoach } from '../lib/coach';
 import { useWakeLock } from '../practiceFocus';
 import { bus } from '../midi/bus';
 import { useMidi } from '../midi/provider';
-import { useAnyKeyNext } from '../pianoNav/registry';
+import { useAnyKeyNext, usePianoActions } from '../pianoNav/registry';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { mascotDrillResult } from '../mascot/hooks';
@@ -173,6 +173,13 @@ export function IntervalTrainer() {
   const midi = useMidi();
   const anyKey = step === 'done' && midi.activeInputs.length > 0 && (state.settings.pianoNav ?? true);
   useAnyKeyNext(step === 'done', () => void next());
+  // C: start a round, the next question, another round; nothing while a question is asked
+  usePianoActions({
+    main: !q ? (available ? { label: t('startRound', { n: ROUND }), run: () => startRound() } : undefined)
+      : step === 'done' ? { label: tt(tally.total >= ROUND ? 'summary' : 'next'), run: () => void next() }
+      : step === 'summary' ? { label: tt('anotherRound'), run: () => startRound() }
+      : null,
+  });
 
   const scoreTitle = t('scoreTitle');
   const mini = useMemo(() => (q ? questionScore(q, scoreTitle) : null), [q, scoreTitle]);

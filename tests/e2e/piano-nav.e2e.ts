@@ -2,6 +2,8 @@
 // on, H goes to Today, G E goes to the trainers; the leader and command notes never land in a learn run; the
 // computer keyboard never opens the mode; the range learning in Settings keeps the low keys; "any key = next" in
 // the interval trainer.
+// Version 2: holding the leader aborts a learn or play run and throws it away; F labels the buttons and links with
+// keys (hint mode); any key = next in the rhythm trainer never starts a counted try; the pages' own main actions.
 //
 // PIANO_NAV_SHOTS=<dir> also writes screenshots of the overlay (desktop 1280×720, phone 390×844).
 
@@ -11,8 +13,9 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { getScore } from '../../src/shared/curriculum';
+import { generateRhythm } from '../../src/shared/rhythm';
 import { buildEvents } from '../../src/shared/score';
-import { MidiKeyboardEmulator } from '../../tools/midi-keyboard-emulator';
+import { MidiKeyboardEmulator, nowEpoch } from '../../tools/midi-keyboard-emulator';
 import { openNotebook, openSettingsGroup, sleep, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
 
 let server: ServerHandle;
@@ -34,6 +37,30 @@ const api = async <T = any>(p: string, init?: { method?: string; data?: unknown 
   if (!res.ok()) throw new Error(`${p}: HTTP ${res.status()} ${await res.text()}`);
   return (await res.json()) as T;
 };
+
+/** Hold both leader keys (during a run: abort) for `ms`, then let go. */
+async function holdLeader(ms = 900, keys: [number, number] = [A0, H0]) {
+  emu.noteOn(keys[0], 45);
+  emu.noteOn(keys[1], 45);
+  await sleep(ms);
+  emu.noteOff(keys[0]);
+  emu.noteOff(keys[1]);
+}
+
+/** In hint mode: play the label of the first target whose text matches. */
+async function playHint(page: Page, target: RegExp): Promise<string> {
+  await page.locator('[data-testid="piano-hint"]').first().waitFor();
+  const all = await page.getByTestId('piano-hint').evaluateAll((els) => els.map((e) => ({ label: e.getAttribute('data-label') ?? '', target: e.getAttribute('data-target') ?? '' })));
+  const hit = all.find((h) => target.test(h.target));
+  if (!hit) throw new Error(`no hint for ${target}: ${JSON.stringify(all)}`);
+  for (const p of hit.label.split(',').map(Number)) {
+    await press(p);
+    await sleep(60);
+  }
+  return hit.label;
+}
+
+const attemptCount = async (scoreId: string) => (await api(`/attempts?scoreId=${scoreId}&limit=200`)).attempts.length as number;
 
 const navOpen = (page: Page) => page.getByTestId('piano-nav-state').getAttribute('data-open');
 
@@ -275,6 +302,200 @@ describe('piano navigation', () => {
     }
   });
 
+
+  it('v2: holding the leader during a learn run aborts it and saves nothing; the leader keys never count', async () => {
+    const page = nb.page;
+    await open(page, '/ueben/u2-lamm');
+    await page.locator('[data-testid="score-view"][data-rendered="true"]').first().waitFor();
+    if ((await page.getByTestId('practice').getAttribute('data-mode')) !== 'learn') await page.locator('[data-testid="mode"] button').first().click();
+    await waitAttr(page, 'practice', 'data-mode', (v) => v === 'learn');
+    const before = await attemptCount('u2-lamm');
+    const progressBefore = JSON.stringify((await api('/state')).pieces['u2-lamm']);
+    await page.getByTestId('start').click();
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'running');
+    // two grips right, so the run has notes (the cancel button would keep it as an unfinished attempt)
+    const events = buildEvents(getScore('u2-lamm')!);
+    for (let i = 0; i < 2; i++) {
+      for (const n of events[i].notes) emu.noteOn(n.pitch, 70);
+      await waitAttr(page, 'learn-progress', 'data-index', (v) => v === String(i + 1));
+      for (const n of events[i].notes) emu.noteOff(n.pitch);
+    }
+    // a short press of both does nothing, and a lone leader key is no wrong note
+    await holdLeader(150);
+    await press(A0);
+    await sleep(300);
+    expect(await page.getByTestId('practice').getAttribute('data-phase')).toBe('running');
+    expect(await page.getByTestId('learn-progress').getAttribute('data-wrong')).toBe('0');
+    // held: the pill shows, then the run is gone
+    emu.noteOn(A0, 45);
+    emu.noteOn(H0, 45);
+    await page.getByTestId('piano-nav-holding').waitFor();
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'idle');
+    emu.noteOff(A0);
+    emu.noteOff(H0);
+    expect(await page.getByTestId('piano-nav-flash').textContent()).toBe('Abgebrochen – nichts gespeichert');
+    expect(await page.getByTestId('result').count()).toBe(0);
+    expect(await navOpen(page)).toBe('false');
+    await sleep(800);
+    expect(await attemptCount('u2-lamm')).toBe(before);
+    expect(JSON.stringify((await api('/state')).pieces['u2-lamm'])).toBe(progressBefore);
+  });
+
+  it('v2: E switches learn ⇄ play, C starts, and holding the leader aborts the play run without an attempt', async () => {
+    const page = nb.page;
+    await open(page, '/ueben/u2-lamm');
+    await page.locator('[data-testid="score-view"][data-rendered="true"]').first().waitFor();
+    const before = await attemptCount('u2-lamm');
+    const toggle = async () => {
+      const m = await page.getByTestId('practice').getAttribute('data-mode');
+      await leader(page);
+      expect(await page.getByTestId('piano-nav-e').textContent()).toBe(m === 'learn' ? 'EWechseln zu „Spielen“' : 'EWechseln zu „Lernen“');
+      expect(await page.getByTestId('piano-nav-hints').textContent()).toBe('FKnöpfe beschriften');
+      if (m === 'learn') expect(await page.getByTestId('piano-nav-d').textContent()).toBe('DZeig’s mir');
+      await press(64);
+      await waitAttr(page, 'practice', 'data-mode', (v) => v !== m);
+    };
+    if ((await page.getByTestId('practice').getAttribute('data-mode')) === 'play') await toggle();
+    await toggle();
+    expect(await page.getByTestId('practice').getAttribute('data-mode')).toBe('play');
+    await leader(page);
+    await press(60);
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'running', 15_000);
+    const events = buildEvents(getScore('u2-lamm')!);
+    for (const n of events[0].notes) emu.noteOn(n.pitch, 70);
+    await sleep(200);
+    for (const n of events[0].notes) emu.noteOff(n.pitch);
+    await holdLeader(900);
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'idle');
+    expect(await page.getByTestId('result').count()).toBe(0);
+    await sleep(800);
+    expect(await attemptCount('u2-lamm')).toBe(before);
+  });
+
+  it('v2: hint mode labels the nav and the page buttons with keys; playing a label clicks it', async () => {
+    const page = nb.page;
+    await open(page, '/');
+    await page.getByTestId('today').waitFor();
+    await leader(page);
+    await press(65); // F
+    await waitAttr(page, 'piano-nav-state', 'data-menu', (v) => v === 'hint');
+    await waitAttr(page, 'piano-nav-state', 'data-hints', (v) => Number(v) > 0);
+    const n = Number(await page.getByTestId('piano-nav-state').getAttribute('data-hints'));
+    expect(await page.getByTestId('piano-hint').count()).toBe(n);
+    // the first labels are single white keys of the middle octave, in the learner's naming
+    expect(await page.getByTestId('piano-hint').first().textContent()).toBe('c¹');
+    expect(await page.getByTestId('piano-nav-hint-text').textContent()).toContain('c¹ ist das C in der Mitte');
+    await shot(page, 'hints-today-desktop.png');
+    // a nav link
+    await playHint(page, /^Stücke$/);
+    await page.waitForURL(`${server.url}/stuecke`);
+    expect(await navOpen(page)).toBe('false');
+
+    // the pieces page has more targets than 14 keys: two-key labels; the first key narrows the labels down
+    await page.getByTestId('new-piece').waitFor();
+    await leader(page);
+    await press(65);
+    await waitAttr(page, 'piano-nav-state', 'data-hints', (v) => Number(v) > 14);
+    const all = await page.getByTestId('piano-hint').evaluateAll((els) => els.map((e) => ({ label: e.getAttribute('data-label')!, target: e.getAttribute('data-target')! })));
+    const pair = all.find((h) => h.label.includes(',') && h.target === 'Üben')!;
+    expect(pair).toBeTruthy();
+    const [first, second] = pair.label.split(',').map(Number);
+    await press(first);
+    await page.getByTestId('piano-nav-hint-text').getByText(/jetzt die zweite Taste/).waitFor();
+    const left = await page.getByTestId('piano-hint').evaluateAll((els) => els.map((e) => e.getAttribute('data-label')!));
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.every((l) => l.startsWith(`${first},`))).toBe(true);
+    await shot(page, 'hints-pieces-pair-desktop.png');
+    await press(second);
+    await page.waitForURL(/\/ueben\//);
+    await open(page, '/stuecke');
+
+    // a page button
+    await page.getByTestId('new-piece').waitFor();
+    expect(await page.getByTestId('new-piece').getAttribute('aria-expanded')).toBe('false');
+    await leader(page);
+    await press(65);
+    await waitAttr(page, 'piano-nav-state', 'data-hints', (v) => Number(v) > 0);
+    await playHint(page, /^Eigenes Stück anlegen$/);
+    await waitAttr(page, 'new-piece', 'aria-expanded', (v) => v === 'true');
+    await page.getByTestId('new-piece').click();
+
+    // an A without a label leaves it; nothing was clicked
+    await leader(page);
+    await press(65);
+    await waitAttr(page, 'piano-nav-state', 'data-hints', (v) => Number(v) > 0);
+    await press(45);
+    await waitAttr(page, 'piano-nav-state', 'data-open', (v) => v === 'false');
+    expect(page.url()).toBe(`${server.url}/stuecke`);
+
+    // the practice page: many targets, so two-key labels appear
+    await open(page, '/ueben/u2-lamm');
+    await page.locator('[data-testid="score-view"][data-rendered="true"]').first().waitFor();
+    await leader(page);
+    await press(65);
+    await waitAttr(page, 'piano-nav-state', 'data-hints', (v) => Number(v) > 0);
+    await shot(page, 'hints-practice-desktop.png');
+    // the keys of the on-screen keyboard get no labels
+    // (with them there would be over 30 targets on this page)
+    expect(await page.getByTestId('piano-hint').count()).toBeLessThan(20);
+    expect(await page.getByTestId('piano-hint').evaluateAll((els) => els.map((e) => e.getAttribute('data-target')))).toContain('Vorspielen');
+    await page.keyboard.press('Escape');
+    await waitAttr(page, 'piano-nav-state', 'data-open', (v) => v === 'false');
+  });
+
+  it('v2: the Path page declares its main action: C opens the next lesson', async () => {
+    const page = nb.page;
+    await open(page, '/lernpfad');
+    await page.getByTestId('path-continue').waitFor();
+    const href = await page.getByTestId('path-continue').getAttribute('href');
+    await leader(page);
+    expect(await page.getByTestId('piano-nav-main').textContent()).toMatch(/^CHauptknopf: Lektion (starten|fortsetzen): /);
+    expect(await page.getByTestId('piano-nav-d').textContent()).toBe('Dhier nichts');
+    await press(72);
+    await page.waitForURL(`${server.url}${href}`);
+    // Teacher and Settings have none on purpose
+    await open(page, '/einstellungen');
+    await leader(page);
+    expect(await page.getByTestId('piano-nav').getAttribute('data-has-main')).toBe('false');
+    await page.keyboard.press('Escape');
+  });
+
+  it('v2: rhythm trainer: after a result any key shows the next pattern but never starts the counted try', async () => {
+    const page = nb.page;
+    await api('/lessons/u1-puls', { method: 'PUT', data: { completed: true } });
+    await open(page, '/trainer/rhythmus');
+    await waitAttr(page, 'rhythm', 'data-locked', (v) => v === 'false');
+    const el = page.getByTestId('rhythm');
+    const score = generateRhythm(Number(await el.getAttribute('data-level')), Number(await el.getAttribute('data-seed')));
+    // C on the piano starts the try (deliberately, through the command mode)
+    await leader(page);
+    expect(await page.getByTestId('piano-nav-main').textContent()).toBe('CHauptknopf: Start');
+    await press(60);
+    const epoch = Number(await waitAttr(page, 'rhythm', 'data-start-epoch', (v) => v !== ''));
+    expect(epoch).toBeGreaterThan(nowEpoch());
+    const beatMs = Number(await el.getAttribute('data-beat-ms'));
+    await emu.playScore(score, { bpm: 60_000 / beatMs, startAt: epoch });
+    await waitAttr(page, 'rhythm', 'data-saved', (v) => v === 'true', 40_000);
+    await page.getByTestId('rhythm-result').waitFor();
+    expect(await page.getByTestId('any-key-next').textContent()).toBe('oder eine Taste spielen (startet noch nicht)');
+    const seed = await el.getAttribute('data-seed');
+    await sleep(600);
+    await press(67);
+    await waitAttr(page, 'rhythm', 'data-seed', (v) => v !== seed);
+    // a new pattern, waiting for the start button: no count-in, nothing recorded
+    await sleep(1500);
+    expect(await el.getAttribute('data-phase')).toBe('idle');
+    expect(await el.getAttribute('data-start-epoch')).toBe('');
+    expect(await page.getByTestId('rhythm-result').count()).toBe(0);
+    await page.getByTestId('rhythm-start').waitFor();
+    // further keys do nothing now (no result on screen)
+    const seed2 = await el.getAttribute('data-seed');
+    await press(67);
+    await sleep(600);
+    expect(await el.getAttribute('data-seed')).toBe(seed2);
+    expect(await el.getAttribute('data-phase')).toBe('idle');
+  });
+
   it('phone: the overlay sits above the tab bar', async () => {
     if (!SHOTS) return;
     // only one notebook listens to the emulator at a time
@@ -289,6 +510,20 @@ describe('piano navigation', () => {
       await press(67);
       await waitAttr(phone.page, 'piano-nav', 'data-menu', (v) => v === 'go');
       await shot(phone.page, 'overlay-go-phone.png');
+      await phone.page.keyboard.press('Escape');
+      // hint mode on the phone: the tab bar gets labels too
+      await leader(phone.page);
+      await press(65);
+      await waitAttr(phone.page, 'piano-nav-state', 'data-hints', (v) => Number(v) > 0);
+      await shot(phone.page, 'hints-practice-phone.png');
+      await phone.page.keyboard.press('Escape');
+      await phone.page.goto(`${server.url}/`);
+      await waitAttr(phone.page, 'midi-pill', 'data-connected', (v) => v === 'true');
+      await phone.page.getByTestId('today').waitFor();
+      await leader(phone.page);
+      await press(65);
+      await waitAttr(phone.page, 'piano-nav-state', 'data-hints', (v) => Number(v) > 0);
+      await shot(phone.page, 'hints-today-phone.png');
     } finally {
       await phone.close();
     }

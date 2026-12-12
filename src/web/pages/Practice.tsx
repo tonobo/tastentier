@@ -818,15 +818,31 @@ function Practice({ score }: { score: Score }) {
     : a.kind === 'slower' ? t('actSlower', { pct: a.tempo })
     : a.kind === 'noNames' ? t('actNoNames')
     : t('actWhole');
-  // piano navigation: C = the first result button, or Start; nothing while a run, "Listen" or "Show me" is going on
+  // piano navigation: C = the first result button, or Start; D = "Show me", E = learn ⇄ play; while a run, "Listen"
+  // or "Show me" is going on the commands are locked, and holding the leader aborts it. Unlike the cancel button
+  // (which keeps a learn run that has notes, as an unfinished attempt) this abort throws the run away: nothing is
+  // saved, nothing changes in the progress.
   const navigate = useNavigate();
-  usePianoNavLock(phase !== 'idle');
+  const abortRun = () => {
+    setRepeat(false);
+    if (phase === 'sim') return closeSim();
+    runRef.current?.stop(false);
+    setPhase('idle');
+    setHints({});
+    setCount(null);
+    viewRef.current?.setCursor(null);
+    if (phase === 'running' && mode === 'learn') setMarks({});
+  };
+  usePianoNavLock(phase !== 'idle', abortRun);
   usePianoRange(scorePitches);
   const firstAction = result && phase === 'idle' ? actions[0] : undefined;
+  const canSimulate = handsOn && phase === 'idle' && selEvents.length > 0;
   usePianoActions({
     main: phase !== 'idle' ? null
       : firstAction ? { label: actionLabel(firstAction), run: () => (firstAction.kind === 'plan' ? navigate('/') : runAction(firstAction)) }
       : { label: t(mode === 'learn' ? 'startLearn' : 'startPlay'), run: start },
+    keyD: canSimulate && mode === 'learn' ? { label: th('simulate'), run: startSim } : null,
+    keyE: phase === 'idle' ? { label: t(mode === 'learn' ? 'switchToPlay' : 'switchToLearn'), run: () => setMode((m) => (m === 'learn' ? 'play' : 'learn')) } : null,
   });
   const resultButtons = result && phase === 'idle' && (
     <div className="result-actions" data-testid="result-actions">
@@ -1063,7 +1079,7 @@ function Practice({ score }: { score: Score }) {
           <HandsBar
             enabled={handsOn} onToggle={() => void saveSettings({ showHands: !handsOn })}
             line={sim.state ? lineAt(handsCtx, sim.state.index, th, naming, score.keySig) : lineAt(handsCtx, phase === 'running' ? learnPos.index : 0, th, naming, score.keySig)}
-            canSimulate={handsOn && phase === 'idle' && selEvents.length > 0} onSimulate={startSim} sim={sim} onSimClose={closeSim}
+            canSimulate={canSimulate} onSimulate={startSim} sim={sim} onSimClose={closeSim}
             onStartCard={phase === 'idle' ? () => setStartCardOpen(true) : undefined} startCardOpen={startCardOpen}
           />
           </>

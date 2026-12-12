@@ -16,6 +16,8 @@ import { startTimedRun, type TimedRun } from '../lib/timedRun';
 import { usePracticeRun, useWakeLock } from '../practiceFocus';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
+import { useMidi } from '../midi/provider';
+import { useAnyKeyNext, usePianoActions } from '../pianoNav/registry';
 import { mascotDrillResult } from '../mascot/hooks';
 import { sightreadMsg, trainerMsg } from './trainers.i18n';
 import { HowTo, markHowToSeen, TrainerHead } from './trainerParts';
@@ -110,6 +112,16 @@ export function SightreadTrainer() {
     setSaved(false);
   };
 
+  // piano navigation. After a result any key goes on to a new line: that only shows the line, it never starts the
+  // pass (a line is played once, so it starts only by C or the button).
+  const midi = useMidi();
+  const afterResult = phase === 'idle' && !!result && !!params;
+  const anyKey = afterResult && midi.activeInputs.length > 0 && (state.settings.pianoNav ?? true);
+  useAnyKeyNext(afterResult, next);
+  usePianoActions({
+    main: !params || !score ? undefined : phase !== 'idle' ? null : result ? { label: t('nextLine'), run: next } : { label: tt('start'), run: start },
+  });
+
   const pitches = score?.notes.map((n) => n.pitch) ?? [60];
   const hit = result ? result.totalNotes - result.counts.verpasst : 0;
 
@@ -129,7 +141,7 @@ export function SightreadTrainer() {
           </section>
           <div className="row">
             {phase !== 'idle' ? <button type="button" className="btn big" onClick={() => runRef.current?.stop()}>{tt('cancel')}</button>
-              : result ? <button type="button" className="btn primary big" onClick={next} data-testid="sightread-next">{t('nextLine')}</button>
+              : result ? <><button type="button" className="btn primary big" onClick={next} data-testid="sightread-next">{t('nextLine')}</button>{anyKey && <span className="small muted" data-testid="any-key-next">{tt('anyKeyNextOnly')}</span>}</>
                 : <button type="button" className="btn primary big" onClick={start} data-testid="sightread-start">{tt('start')}</button>}
           </div>
           {result && (
