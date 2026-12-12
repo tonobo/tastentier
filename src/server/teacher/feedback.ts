@@ -12,6 +12,7 @@ import type { DrillKind } from '../../shared/curriculum/types.js';
 import { loadMeasureFacts } from '../adaptive.js';
 import type { Sql } from '../db.js';
 import * as store from '../store.js';
+import { APP_TIME_ZONE } from '../timeZone.js';
 
 export type FeedbackKind = 'session' | 'week' | 'checkpoint';
 export type FeedbackSource = 'teacher' | 'auto';
@@ -159,7 +160,11 @@ export async function buildWeekDigest(sql: Sql, userId: string, monday: string, 
     sql`
       SELECT count(*)::int AS runs, (count(*) FILTER (WHERE clean))::int AS clean FROM attempts
       WHERE user_id = ${userId} AND mode = 'play' AND full_run AND day >= ${monday} AND day <= ${sunday}`,
-    sql`SELECT lesson_id FROM lesson_progress WHERE user_id = ${userId} AND completed_at >= ${monday}::date AND completed_at < ${addDays(sunday, 1)}::date`,
+    // the learner's day of the completion, not the database session's (see store.getLessons)
+    sql`
+      SELECT lesson_id FROM lesson_progress
+      WHERE user_id = ${userId} AND completed_at IS NOT NULL
+        AND COALESCE(completed_day, (completed_at AT TIME ZONE ${APP_TIME_ZONE})::date) BETWEEN ${monday}::date AND ${sunday}::date`,
     sql`SELECT count(DISTINCT score_id)::int AS n FROM attempts WHERE user_id = ${userId} AND clean AND full_run AND mode = 'play' AND tempo_pct >= 80 AND day >= ${monday} AND day <= ${sunday}`,
   ]);
   const weekGoals = await store.getWeekGoals(sql, userId);

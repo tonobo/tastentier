@@ -172,7 +172,8 @@ in the other modes a missing sign-in produces the notice "Not signed in – plea
 - How it works: passwords are stored as scrypt hashes (`node:crypto`), sessions as a random token in the cookie
   `tastentier_session` (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS); the database only holds its SHA-256. A
   session expires 30 days after its last use (`SESSION_TTL_DAYS`). Five failed attempts per address and user name
-  lock the sign-in for 15 minutes (counter in memory). Writing requests need `Content-Type: application/json` or the
+  lock the sign-in for 15 minutes (counter in memory). Behind a reverse proxy list it in `TRUSTED_PROXIES`, so that
+  the address counted is the client's (from `X-Forwarded-For`), not the proxy's. Writing requests need `Content-Type: application/json` or the
   header `X-Requested-With` – a foreign page can send neither (CSRF protection).
 - Behind a TLS proxy the proxy should set `X-Forwarded-Proto: https`, or set `COOKIE_SECURE=1` (the Caddy examples
   do).
@@ -413,6 +414,7 @@ them with comments); the compose-only variables are `POSTGRES_PASSWORD`, `TASTEN
 | `LOCAL_ADMIN_USER`, `LOCAL_ADMIN_PASSWORD` | `local`: creates the first admin account on start as long as there is no account yet (instead of the setup in the browser) |
 | `COOKIE_SECURE` | `local`: `1`/`0` forces or forbids the `Secure` attribute of the session cookie. Default: automatic (with HTTPS or `X-Forwarded-Proto: https`) |
 | `SESSION_TTL_DAYS` | `local`: lifetime of a session without activity, default `30` |
+| `TRUSTED_PROXIES` | `local`: IPs/CIDRs of the reverse proxy, comma-separated. From there the client address for the sign-in rate limit is taken from `X-Forwarded-For`. Default: none (the TCP peer counts) |
 | `AUTH_INSECURE_DEV` | `dev`: `1` accepts unsigned JWTs – for tests only |
 | `DEV_USER` | `dev`: local user without sign-in – for development only |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Subscription token from `claude setup-token` |

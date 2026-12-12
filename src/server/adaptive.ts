@@ -9,12 +9,12 @@ import { computeProfile, mergeBias, ruleDirectives, PROFILE_DAYS, PROFILE_VERSIO
 import { mergeDirectives, type DailyPlan, type PlanDirective } from '../shared/plan.js';
 import type { Hand, HandSel } from '../shared/score.js';
 import type { DrillKind } from '../shared/curriculum/types.js';
-import type { Sql } from './db.js';
+import { inTx, type Sql } from './db.js';
 import * as store from './store.js';
+import { APP_TIME_ZONE } from './timeZone.js';
 import { listDirectives, syncRuleDirectives, teacherBias, toPlanDirective, type Directive } from './teacher/directives.js';
 
-/** The server does not know where the learner lives; the hour of the day is taken in this zone. */
-export const APP_TIME_ZONE = process.env.APP_TIMEZONE || 'Europe/Berlin';
+export { APP_TIME_ZONE };
 
 function hourIn(tz: string, d: Date): number | null {
   try {
@@ -118,7 +118,7 @@ export async function loadLearnerInput(sql: Sql, userId: string, today: string, 
     practiceDays,
     plans: plans.map((r) => ({ day: r.day as string, items: (r.items as { kind: string; done: boolean }[]).map((i) => ({ kind: i.kind, done: !!i.done })) })),
     pieces,
-    completedLessons: Object.entries(lessons).filter(([, l]) => l.completedAt).map(([id, l]) => ({ id, day: l.completedAt!.slice(0, 10) })),
+    completedLessons: Object.entries(lessons).filter(([, l]) => l.completedAt).map(([id, l]) => ({ id, day: l.completedDay ?? l.completedAt!.slice(0, 10) })),
     scoreTitles: Object.fromEntries(custom.map((c) => [c.id, c.title])),
     dailyMinutes: user.settings.dailyMinutes,
     weeklyGoal: user.settings.weeklyGoal,
@@ -204,10 +204,15 @@ export async function regeneratePlan(sql: Sql, userId: string, day: string, lang
  * that the change shows at once. Returns whether today's plan changed.
  */
 export async function refreshUntouchedPlan(sql: Sql, userId: string, day: string, lang?: Lang): Promise<boolean> {
-  const plan = await store.getPlan(sql, userId, day);
-  if (!plan || plan.source !== 'auto' || plan.items.some((i) => i.done)) return false;
-  await regeneratePlan(sql, userId, day, lang);
-  return true;
+  const untouched = (plan: DailyPlan | null) => !!plan && plan.source === 'auto' && !plan.items.some((i) => i.done);
+  if (!untouched(await store.getPlan(sql, userId, day))) return false;
+  const directives = await planDirectives(sql, userId, day, lang);
+  // checked again under the row lock: a tick that arrived meanwhile is not overwritten by the new plan
+  return inTx(sql, async (t) => {
+    if (!untouched(await store.getPlan(t, userId, day, true))) return false;
+    await store.regeneratePlan(t, userId, day, directives, lang);
+    return true;
+  });
 }
 
 export interface Coach {

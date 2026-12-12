@@ -1,4 +1,4 @@
-// IP / CIDR matching for the trusted-proxy check of AUTH_MODE=forward. No dependencies.
+// IP / CIDR matching for the trusted-proxy checks (AUTH_MODE=forward, the client address in local mode). No dependencies.
 import { isIP } from 'node:net';
 
 export interface Cidr {
@@ -72,6 +72,23 @@ export function ipInCidr(ip: string | undefined | null, cidr: Cidr): boolean {
   const bits = a.family === 4 ? 32 : 128;
   const shift = BigInt(bits - cidr.prefix);
   return (a.value >> shift) << shift === cidr.base;
+}
+
+/**
+ * The client's address behind trusted reverse proxies. When the TCP peer is trusted, X-Forwarded-For is read from
+ * the right (each proxy appends the address it saw) and the first entry that is not a trusted proxy is the client.
+ * An untrusted peer, a missing header or a malformed entry: the last address that can be vouched for.
+ */
+export function clientAddress(peer: string | undefined, forwardedFor: string | string[] | undefined, trusted: (ip: string | undefined | null) => boolean): string | undefined {
+  if (!peer || !trusted(peer)) return peer;
+  const hops = ([] as string[]).concat(forwardedFor ?? []).join(',').split(',').map((x) => x.trim()).filter(Boolean);
+  let addr = peer;
+  for (let i = hops.length - 1; i >= 0; i--) {
+    if (!parseIp(hops[i])) break;
+    addr = hops[i];
+    if (!trusted(addr)) break;
+  }
+  return addr;
 }
 
 /** Matcher over a list of IPs/CIDRs; throws on an entry that is neither. */

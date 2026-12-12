@@ -47,6 +47,37 @@ export interface AppDeps {
   teacher?: TeacherRunner;
 }
 
+/**
+ * Security headers of every answer (SPA and API). The app loads nothing from other origins: scripts, styles and
+ * fonts are bundled (VexFlow's music font arrives as a data: URL), images are its own, data: and blob: (previews
+ * of attachments) plus YouTube thumbnails. Inline styles stay allowed: React and VexFlow set style attributes.
+ */
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://img.youtube.com https://i.ytimg.com",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "media-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': CONTENT_SECURITY_POLICY,
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+};
+
+/** Request log line without the query string: it can carry personal data (the file name of an attachment). */
+function logRequest(req: FastifyRequest) {
+  return { method: req.method, url: req.url.split('?')[0], host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort };
+}
+
 const daySchema = z.string().refine(isDay, 'expected a date as YYYY-MM-DD');
 
 /** The client sends its local calendar day; accept it only close to the server's date. */
@@ -181,7 +212,7 @@ const settingsSchema = z
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { sql, config } = deps;
   const app = Fastify({
-    logger: config.logLevel === 'silent' ? false : { level: config.logLevel },
+    logger: config.logLevel === 'silent' ? false : { level: config.logLevel, serializers: { req: logRequest } },
     bodyLimit: 4 * 1024 * 1024,
   });
 
@@ -196,6 +227,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.addHook('onClose', async () => {
     await chat.close();
     await jobs.close();
+  });
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!reply.hasHeader(k)) reply.header(k, v);
+    return payload;
   });
 
   app.decorateRequest('lang', DEFAULT_LANG);

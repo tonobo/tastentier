@@ -295,7 +295,8 @@ export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode'
         out.text(serverText(lang, 'teacherStepLimit'));
         return { text: out.plainText(), tools: called, turns, costUsd, sessionId };
       }
-      if (failure) throw teacherError(classifyTeacherFailure(`${failure} ${text} ${stderrTail}`), `${failure} | ${text.slice(0, 300)} | ${stderrTail.slice(-500)}`);
+      // the detail is logged and stored: the answer's length only, never the learner-facing text itself
+      if (failure) throw teacherError(classifyTeacherFailure(`${failure} ${text} ${stderrTail}`), `${failure} | answer: ${text.length} chars | ${stderrTail.slice(-500)}`);
       if (!text) throw teacherError('unavailable', `empty answer | ${stderrTail.slice(-500)}`);
       return { text, tools: called, turns, costUsd, sessionId };
     },

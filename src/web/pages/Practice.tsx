@@ -17,7 +17,7 @@ import {
 import {
   beatUnit, buildEvents, handsOf, measureCount, measureLen, measureLength, measureStart, selectNotes, type HandSel, type Score, type ScoreEvent,
 } from '../../shared/score';
-import { api, type AttemptListItem, type AttemptOutcome, type LearnResult } from '../api';
+import { api, ApiError, type AttemptListItem, type AttemptOutcome, type LearnResult } from '../api';
 import { out, resumeAudio, Scheduler } from '../audio/output';
 import { Ladder, noteText, Segmented, Stars } from '../components/bits';
 import { instrumentRange } from '../../shared/settings';
@@ -227,6 +227,23 @@ function Practice({ score }: { score: Score }) {
   const runRef = useRef<{ stop: (submit: boolean) => void } | null>(null);
   const repeatRef = useRef(repeat);
   repeatRef.current = repeat;
+  // "Repeat": the pause before the next pass. Cleared on stop, abort and unmount – a timer that outlives the page
+  // would start a run nobody sees, and record it.
+  const repeatTimerRef = useRef(0);
+  const mountedRef = useRef(false);
+  const clearRepeatTimer = () => {
+    window.clearTimeout(repeatTimerRef.current);
+    repeatTimerRef.current = 0;
+  };
+  /** After a completed run (learn or play) and its upload: the next pass, if "Repeat" is still on and the page still open. */
+  const scheduleRepeat = useCallback(() => {
+    if (!mountedRef.current || !repeatRef.current) return;
+    window.clearTimeout(repeatTimerRef.current);
+    repeatTimerRef.current = window.setTimeout(() => {
+      repeatTimerRef.current = 0;
+      if (mountedRef.current && repeatRef.current && !runRef.current) startRef.current();
+    }, 900);
+  }, []);
   // aids are recorded with every attempt: note names count as used when they were visible at any time during the run
   const showNamesRef = useRef(showNames);
   showNamesRef.current = showNames;
@@ -258,7 +275,19 @@ function Practice({ score }: { score: Score }) {
   }, [score.id]);
   useEffect(loadHistory, [loadHistory]);
 
-  useEffect(() => () => runRef.current?.stop(false), []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      repeatRef.current = false;
+      window.clearTimeout(repeatTimerRef.current);
+      repeatTimerRef.current = 0;
+      runRef.current?.stop(false);
+    };
+  }, []);
+  useEffect(() => {
+    if (!repeat) clearRepeatTimer();
+  }, [repeat]);
 
   const submit = useCallback(
     async (local: LocalResult, events: RawEvent[], durationMs: number) => {
@@ -295,7 +324,9 @@ function Practice({ score }: { score: Score }) {
         void refreshPlan();
         loadHistory();
       } catch (e) {
-        toast({ kind: 'error', title: t('toastAttemptNotSaved'), text: e instanceof Error ? e.message : undefined });
+        // 'queued': kept on this device and sent later (api.ts), not lost
+        if (e instanceof ApiError && e.code === 'queued') toast({ kind: 'info', title: t('toastAttemptQueued'), text: e.message });
+        else toast({ kind: 'error', title: t('toastAttemptNotSaved'), text: e instanceof Error ? e.message : undefined });
       }
     },
     [score, sel, refresh, refreshPlan, loadHistory, toast, celebrate, settings.latencyMs, guided, t],
@@ -363,7 +394,8 @@ function Practice({ score }: { score: Score }) {
       const aids: AttemptAids = { noteNames: namesUsedRef.current, keyHighlight: keyHelpUsed, metronome: false, hintsShown: hinted.size, hintDelayMs: keyHelpUsed ? delay : null };
       const local: LocalResult = { mode: 'learn', learn: { ...r, finished }, tempoPct: 100, full: isFull, aids, hintEvents: [...hinted] };
       setResult(local);
-      void submit(local, raw, performance.now() - t0);
+      // "Repeat" in learn mode: a finished run starts the next one (a cancelled one does not)
+      void submit(local, raw, performance.now() - t0).then(() => finished && scheduleRepeat());
     };
 
     const off = bus.subscribe((e) => {
@@ -415,7 +447,7 @@ function Practice({ score }: { score: Score }) {
     });
     runRef.current = { stop: (doSubmit) => (doSubmit ? finish(false) : (off(), window.clearTimeout(wrongTimer), window.clearTimeout(hintTimer), (runRef.current = null))) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [score, sel, isFull, submit, toast, guidance.keyHintDelayMs, t]);
+  }, [score, sel, isFull, submit, scheduleRepeat, toast, guidance.keyHintDelayMs, t]);
 
   const keyHelpRef = useRef(keyHelp);
   keyHelpRef.current = keyHelp;
@@ -554,13 +586,11 @@ function Practice({ score }: { score: Score }) {
       };
       setMarks(marksFromPlay(play));
       setResult(local);
-      void submit(local, raw, performance.now() - (startPerf - lead * beatMs)).then(() => {
-        if (repeatRef.current) window.setTimeout(() => repeatRef.current && !runRef.current && startRef.current(), 900);
-      });
+      void submit(local, raw, performance.now() - (startPerf - lead * beatMs)).then(scheduleRepeat);
     };
     runRef.current = { stop: () => finish(false) };
     raf = requestAnimationFrame(frame);
-  }, [score, sel, from, to, beatMs, bpm, tempoPct, metronome, settings.latencyMs, settings.pedalMode, isFull, submit, toast, t]);
+  }, [score, sel, from, to, beatMs, bpm, tempoPct, metronome, settings.latencyMs, settings.pedalMode, isFull, submit, scheduleRepeat, toast, t]);
 
   // ------------------------------------------------------------ demo and replay
   const [demoClock, setDemoClock] = useState<{ startPerf: number; beatMs: number; origin: number } | null>(null);
@@ -661,6 +691,7 @@ function Practice({ score }: { score: Score }) {
   startRef.current = start;
   const stop = () => {
     setRepeat(false);
+    clearRepeatTimer();
     runRef.current?.stop(mode === 'learn' && phase === 'running');
     if (phase !== 'running' || mode !== 'learn') setPhase('idle');
   };
@@ -825,6 +856,7 @@ function Practice({ score }: { score: Score }) {
   const navigate = useNavigate();
   const abortRun = () => {
     setRepeat(false);
+    clearRepeatTimer();
     if (phase === 'sim') return closeSim();
     runRef.current?.stop(false);
     setPhase('idle');
@@ -978,7 +1010,7 @@ function Practice({ score }: { score: Score }) {
           <label><input type="checkbox" checked={keyHelp} onChange={(e) => setKeyHelp(e.target.checked)} data-testid="toggle-keys" /> {t('toggleKeys')}</label>
           <label><input type="checkbox" checked={showCounts} onChange={(e) => setShowCounts(e.target.checked)} data-testid="toggle-counts" /> {t('toggleCounts')}</label>
           <label><input type="checkbox" checked={metronome} disabled={busy} onChange={(e) => setMetronome(e.target.checked)} /> {t('toggleMetronome')}</label>
-          <label><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> {t('toggleRepeat')}</label>
+          <label><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} data-testid="toggle-repeat" /> {t('toggleRepeat')}</label>
         </div>
         <button type="button" className="btn controls-more" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)} data-testid="controls-more">
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className="controls-more-icon"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4" /></svg>
