@@ -269,9 +269,15 @@ export function deriveHandPlan(score: Score): HandPlan {
       if (notes.length) groups.push({ ev: i, notes });
     });
     if (!groups.length) continue;
-    const handNotes = score.notes.filter((n) => n.hand === hand);
-    /** end of the sound of this hand before `beat` (ties included) */
-    const soundEnd = (beat: number) => Math.max(-Infinity, ...handNotes.filter((n) => n.start < beat - EPS).map((n) => n.start + n.dur));
+    const handNotes = score.notes.filter((n) => n.hand === hand).sort((a, b) => a.start - b.start);
+    // end of the sound of this hand before `beat` (ties included). The groups come in the order of their onsets, so
+    // one pass over the notes is enough (a scan per group made long imported pieces slow to open).
+    let heard = 0;
+    let heardEnd = -Infinity;
+    const soundEnd = (beat: number) => {
+      for (; heard < handNotes.length && handNotes[heard].start < beat - EPS; heard++) heardEnd = Math.max(heardEnd, handNotes[heard].start + handNotes[heard].dur);
+      return heardEnd;
+    };
 
     let pos: Pos | null = null;
     /** distinct positions of this hand so far */
@@ -535,7 +541,17 @@ export function deriveHandPlan(score: Score): HandPlan {
 
 /** The plan event with this onset (beats), or undefined. */
 export function planEventAt(plan: HandPlan, start: number): PlanEvent | undefined {
-  return plan.events.find((e) => Math.abs(e.start - start) < EPS);
+  // the events are in the order of their onsets: binary search (this is asked for every grip of a passage)
+  let lo = 0;
+  let hi = plan.events.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const e = plan.events[mid];
+    if (Math.abs(e.start - start) < EPS) return e;
+    if (e.start < start) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return undefined;
 }
 
 /** The next event (after `index`) at which `hand` plays, or undefined. */

@@ -143,6 +143,36 @@ describe('the unit-1 cases', () => {
   });
 });
 
+describe('long pieces', () => {
+  // an imported piece has thousands of notes and no finger numbers: one pass, not a scan per note
+  const base = getScore('u16-greensleeves')!;
+  const span = Math.ceil(Math.max(...base.notes.map((n) => n.start + n.dur)) / 4) * 4 + 12;
+  const long: Score = { ...base, id: 'long', notes: Array.from({ length: 30 }, (_, r) => base.notes.map((n) => ({ ...n, finger: undefined, start: n.start + r * span }))).flat() };
+
+  it('finds every event by its onset, and nothing in between', () => {
+    const plan = deriveHandPlan(long);
+    expect(plan.events.length).toBeGreaterThan(3000);
+    for (const e of plan.events) expect(planEventAt(plan, e.start)).toBe(e);
+    expect(planEventAt(plan, plan.events[0].start - 1)).toBeUndefined();
+    expect(planEventAt(plan, (plan.events[0].start + plan.events[1].start) / 2)).toBeUndefined();
+    expect(planEventAt(plan, plan.events.at(-1)!.start + 1)).toBeUndefined();
+  });
+
+  it('sees the rest between the repeats: the hand moves in it, as in the piece itself', () => {
+    const plan = deriveHandPlan(long);
+    const one = deriveHandPlan({ ...base, notes: base.notes.map((n) => ({ ...n, finger: undefined })) });
+    // the first repeat is the piece itself
+    for (const h of one.hands) {
+      const a = frames(one, h);
+      const b = frames(plan, h).slice(0, a.length);
+      expect(b.map((x) => [x.f.move.kind, x.f.move.inRest, x.f.move.restBeats])).toEqual(a.map((x) => [x.f.move.kind, x.f.move.inRest, x.f.move.restBeats]));
+      // and the second one starts after a silence of at least the gap between the repeats
+      const next = frames(plan, h)[a.length];
+      if (next.f.move.kind !== 'none') expect(next.f.move.inRest).toBe(true);
+    }
+  });
+});
+
 describe('crossings, stretches and inferred fingers', () => {
   it('scales: the thumb passes under 3 and 4 going up, 3 and 4 cross over the thumb coming down', () => {
     const plan = deriveHandPlan(getScore('u11-c-dur-2-oktaven')!);
