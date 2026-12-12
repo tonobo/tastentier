@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { forwardUser } from '../../src/server/auth';
-import { ipInCidr, ipMatcher, parseCidr, parseIp } from '../../src/server/cidr';
+import { clientAddress, ipInCidr, ipMatcher, parseCidr, parseIp } from '../../src/server/cidr';
 import { authModeFromEnv, loadConfig } from '../../src/server/config';
 import { checkPassword, checkUsername, clearedCookie, hashPassword, hashToken, RateLimiter, readCookie, SESSION_COOKIE, sessionCookie, verifyPassword } from '../../src/server/localAuth';
 import type { HttpError } from '../../src/server/errors';
@@ -54,9 +54,9 @@ describe('AUTH_MODE', () => {
 
     const d = loadConfig(db);
     expect(d.authMode).toBe('local');
-    expect(d.localAuth).toEqual({ allowSignup: false, adminUser: null, adminPassword: null, cookieSecure: null, sessionTtlMs: 30 * 86_400_000 });
+    expect(d.localAuth).toEqual({ allowSignup: false, adminUser: null, adminPassword: null, cookieSecure: null, sessionTtlMs: 30 * 86_400_000, trustedProxies: [] });
     const l = loadConfig({ ...db, ALLOW_SIGNUP: '1', LOCAL_ADMIN_USER: ' chef ', LOCAL_ADMIN_PASSWORD: ' geheim geheim ', COOKIE_SECURE: 'true', SESSION_TTL_DAYS: '7' });
-    expect(l.localAuth).toEqual({ allowSignup: true, adminUser: 'chef', adminPassword: ' geheim geheim ', cookieSecure: true, sessionTtlMs: 7 * 86_400_000 });
+    expect(l.localAuth).toEqual({ allowSignup: true, adminUser: 'chef', adminPassword: ' geheim geheim ', cookieSecure: true, sessionTtlMs: 7 * 86_400_000, trustedProxies: [] });
     expect(loadConfig({ ...db, COOKIE_SECURE: '0', ALLOW_SIGNUP: 'no' }).localAuth).toMatchObject({ cookieSecure: false, allowSignup: false });
   });
 });
@@ -114,6 +114,30 @@ describe('CIDR matching', () => {
     expect(trusted('10.43.0.1')).toBe(false);
     expect(trusted(undefined)).toBe(false);
     expect(ipMatcher([])('127.0.0.1')).toBe(false);
+  });
+});
+
+describe('client address behind trusted proxies', () => {
+  const trusted = ipMatcher(['10.0.0.1', '10.0.1.0/24']);
+  it('believes X-Forwarded-For only from a trusted peer, read from the right', () => {
+    expect(clientAddress('192.0.2.9', '203.0.113.1', trusted)).toBe('192.0.2.9');
+    expect(clientAddress('10.0.0.1', undefined, trusted)).toBe('10.0.0.1');
+    expect(clientAddress('10.0.0.1', '203.0.113.1', trusted)).toBe('203.0.113.1');
+    // the client's own (forged) entries sit left of what the proxies appended
+    expect(clientAddress('10.0.0.1', '1.1.1.1, 203.0.113.1, 10.0.1.7', trusted)).toBe('203.0.113.1');
+    expect(clientAddress('::ffff:10.0.0.1', ['1.1.1.1', '203.0.113.1'], trusted)).toBe('203.0.113.1');
+    // garbage stops the walk at the last address that can be vouched for
+    expect(clientAddress('10.0.0.1', '203.0.113.1, nonsense', trusted)).toBe('10.0.0.1');
+    // only proxies in the chain: the left-most of them
+    expect(clientAddress('10.0.0.1', '10.0.1.5', trusted)).toBe('10.0.1.5');
+    expect(clientAddress(undefined, '203.0.113.1', trusted)).toBeUndefined();
+  });
+
+  it('TRUSTED_PROXIES is validated at start', () => {
+    const base = { DATABASE_URL: 'postgres://x', AUTH_MODE: 'local' };
+    expect(loadConfig({ ...base, TRUSTED_PROXIES: '10.0.0.1, fd00::/8' }).localAuth.trustedProxies).toEqual(['10.0.0.1', 'fd00::/8']);
+    expect(loadConfig(base).localAuth.trustedProxies).toEqual([]);
+    expect(() => loadConfig({ ...base, TRUSTED_PROXIES: 'proxy.local' })).toThrow(/TRUSTED_PROXIES/);
   });
 });
 

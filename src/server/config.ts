@@ -25,6 +25,11 @@ export interface LocalAuthConfig {
   cookieSecure: boolean | null;
   /** sliding session lifetime */
   sessionTtlMs: number;
+  /**
+   * IPs/CIDRs of reverse proxies in front of the app (TRUSTED_PROXIES): from these peers the client address for the
+   * login rate limit is taken from X-Forwarded-For. Empty: the TCP peer is the client.
+   */
+  trustedProxies: string[];
 }
 
 export interface Config {
@@ -112,7 +117,7 @@ export function defaultForwardAuth(over: Partial<ForwardAuthConfig> = {}): Forwa
 }
 
 export function defaultLocalAuth(over: Partial<LocalAuthConfig> = {}): LocalAuthConfig {
-  return { allowSignup: false, adminUser: null, adminPassword: null, cookieSecure: null, sessionTtlMs: 30 * 86_400_000, ...over };
+  return { allowSignup: false, adminUser: null, adminPassword: null, cookieSecure: null, sessionTtlMs: 30 * 86_400_000, trustedProxies: [], ...over };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -141,7 +146,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     adminPassword: env.LOCAL_ADMIN_PASSWORD || null,
     cookieSecure: flag(env.COOKIE_SECURE),
     sessionTtlMs: (Number.isFinite(sessionDays) && sessionDays > 0 ? sessionDays : 30) * 86_400_000,
+    trustedProxies: list(env.TRUSTED_PROXIES),
   });
+  const badProxies = localAuth.trustedProxies.filter((c) => !parseCidr(c));
+  if (badProxies.length) throw new Error(`TRUSTED_PROXIES: not an IP address or CIDR: ${badProxies.join(', ')}`);
   return {
     port: Number(env.PORT ?? 8080),
     databaseUrl,

@@ -15,7 +15,7 @@ export function reportClientError(kind: string, err: unknown, extra?: string): v
     userAgent: navigator.userAgent,
   });
   try {
-    void fetch('/api/client-log', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    void fetch('/api/client-log', { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'tastentier' }, body, keepalive: true }).catch(() => {});
   } catch {
     /* reporting must never throw */
   }

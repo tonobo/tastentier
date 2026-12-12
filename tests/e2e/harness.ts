@@ -71,6 +71,9 @@ export interface Notebook {
   context: BrowserContext;
   page: Page;
   token: string;
+  /** Content-Security-Policy violations the browser reported on any page of this notebook */
+  cspViolations: string[];
+  /** closes the browser; fails when the Content-Security-Policy blocked anything */
   close: () => Promise<void>;
 }
 
@@ -111,13 +114,27 @@ export async function openNotebook(baseUrl: string, user: { sub: string; name?: 
     timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
     extraHTTPHeaders: opts.auth === false ? {} : { Authorization: `Bearer ${token}` },
   });
+  // the app's CSP must not get in the way of anything it does (VexFlow, three.js, previews, the teacher chat):
+  // every E2E checks that the browser blocked nothing
+  const cspViolations: string[] = [];
+  const watched = new WeakSet<Page>();
+  const watchCsp = (p: Page) => {
+    if (watched.has(p)) return;
+    watched.add(p);
+    p.on('console', (m) => {
+      if (/Content Security Policy/i.test(m.text())) cspViolations.push(m.text());
+    });
+  };
+  context.on('page', watchCsp);
   const page = context.pages()[0] ?? (await context.newPage());
+  watchCsp(page);
   page.setDefaultTimeout(20_000);
   return {
-    context, page, token,
+    context, page, token, cspViolations,
     close: async () => {
       await context.close().catch(() => {});
       rmSync(dir, { recursive: true, force: true });
+      if (cspViolations.length) throw new Error(`Content-Security-Policy violations:\n${cspViolations.join('\n')}`);
     },
   };
 }

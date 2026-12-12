@@ -222,6 +222,28 @@ describe.skipIf(!hasDb)('AUTH_MODE=local', () => {
     expect((await call('POST', '/api/auth/login', { username: 'chef', password: PW }, { ip, headers: { 'x-forwarded-for': '1.2.3.4' } })).status).toBe(429);
   });
 
+  it('behind a trusted proxy (TRUSTED_PROXIES) the failures count per client, not per proxy', async () => {
+    const PROXY = '10.98.0.1';
+    const proxied = await setupApp({ authMode: 'local', authInsecureDev: false, localAuth: defaultLocalAuth({ trustedProxies: [PROXY] }) });
+    try {
+      const pcall = caller(() => proxied);
+      expect((await pcall('POST', '/api/auth/setup', { username: 'chef', password: PW }, { ip: freshIp() })).status).toBe(201);
+      const via = (client: string, password: string, ip = PROXY) => pcall('POST', '/api/auth/login', { username: 'chef', password }, { ip, headers: { 'x-forwarded-for': client } });
+      for (let i = 0; i < LOGIN_MAX_FAILURES; i++) expect((await via('203.0.113.7', 'falsch-falsch')).status).toBe(401);
+      expect((await via('203.0.113.7', PW)).status).toBe(429);
+      // the administrator behind the same proxy is not locked out
+      expect((await via('198.51.100.20', PW)).status).toBe(200);
+      // a chain: the right-most address that is not a trusted proxy is the client
+      expect((await via(`198.51.100.20, 203.0.113.7, ${PROXY}`, PW)).status).toBe(429);
+      // from an untrusted peer the header is ignored: the peer itself counts
+      const peer = freshIp();
+      for (let i = 0; i < LOGIN_MAX_FAILURES; i++) expect((await via(`203.0.113.${i + 50}`, 'falsch-falsch', peer)).status).toBe(401);
+      expect((await via('198.51.100.99', PW, peer)).status).toBe(429);
+    } finally {
+      await proxied.close();
+    }
+  });
+
   it('a successful login clears the failure counter', async () => {
     await setup();
     const ip = freshIp();
@@ -242,8 +264,9 @@ describe.skipIf(!hasDb)('AUTH_MODE=local', () => {
     expect((await call('POST', '/api/auth/login', JSON.stringify({ username: 'chef', password: PW }), { bare: true, headers: { 'content-type': 'text/plain' } })).status).toBe(403);
     expect((await call('PUT', '/api/settings', 'name=Mallory', { cookie, bare: true, headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status).toBe(403);
     expect((await call('DELETE', '/api/teacher/messages', undefined, { cookie, bare: true })).status).toBe(403);
-    // even JSON is refused when the browser says the request comes from another site
+    // even JSON is refused when the browser says the request comes from another site, a sibling subdomain included
     expect((await call('PUT', '/api/settings', { name: 'Mallory' }, { cookie, bare: true, headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
+    expect((await call('PUT', '/api/settings', { name: 'Mallory' }, { cookie, bare: true, headers: { 'sec-fetch-site': 'same-site' } })).status).toBe(403);
     // the session survived all of that and nothing was changed
     expect((await call('GET', '/api/state', undefined, { cookie, bare: true })).body.settings.name).toBe('');
 
@@ -531,8 +554,24 @@ describe.skipIf(!hasDb)('AUTH_MODE=oidc and dev through the API', () => {
       const state = await env.app.inject({ method: 'GET', url: '/api/state', headers });
       expect(state.statusCode).toBe(200);
       expect(state.json().user).toMatchObject({ id: sub, name: 'alex' });
-      // requests without a body keep working exactly as before (no CSRF rule in this mode)
-      expect((await env.app.inject({ method: 'POST', url: '/api/plan/regenerate', headers })).statusCode).toBe(200);
+      // CSRF: the gateway's session cookie travels with every request of the browser, so a request without a body
+      // needs the app's marker header (a foreign form cannot set it) …
+      const forged = await env.app.inject({ method: 'POST', url: '/api/plan/regenerate', headers: { ...headers, 'content-type': 'text/plain' } });
+      expect(forged.statusCode).toBe(403);
+      expect(forged.json().error).toBe('csrf');
+      expect((await env.app.inject({ method: 'POST', url: '/api/pieces/u2-treppauf/step-back', headers })).statusCode).toBe(403);
+      expect((await env.app.inject({ method: 'PUT', url: '/api/settings', headers: { ...headers, 'sec-fetch-site': 'same-site' }, payload: { name: 'Mallory' } })).statusCode).toBe(403);
+      // … which the web client sends with every request; JSON bodies pass as well, and reads (state, the SSE stream
+      // of a run, attachments) need nothing
+      const app = { ...headers, 'x-requested-with': 'tastentier' };
+      expect((await env.app.inject({ method: 'POST', url: '/api/plan/regenerate', headers: app })).statusCode).toBe(200);
+      expect((await env.app.inject({ method: 'PUT', url: '/api/settings', headers: { ...headers, 'sec-fetch-site': 'same-origin' }, payload: { name: 'Alex' } })).statusCode).toBe(200);
+      expect((await env.app.inject({ method: 'GET', url: '/api/teacher/runs/00000000-0000-0000-0000-000000000000/events?after=0', headers })).statusCode).not.toBe(403);
+      expect((await env.app.inject({ method: 'GET', url: '/api/teacher/attachments/00000000-0000-0000-0000-000000000000', headers })).statusCode).not.toBe(403);
+      // an image upload is a raw body: it carries the marker header (XHR in the client) or is refused
+      const png = Buffer.from('89504e470d0a1a0a', 'hex');
+      expect((await env.app.inject({ method: 'POST', url: '/api/teacher/attachments?name=a.png', headers: { ...headers, 'content-type': 'image/png' }, payload: png })).statusCode).toBe(403);
+      expect((await env.app.inject({ method: 'POST', url: '/api/teacher/attachments?name=a.png', headers: { ...app, 'content-type': 'image/png' }, payload: png })).statusCode).not.toBe(403);
       const info = await env.app.inject({ method: 'GET', url: '/api/auth/info', headers });
       expect(info.json()).toEqual({ mode: 'oidc', user: { id: sub, name: 'alex', username: null, isAdmin: false }, needsSetup: false, allowSignup: false, logoutUrl: null });
       expect((await env.app.inject({ method: 'GET', url: '/api/auth/info' })).json()).toMatchObject({ mode: 'oidc', user: null });

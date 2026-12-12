@@ -113,9 +113,13 @@ is set; otherwise `local`. Never an open instance by accident.
   `node dist/server/cli.js user add|passwd|list|delete`. User ID = `local:<uuid>`.
 - **`dev`**: unsigned/unverified JWTs with `AUTH_INSECURE_DEV=1` (tests); `DEV_USER` provides a user without any
   token for local development. Without either: 401 for every API request.
-- **CSRF** (`local` and `forward`, where the browser sends the credentials by itself): requests other than
-  GET/HEAD/OPTIONS need `Content-Type: application/json` or the header `X-Requested-With` (the SPA always sends it)
-  and must not carry `Sec-Fetch-Site: cross-site`; otherwise 403.
+- **CSRF** (every mode except `dev`: the browser sends the credentials by itself, in `oidc` mode the gateway's
+  session cookie): requests other than GET/HEAD/OPTIONS need `Content-Type: application/json` or the header
+  `X-Requested-With` (the SPA always sends it) and must not carry `Sec-Fetch-Site: cross-site` or `same-site`;
+  otherwise 403.
+- **Security headers** on every answer: a Content-Security-Policy (`default-src 'self'`, no foreign scripts, images
+  also from `data:`, `blob:` and the YouTube thumbnail hosts, `frame-ancestors 'none'`), `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
 - **Endpoints**: `GET /api/auth/info` (public) → `{ mode, user | null, needsSetup, allowSignup, logoutUrl | null }`
   with `user = { id, name, username | null, isAdmin }`. Only in `local` mode: `POST /api/auth/login`, `/setup`,
   `/signup`, `/logout` (public), `PUT /api/auth/password` (own password), and for admin accounts

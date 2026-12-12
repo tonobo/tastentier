@@ -4,7 +4,7 @@
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createAuthenticator, forwardUser, type AuthUser } from './auth.js';
-import { ipMatcher, parseIp } from './cidr.js';
+import { clientAddress, ipMatcher, parseIp } from './cidr.js';
 import type { AuthMode, Config } from './config.js';
 import type { Sql } from './db.js';
 import * as local from './localAuth.js';
@@ -89,13 +89,17 @@ export function registerAuth(api: FastifyInstance, deps: AuthDeps): void {
     return { id: local.appUserId(s.id), name: s.username, local: { id: s.id, username: s.username, isAdmin: s.isAdmin, sessionHash: s.sessionHash } };
   }
 
-  // Cookie and proxy logins travel with every request of the browser, also with one a foreign page
-  // triggers. A cross-site page can neither send JSON nor a custom header without a CORS preflight
-  // (which this server never answers), so every state-changing request must carry one of the two.
-  const csrfProtected = mode === 'local' || mode === 'forward';
+  // Cookie, proxy and gateway logins travel with every request of the browser, also with one a foreign page
+  // triggers: in oidc mode the browser holds the gateway's session cookie, not the token, and that cookie may be
+  // scoped to a parent domain shared with other sites. A foreign page can neither send JSON nor a custom header
+  // without a CORS preflight (which this server never answers), so every state-changing request must carry one of
+  // the two. The web client sends `x-requested-with` on every request. Only the dev mode (no real login) is exempt.
+  const csrfProtected = mode !== 'dev';
   function csrfOk(req: FastifyRequest): boolean {
     if (!csrfProtected || req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return true;
-    if (String(req.headers['sec-fetch-site'] ?? '').toLowerCase() === 'cross-site') return false;
+    // the app never calls itself from another origin; same-site covers sibling subdomains under one cookie domain
+    const site = String(req.headers['sec-fetch-site'] ?? '').toLowerCase();
+    if (site === 'cross-site' || site === 'same-site') return false;
     const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
     return type === 'application/json' || req.headers['x-requested-with'] !== undefined;
   }
@@ -133,8 +137,10 @@ export function registerAuth(api: FastifyInstance, deps: AuthDeps): void {
   const failuresByUser = new local.RateLimiter(LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS);
   const failuresByIp = new local.RateLimiter(100, LOGIN_WINDOW_MS);
   const signupsByIp = new local.RateLimiter(10, 3_600_000);
+  // behind a reverse proxy (TRUSTED_PROXIES) the counters key on the client, not on the proxy every request comes from
+  const proxy = ipMatcher(config.localAuth.trustedProxies);
   const peerIp = (req: FastifyRequest) => {
-    const ip = parseIp(req.socket.remoteAddress);
+    const ip = parseIp(clientAddress(req.socket.remoteAddress, req.headers['x-forwarded-for'], proxy));
     return ip ? `${ip.family}:${ip.value.toString(16)}` : 'unknown';
   };
   const tooMany = (req: FastifyRequest, reply: FastifyReply, seconds: number) =>
