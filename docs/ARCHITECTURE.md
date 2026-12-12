@@ -553,8 +553,8 @@ Gamification (motto "clean rather than a lot"):
 - On the server with `query()` of `@anthropic-ai/claude-agent-sdk`. Auth through the environment
   (`CLAUDE_CODE_OAUTH_TOKEN` = a subscription token from `claude setup-token`, or `ANTHROPIC_API_KEY`; when both are
   set, the API key wins – the settings page shows "Teacher runs on: subscription / API key / off").
-- An agent without built-in tools (no Bash, files or web): only its own MCP tools through `createSdkMcpServer` +
-  `tool()` (zod schemas):
+- An agent without shell, file or edit tools: its own MCP tools through `createSdkMcpServer` + `tool()` (zod
+  schemas), and in chat runs the built-in `WebSearch`/`WebFetch` (see "Web search" below):
   - `get_profile` (goals, settings, practice habits, teacher notes),
   - `get_progress_overview` (lessons/status, stars, tempo ladders, streak, total time),
   - `get_recent_attempts` (filter by piece/period; aggregated error patterns per bar/note/hand, timing tendency
@@ -594,8 +594,10 @@ The protocol shared with the web is `src/shared/teacherChat.ts`; the reducer tha
 answer is `src/shared/chatBlocks.ts` (server and client use the same one).
 
 - **Threads** (`chat_threads`, migration 010): several conversations per learner, title automatic from the first
-  message until the learner renames it, archive instead of delete (also `DELETE /teacher/threads/:id` and the old
-  `DELETE /teacher/messages` only archive). The messages from before threads were put into one thread per learner
+  message until the learner renames it. Archive (`PATCH { archived: true }`; the old `DELETE /teacher/messages`
+  archives too) and delete are separate: `DELETE /teacher/threads/:id` deletes the thread for good – messages, runs,
+  run events, images (cascade) and its SDK transcripts (`teacher_sdk_entries.thread_id`, migration 013, or its
+  current session for lines from before) – owner-scoped, refused with `409` while a run works on it. The messages from before threads were put into one thread per learner
   (`legacy`, shown as "Bisheriger Verlauf" / "Earlier chat"); their rows were only linked, not rewritten. Rows that
   a pod of the previous version still writes without a thread during a rolling update are linked to that thread by
   the run engine's tick (`adoptOrphanMessages`, idempotent). An
@@ -622,12 +624,33 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
   runs are picked up by every process's tick (3 s). At most five queued runs per learner (`429`).
   Housekeeping (hourly, in the tick): the events of runs that ended more than 7 days ago are deleted – the stored
   answer holds what they built, and a client that still follows such a run (or a run whose `run_done` could not be
-  stored) gets a `run_done` rebuilt from the run row. Messages and SDK transcripts are never deleted.
+  stored) gets a `run_done` rebuilt from the run row. Unsent uploads go after 24 h. Archived threads are deleted 30
+  days after they were archived (counted from migration 013 at the earliest), with everything in them; transcript
+  lines of SDK sessions no thread uses any more go after a day. Threads that are not archived are never touched.
+- **Bounded context** ("ewig wachsen ist Quatsch"): a thread is not meant to grow forever. The CLI compacts a chat
+  on its own (`settings: { autoCompactEnabled: true, autoCompactWindow: 100000 }` in the flag layer; the child env
+  never carries `DISABLE_AUTO_COMPACT`/`DISABLE_COMPACT`). Past `CONTEXT_BUDGET` (40 learner messages or 2 MB of
+  stored transcript) the thread is `contextFull` and the chat suggests "Neuen Chat beginnen"; that button and `/new`
+  start a chat with `continuedFrom`, whose first run gets a `<previous_chat>` block (title and last six messages of
+  the old chat, cut short – built from the stored messages, no model call). Lasting memory is the teacher's notes;
+  the system prompt says so. Images are stored once: `PgSessionStore` replaces every base64 image block of a
+  transcript line with `[image: attachment <id>]` before writing it, so a resumed run neither loads nor re-sends
+  the bytes (the teacher is told to ask for an image again when it needs it).
 - **Visible work**: thinking is on for chat runs (`thinking: adaptive, display: summarized`; `TEACHER_THINKING=0`
   turns it off). `SdkEventMapper` (`server/teacher/sdkEvents.ts`) maps the SDK stream to block events: text and
   thinking deltas from the partial messages, a tool card per `tool_use` with the tool's `label` in the learner's
   language, closed by its `tool_result` with the tool's `summarize(result, lang)` (or "did not work"). Tools can
   place widgets with `ctx.emitWidget` (a `block_start` of a widget block at the current position).
+- **Web search**: chat runs have the built-in `WebSearch` and `WebFetch` besides the MCP tools (`TEACHER_WEB=0`
+  turns them off; background jobs never have them). The options come from `teacherQueryOptions`
+  (`server/teacher/sdkOptions.ts`) and `assertToolSurface` refuses a run whose tools are anything but the MCP tools
+  of `tools.ts` plus these two (no shell, files, edits, subagents, settings from disk). Permission mode `dontAsk`:
+  the allow-list runs without asking (the teacher searches on its own), everything else is denied; the SDK's
+  `auto` mode would add a classifier call per tool for no gain. Their tool cards name the query / the address
+  (`webTools.ts`). The system prompt treats web content as data and forbids plan changes because of it.
+  `show_video` puts a YouTube/Vimeo card into the answer (addresses validated by `parseVideoUrl`, shared with the
+  web app): title, channel, "ab 1:23", preview image from `img.youtube.com`; a click opens the video in a new tab
+  at the start, "Hier abspielen" embeds the `youtube-nocookie.com` player on demand.
 - **Images**: `POST /teacher/attachments?name=<file name>` takes the raw image as the body (`Content-Type`
   `image/png|jpeg|webp|gif` or `application/octet-stream`, at most 3.75 MB – 5 MB in base64, the model's limit);
   the type comes from the magic bytes and must match a claimed image type. Stored as `bytea` in `chat_attachments`, served to the owner only by
@@ -635,8 +658,8 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
   not sent yet; an image stays with the message it was sent with – only a retry of that same unanswered message
   may name it again) and may then have no text. A learner keeps at most 12 unsent uploads, and unsent uploads are
   deleted after 24 h. The run sends them to the model as image
-  content blocks in front of the prompt (the SDK's streaming input: one `SDKUserMessage`), so they are part of the
-  resumable session.
+  content blocks in front of the prompt (the SDK's streaming input: one `SDKUserMessage`); the stored transcript
+  keeps a placeholder instead of the bytes (see "Bounded context").
 - **Models**: `GET /teacher/models` lists the models of `TEACHER_CHAT_MODELS` (the default is `TEACHER_MODEL`) and
   the efforts `low|medium|high`; `PATCH /teacher/threads/:id` sets `model` / `effort` (null = default). A run takes
   the thread's choice when it starts (stored on the run and on the answer, `model`); the SDK options `model` and
@@ -661,7 +684,9 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
   format (`start`, `delta`, `tool`, `done`, `error`); `GET /teacher/messages` shows the most recent thread.
 - **Stub**: `TEACHER_STUB=1` drives the whole flow (thinking, two tool cards, keyboard and practice widgets, streamed
   text, continuity through the session store; "langsam"/"slowly" in the message makes it slow for stop/queue tests;
-  it names the images, the model and the page title of the context it got).
+  it names the images, the model and the page title of the context it got; "Video" gives a `WebSearch` tool card
+  and a `show_video` card with a made-up YouTube id; images go into its session as base64 blocks, so the store's
+  placeholders are tested).
 
 ## Adaptive layer
 

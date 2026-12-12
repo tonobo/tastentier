@@ -305,9 +305,10 @@ shows "Teacher runs on: subscription / API key / off".
   check). `TEACHER_REVIEWS_PER_DAY` and `TEACHER_MAX_TURNS` bound the cost per user; all knobs are in
   [`.env.example`](../.env.example) and the [configuration reference](#configuration-reference).
 - The app needs outbound HTTPS to `api.anthropic.com` for this.
-- What the teacher can do: it runs through the Claude Agent SDK **without** built-in tools (no shell, no files, no
-  web), only with its own tools on the practice data. It is stateless – its memory is the notes and the latest chat
-  messages in the database, which every user can read and delete on the *Teacher* page.
+- What the teacher can do: it runs through the Claude Agent SDK with its own tools on the practice data and – in the
+  chat only – the built-in `WebSearch` and `WebFetch` (to find explanations and short videos; `TEACHER_WEB=0` turns
+  them off). No shell, no files, no edits. Its lasting memory is the notes; chats are threads the user can start
+  anew, archive and delete on the *Teacher* page (archived chats are deleted after 30 days).
 - The Agent SDK starts the Claude CLI as a subprocess. It ships as a native binary in an optional npm dependency
   (`@anthropic-ai/claude-agent-sdk-linux-x64`, or `-musl` on Alpine, about 430 MB) and needs a writable `HOME` – in
   the container `HOME=/tmp`. The app writes nothing else to the file system. The subprocess only gets a small
@@ -428,6 +429,7 @@ them with comments); the compose-only variables are `POSTGRES_PASSWORD`, `TASTEN
 | `TEACHER_JOB_RATE_LIMIT_RETRY_MIN` | Minutes to wait after the usage limit was reached (other jobs of the learner wait as well), default `60` |
 | `TEACHER_STUB` | `1`: deterministic stand-in for the model (end-to-end tests, trying things out locally) |
 | `TEACHER_THINKING` | `0`: no extended thinking in chat answers (default: adaptive thinking, shown summarised and collapsed in the chat) |
+| `TEACHER_WEB` | `0`: the chat teacher has no web search (default: the built-in `WebSearch` and `WebFetch` tools are on in chat runs, used without asking, e.g. to find short videos; background jobs never have them) |
 | `TEACHER_CHAT_MODELS` | Models the learner can choose per chat thread, comma-separated; default `claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5,claude-fable-5-2` (`TEACHER_MODEL` is always included and the default; background jobs keep `TEACHER_MODEL` / `TEACHER_MODEL_DEEP`) |
 | `TEACHER_LOCAL_AUTH` | `1`: use the sign-in of a locally logged-in Claude CLI (development without a container only) |
 | `APP_TIMEZONE` | Time zone for "usual practice time" in the learner profile, default `Europe/Berlin` |

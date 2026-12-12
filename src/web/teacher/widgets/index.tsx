@@ -8,6 +8,7 @@ import { ChangeWidget } from './ChangeWidget';
 import { KeyboardWidget } from './KeyboardWidget';
 import { PracticeWidget } from './PracticeWidget';
 import { ScoreExcerptWidget } from './ScoreExcerptWidget';
+import { VideoWidget } from './VideoWidget';
 import { widgetMsg } from './widgets.i18n';
 import './widgets.css';
 
@@ -34,6 +35,7 @@ function WidgetSwitch({ widget }: { widget: ChatWidget }) {
     case 'score_excerpt': return <ScoreExcerptWidget widget={widget} />;
     case 'practice': return <PracticeWidget widget={widget} />;
     case 'change': return <ChangeWidget widget={widget} />;
+    case 'video': return <VideoWidget widget={widget} />;
     default: return <WidgetError />;
   }
 }

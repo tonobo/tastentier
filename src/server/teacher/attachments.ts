@@ -87,7 +87,7 @@ export async function loadAttachment(sql: Sql, userId: string, id: string): Prom
 }
 
 /** The images of a message, with their bytes (for the model). */
-export async function messageImages(sql: Sql, messageId: string | number): Promise<{ mime: ImageMime; name: string; data: Buffer }[]> {
-  const rows = await sql`SELECT mime, name, data FROM chat_attachments WHERE message_id = ${messageId} ORDER BY created_at, id`;
-  return rows.map((r) => ({ mime: r.mime as ImageMime, name: r.name as string, data: r.data as Buffer }));
+export async function messageImages(sql: Sql, messageId: string | number): Promise<{ id: string; mime: ImageMime; name: string; data: Buffer }[]> {
+  const rows = await sql`SELECT id, mime, name, data FROM chat_attachments WHERE message_id = ${messageId} ORDER BY created_at, id`;
+  return rows.map((r) => ({ id: r.id as string, mime: r.mime as ImageMime, name: r.name as string, data: r.data as Buffer }));
 }

@@ -248,7 +248,7 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     expect((await call(stranger, 'POST', `/teacher/threads/${thread.id}/messages`, { kind: 'chat', message: 'x' })).statusCode).toBe(404);
   }, 30_000);
 
-  it('threads: rename, archive instead of delete, restore; titles of the commands; validation', async () => {
+  it('threads: rename, archive, restore; titles of the commands; validation', async () => {
     const u = newUser('threads');
     const t1 = await newThread(u);
     await follow(u, (await send(u, t1.id, 'Erste Unterhaltung')).run.id);
@@ -264,16 +264,16 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     await follow(u, (await send(u, t1.id, 'Noch was')).run.id);
     expect((await call(u, 'GET', `/teacher/threads/${t1.id}`)).json().thread.title).toBe('Handhaltung');
 
-    expect((await call(u, 'DELETE', `/teacher/threads/${t1.id}`)).statusCode).toBe(204);
+    expect((await call(u, 'PATCH', `/teacher/threads/${t1.id}`, { archived: true })).json().thread.archived).toBe(true);
     expect((await call(u, 'GET', '/teacher/threads')).json().threads.map((t: any) => t.id)).toEqual([t2.id]);
     const archived = (await call(u, 'GET', '/teacher/threads?archived=1')).json().threads;
     expect(archived).toMatchObject([{ id: t1.id, archived: true, title: 'Handhaltung' }]);
-    // nothing was deleted
+    // archiving deletes nothing
     const [{ n }] = await env.sql`SELECT count(*)::int AS n FROM chat_messages WHERE thread_id = ${t1.id}`;
     expect(n).toBe(4);
     expect((await call(u, 'PATCH', `/teacher/threads/${t1.id}`, { archived: false })).json().thread.archived).toBe(false);
     // sending into an archived thread brings it back
-    await call(u, 'DELETE', `/teacher/threads/${t2.id}`);
+    await call(u, 'PATCH', `/teacher/threads/${t2.id}`, { archived: true });
     await follow(u, (await send(u, t2.id, 'wieder da?')).run.id);
     expect((await call(u, 'GET', `/teacher/threads/${t2.id}`)).json().thread.archived).toBe(false);
 
@@ -282,6 +282,121 @@ describe.skipIf(!hasDb)('teacher chat: threads and runs', () => {
     expect((await call(u, 'GET', `/teacher/threads/${randomUUID()}`)).statusCode).toBe(404);
     expect((await call(u, 'PATCH', '/teacher/threads/x', { title: 'y' })).statusCode).toBe(404);
     expect((await call(newUser('en', 'en'), 'POST', '/teacher/threads', {})).json().thread.title).toBe('New chat');
+  });
+
+  it('delete: a chat goes for good with its messages, runs, events, images and transcript; other chats and learners stay', async () => {
+    const u = newUser('delete');
+    const keep = await newThread(u);
+    await follow(u, (await send(u, keep.id, 'Bleibt')).run.id);
+    const gone = await newThread(u);
+    const att = (await env.app.inject({ method: 'POST', url: '/api/teacher/attachments?name=weg.png', headers: { ...u.headers, 'content-type': 'image/png' }, payload: pngBytes(8, 8) })).json();
+    const first = (await call(u, 'POST', `/teacher/threads/${gone.id}/messages`, { kind: 'chat', message: 'Weg damit', attachmentIds: [att.id] })).json();
+    await follow(u, first.run.id);
+    await follow(u, (await send(u, gone.id, 'Noch eins')).run.id);
+    await env.app.chat.idle();
+    const [{ session }] = await env.sql`SELECT sdk_session_id::text AS session FROM chat_threads WHERE id = ${gone.id}`;
+    // a transcript line of an earlier session of the thread (tagged with it) goes as well
+    await env.sql`INSERT INTO teacher_sdk_entries (user_id, project_key, session_id, entry, thread_id) VALUES (${u.sub}, 'p', ${randomUUID()}, '{}', ${gone.id})`;
+    const count = async (threadId: string, sessionId?: string) => ({
+      messages: (await env.sql`SELECT count(*)::int AS n FROM chat_messages WHERE thread_id = ${threadId}`)[0].n,
+      runs: (await env.sql`SELECT count(*)::int AS n FROM chat_runs WHERE thread_id = ${threadId}`)[0].n,
+      events: (await env.sql`SELECT count(*)::int AS n FROM chat_run_events e JOIN chat_runs r ON r.id = e.run_id WHERE r.thread_id = ${threadId}`)[0].n,
+      images: (await env.sql`SELECT count(*)::int AS n FROM chat_attachments WHERE thread_id = ${threadId}`)[0].n,
+      transcript: (await env.sql`SELECT count(*)::int AS n FROM teacher_sdk_entries WHERE thread_id = ${threadId} ${sessionId ? env.sql`OR session_id = ${sessionId}` : env.sql``}`)[0].n,
+    });
+    const before = await count(gone.id, session);
+    expect(before).toMatchObject({ messages: 4, runs: 2, images: 1 });
+    expect(before.events).toBeGreaterThan(4);
+    expect(before.transcript).toBeGreaterThanOrEqual(5);
+    const kept = await count(keep.id);
+
+    // another learner cannot delete it (and does not learn that it exists)
+    const stranger = newUser('delete-stranger');
+    expect((await call(stranger, 'DELETE', `/teacher/threads/${gone.id}`)).statusCode).toBe(404);
+    expect((await call(u, 'GET', `/teacher/threads/${gone.id}`)).statusCode).toBe(200);
+    expect((await call(u, 'DELETE', '/teacher/threads/not-a-uuid')).statusCode).toBe(404);
+
+    expect((await call(u, 'DELETE', `/teacher/threads/${gone.id}`)).statusCode).toBe(204);
+    expect(await count(gone.id, session)).toEqual({ messages: 0, runs: 0, events: 0, images: 0, transcript: 0 });
+    expect((await call(u, 'GET', `/teacher/threads/${gone.id}`)).statusCode).toBe(404);
+    expect((await call(u, 'GET', `/teacher/attachments/${att.id}`)).statusCode).toBe(404);
+    expect((await call(u, 'DELETE', `/teacher/threads/${gone.id}`)).statusCode).toBe(404);
+    // the other chat is untouched
+    expect(await count(keep.id)).toEqual(kept);
+    expect((await call(u, 'GET', '/teacher/threads')).json().threads.map((t: any) => t.id)).toEqual([keep.id]);
+
+    // not while the teacher works on it
+    const busy = await newThread(u);
+    const slow = await send(u, busy.id, 'langsam bitte');
+    const refused = await call(u, 'DELETE', `/teacher/threads/${busy.id}`);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: 'thread_busy' });
+    await call(u, 'POST', `/teacher/runs/${slow.run.id}/stop`);
+    await env.app.chat.idle();
+    expect((await call(u, 'DELETE', `/teacher/threads/${busy.id}`)).statusCode).toBe(204);
+  }, 30_000);
+
+  it('images are stored once: the transcript keeps "[image: attachment <id>]", and the next run resumes it', async () => {
+    const u = newUser('imgonce');
+    const thread = await newThread(u);
+    const png = Buffer.concat([pngBytes(32, 32), Buffer.from('a fairly unique payload of the image')]);
+    const att = (await env.app.inject({ method: 'POST', url: '/api/teacher/attachments?name=blatt.png', headers: { ...u.headers, 'content-type': 'image/png' }, payload: png })).json();
+    await follow(u, (await call(u, 'POST', `/teacher/threads/${thread.id}/messages`, { kind: 'chat', message: 'Was steht da?', attachmentIds: [att.id] })).json().run.id);
+    const entries = await env.sql`SELECT entry, thread_id FROM teacher_sdk_entries WHERE user_id = ${u.sub} ORDER BY id`;
+    expect(entries.length).toBeGreaterThan(0);
+    const all = entries.map((e) => e.entry as string).join('\n');
+    expect(all).not.toContain(png.toString('base64').slice(0, 40));
+    expect(all).toContain(`[image: attachment ${att.id}]`);
+    expect(entries.every((e) => e.thread_id === thread.id)).toBe(true);
+    // the next message resumes the session from the stored lines (with the placeholder) and remembers the question
+    const second = (await follow(u, (await send(u, thread.id, 'Und jetzt?')).run.id)).at(-1)!.data;
+    expect(second.status).toBe('done');
+    expect(inputs.at(-1)!.session?.resume).toBe(true);
+    expect(second.message.content).toMatch(/Was steht da\?/);
+    expect(second.message.content).not.toMatch(/\[image:/);
+  }, 30_000);
+
+  it('context budget: a long chat says so, and a new chat continued from it gets its gist once', async () => {
+    const u = newUser('budget');
+    const long = await newThread(u);
+    await follow(u, (await send(u, long.id, 'Wie übe ich die Tonleiter?')).run.id);
+    expect((await call(u, 'GET', `/teacher/threads/${long.id}`)).json().thread).toMatchObject({ contextFull: false, continuedFrom: null });
+    // past the budget of learner messages (written directly: 40 stub runs would only take time)
+    const { CONTEXT_BUDGET } = await import('../../src/shared/teacherChat');
+    await env.sql`
+      INSERT INTO chat_messages (user_id, thread_id, role, kind, content)
+      SELECT ${u.sub}, ${long.id}, 'user', 'chat', 'Frage ' || g FROM generate_series(1, ${CONTEXT_BUDGET.userMessages}) g`;
+    expect((await call(u, 'GET', `/teacher/threads/${long.id}`)).json().thread.contextFull).toBe(true);
+    expect((await call(u, 'GET', '/teacher/threads')).json().threads.find((t: any) => t.id === long.id).contextFull).toBe(true);
+
+    // the new chat names the old one; a thread of another learner is not taken
+    const next = (await call(u, 'POST', '/teacher/threads', { continuedFrom: long.id })).json().thread;
+    expect(next).toMatchObject({ continuedFrom: long.id, contextFull: false });
+    const other = newUser('budget-other');
+    expect((await call(other, 'POST', '/teacher/threads', { continuedFrom: long.id })).json().thread.continuedFrom).toBeNull();
+
+    await follow(u, (await send(u, next.id, 'Weiter geht’s')).run.id);
+    const firstPrompt = inputs.at(-1)!.prompt;
+    expect(firstPrompt).toMatch(/<previous_chat>[\s\S]*Frage 40[\s\S]*<\/previous_chat>/);
+    expect(firstPrompt.indexOf('<previous_chat>')).toBeLessThan(firstPrompt.indexOf('Weiter geht’s'));
+    await follow(u, (await send(u, next.id, 'Und dann?')).run.id);
+    expect(inputs.at(-1)!.prompt).not.toMatch(/<previous_chat>/);
+    // deleting the old chat leaves the new one
+    expect((await call(u, 'DELETE', `/teacher/threads/${long.id}`)).statusCode).toBe(204);
+    expect((await call(u, 'GET', `/teacher/threads/${next.id}`)).json().thread.continuedFrom).toBeNull();
+  }, 30_000);
+
+  it('a video question: a WebSearch tool card with the query and a video card (stub)', async () => {
+    const u = newUser('video');
+    const thread = await newThread(u);
+    const done = (await follow(u, (await send(u, thread.id, 'Hast du ein Video zum Daumenuntersatz?')).run.id)).at(-1)!.data;
+    const blocks = done.message.blocks as ChatBlock[];
+    const search = blocks.find((b) => b.type === 'tool' && b.name === 'WebSearch') as Extract<ChatBlock, { type: 'tool' }>;
+    expect(search).toMatchObject({ status: 'ok', label: 'Sucht im Web nach „Klavier Daumenuntersatz Tonleiter Video“', summary: '1 Treffer', input: { query: 'Klavier Daumenuntersatz Tonleiter Video' } });
+    const card = blocks.find((b) => b.type === 'tool' && b.name === 'show_video') as Extract<ChatBlock, { type: 'tool' }>;
+    expect(card).toMatchObject({ status: 'ok', label: 'Legt das Video bereit', summary: 'Video „Daumenuntersatz in der C-Dur-Tonleiter“' });
+    const video = blocks.find((b) => b.type === 'widget' && b.widget.type === 'video') as Extract<ChatBlock, { type: 'widget' }>;
+    expect(video.widget).toEqual({ type: 'video', provider: 'youtube', videoId: 'tastenTier1', title: 'Daumenuntersatz in der C-Dur-Tonleiter', channel: 'Tastentier', start: 83, note: 'Achte ab 1:23 auf den Daumen.' });
   });
 
   it('limits the queue of a learner', async () => {

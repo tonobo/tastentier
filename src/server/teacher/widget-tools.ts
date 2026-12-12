@@ -1,6 +1,7 @@
 // Teacher tools that put something to look at or to click into the chat answer (see ChatWidget in
-// shared/teacherChat.ts): a keyboard diagram with finger numbers, a few bars of a piece and a "practise now" button
-// that opens the practice page with hand, bars, tempo and mode already set. They change nothing for the learner.
+// shared/teacherChat.ts): a keyboard diagram with finger numbers, a few bars of a piece, a "practise now" button
+// that opens the practice page with hand, bars, tempo and mode already set, and a video card (YouTube / Vimeo
+// only, checked here). They change nothing for the learner.
 // Outside the chat (background jobs) there is nowhere to show them; the tool says so to the model.
 
 import { z } from 'zod';
@@ -16,7 +17,7 @@ import { NoteInputError, fittedRange, parseNotesInput } from '../../shared/noteI
 import { measureWord } from '../../shared/repeats.js';
 import type { Score } from '../../shared/score.js';
 import { instrumentRange } from '../../shared/settings.js';
-import type { ChatWidget } from '../../shared/teacherChat.js';
+import { formatVideoTime, parseVideoTime, parseVideoUrl, videoWatchUrl, type ChatWidget } from '../../shared/teacherChat.js';
 import * as store from '../store.js';
 import { ToolInputError, def, learnerLocale, scoreTitles, type ToolContext } from './toolkit.js';
 
@@ -29,6 +30,8 @@ export const widgetToolMsg = defineMessages({
     labelKeyboard: 'Zeichnet die Tasten',
     labelExcerpt: 'Sucht die Takte heraus',
     labelPractice: 'Bereitet die Übung vor',
+    labelVideo: 'Legt das Video bereit',
+    shownVideo: 'Video {title}',
     shownKeyboard: 'Tastatur mit {n} markierten Tasten',
     shownExcerpt: '{bars} aus {piece}',
     shownPractice: 'Knopf „{label}“',
@@ -42,6 +45,8 @@ export const widgetToolMsg = defineMessages({
     labelKeyboard: 'Drawing the keys',
     labelExcerpt: 'Picking out the bars',
     labelPractice: 'Preparing the exercise',
+    labelVideo: 'Preparing the video',
+    shownVideo: 'Video {title}',
     shownKeyboard: 'Keyboard with {n} marked keys',
     shownExcerpt: '{bars} of {piece}',
     shownPractice: 'Button “{label}”',
@@ -82,7 +87,7 @@ function checkBars(score: Score, title: string, from: number, to: number, hand: 
 }
 
 const tw = (lang: Lang) => translator(widgetToolMsg, lang);
-const toolLabel = (key: 'labelKeyboard' | 'labelExcerpt' | 'labelPractice') => ({ de: tw('de')(key), en: tw('en')(key) });
+const toolLabel = (key: 'labelKeyboard' | 'labelExcerpt' | 'labelPractice' | 'labelVideo') => ({ de: tw('de')(key), en: tw('en')(key) });
 
 const showKeyboard = def({
   name: 'show_keyboard',
@@ -229,4 +234,37 @@ const suggestPractice = def({
   },
 });
 
-export const WIDGET_TOOLS = [showKeyboard, showScoreExcerpt, suggestPractice] as const;
+const showVideo = def({
+  name: 'show_video',
+  description:
+    'Shows the learner a video card in the chat: title, channel, a preview image and the start time; a click opens the video at that time. ' +
+    'Only YouTube (youtube.com, youtu.be, youtube-nocookie.com) and Vimeo addresses are accepted – find them with WebSearch first and only pass an address you actually found. ' +
+    'Use it for a short, reputable clip that shows what words cannot (finger technique, hand position, how a piece sounds or is performed), with start at the moment that matters. Read-only.',
+  shape: {
+    url: z.string().min(10).max(500).describe('The video address as found (YouTube or Vimeo)'),
+    title: z.string().min(2).max(150).describe('The video title as shown on the video page'),
+    channel: z.string().max(80).optional().describe('Channel or author, as shown on the video page'),
+    start: z.union([z.number().int().min(0), z.string().max(12)]).optional().describe('Where to start: seconds or "m:ss" (default: the t= of the address, else the beginning)'),
+    note: z.string().max(200).optional().describe('One short line in the learner’s language: what to watch for'),
+  },
+  readOnly: true,
+  label: toolLabel('labelVideo'),
+  summarize: (result, lang) => {
+    const r = (result ?? {}) as { shown?: boolean; title?: string };
+    return r.shown ? tw(lang)('shownVideo', { title: quote(r.title ?? '', lang) }) : tw(lang)('notShown');
+  },
+  run: async (args, ctx) => {
+    const parsed = parseVideoUrl(args.url);
+    if (!parsed) throw new ToolInputError('Only YouTube or Vimeo video addresses are accepted (a single video, e.g. https://www.youtube.com/watch?v=… or https://vimeo.com/123456). Search with WebSearch and pass an address you found.');
+    const start = args.start !== undefined ? parseVideoTime(args.start) : parsed.start;
+    if (args.start !== undefined && start === null) throw new ToolInputError(`Invalid start "${args.start}": give seconds (83) or minutes:seconds ("1:23").`);
+    const widget: ChatWidget = {
+      type: 'video', provider: parsed.provider, videoId: parsed.videoId, title: args.title.trim(),
+      ...(args.channel?.trim() ? { channel: args.channel.trim() } : {}), ...(start ? { start } : {}), ...(args.note?.trim() ? { note: args.note.trim() } : {}),
+    };
+    const shown = emit(ctx, widget);
+    return { shown, title: widget.title, opens: videoWatchUrl(widget), ...(start ? { starts_at: formatVideoTime(start) } : {}), ...(shown ? {} : { hint: NOT_SHOWN }) };
+  },
+});
+
+export const WIDGET_TOOLS = [showKeyboard, showScoreExcerpt, suggestPractice, showVideo] as const;

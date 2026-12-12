@@ -8,6 +8,7 @@ import type { Lang, Translate } from '../../shared/i18n/core';
 import type { teacherMsg } from '../pages/Teacher.i18n';
 import { failedRun, openRuns, retryRequest, runOf, runningRun, type RunView, type SendRequest } from './chatState';
 import { Composer } from './Composer';
+import { threadTitle } from './ThreadList';
 import { Blocks, MessageView } from './MessageView';
 import { ModelPicker, type ModelPickerHandle } from './ModelPicker';
 import { hasChoice, modelLabel } from './models';
@@ -93,7 +94,8 @@ export const ChatConversation = forwardRef<ChatConversationHandle, ChatConversat
     else if (c === 'weekly') void send('weekly');
     else if (c === 'stop') void chat.stop();
     else if (c === 'new') {
-      chat.newThread();
+      // "/new" from a chat takes the gist of that chat along (a long chat is not meant to grow forever)
+      chat.newThread({ continueFrom: true });
       inputRef.current?.focus();
     } else if (c === 'model') pickerRef.current?.open();
   };
@@ -159,6 +161,9 @@ export const ChatConversation = forwardRef<ChatConversationHandle, ChatConversat
       {top}
       <div className="messages-wrap">
         <div className="messages" data-testid="messages" ref={listRef} aria-live="polite" aria-busy={!!running} data-thread={chat.currentId ?? ''} data-loading={String(chat.loadingMessages)}>
+          {messages.length === 0 && !busy && !chat.loadingMessages && chat.continuing && (
+            <p className="muted small continuing-note" data-testid="continuing-note">{t('continuing', { title: threadTitle(chat.continuing, t) })}</p>
+          )}
           {messages.length === 0 && !busy && !chat.loadingMessages && (empty ?? <p className="muted empty">{t(enabled ? 'emptyEnabled' : 'emptyDisabled')}</p>)}
           {messages.map((m) => (
             <Fragment key={m.id}>
@@ -195,6 +200,12 @@ export const ChatConversation = forwardRef<ChatConversationHandle, ChatConversat
         )}
       </div>
       {running && open.some((r) => r.status === 'queued') && <p className="muted small queue-hint" data-testid="queue-hint">{t('queueHint')}</p>}
+      {threadsMode && chat.current?.contextFull && !busy && (
+        <div className="context-full" role="note" data-testid="context-full">
+          <span className="small">{t('contextFull')}</span>
+          <button type="button" className="btn tiny primary" onClick={() => { chat.newThread({ continueFrom: true }); inputRef.current?.focus(); }} data-testid="context-full-new">{t('contextFullAction')}</button>
+        </div>
+      )}
       {/* example questions start a chat; once it runs, the room belongs to the conversation */}
       {suggestions && enabled && !busy && messages.length === 0 && !chat.loadingMessages && (
         <div className="suggestions" data-testid="suggestions">

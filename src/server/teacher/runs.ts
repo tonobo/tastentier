@@ -25,7 +25,7 @@ import { buildTeacherPrompt, buildUpdatePrompt } from './chatContext.js';
 import { evaluationPrompt, weeklyPrompt } from './prompt.js';
 import { pageContextBlock, sanitizePageContext, type pageContextSchema } from './pageContext.js';
 import { PgSessionStore } from './sessionStore.js';
-import { adoptOrphanMessages, autoTitle, getMessage, getThreadRow, insertMessage, isUuid } from './threads.js';
+import { adoptOrphanMessages, autoTitle, getMessage, getThreadRow, insertMessage, isUuid, previousChatGist } from './threads.js';
 import type { Release, UserLocks } from './userLock.js';
 
 export interface ChatRunsOptions {
@@ -49,6 +49,10 @@ export interface ChatRunsOptions {
   uploadRetentionMs?: number;
   /** how often old events and unsent uploads are removed */
   pruneEveryMs?: number;
+  /** an archived thread is deleted (with everything in it) this long after it was archived */
+  archiveRetentionMs?: number;
+  /** transcript lines of an SDK session no thread uses any more are removed after this long */
+  orphanSessionRetentionMs?: number;
   /** models a thread may use; a thread's model outside this list falls back to `defaultModel` */
   models?: string[];
   /** model of threads without a choice (undefined: the runner's default) */
@@ -127,6 +131,7 @@ export class ChatRuns {
       tickMs: opts.tickMs ?? 3_000, staleMs: opts.staleMs ?? 30_000, heartbeatMs: opts.heartbeatMs ?? 2_000, lockPollMs: opts.lockPollMs ?? 500,
       pollMs: opts.pollMs ?? 400, maxQueued: opts.maxQueued ?? 5, maxTurns: opts.maxTurns ?? 12, models: opts.models, defaultModel: opts.defaultModel,
       eventRetentionMs: opts.eventRetentionMs ?? 7 * 24 * 3600_000, uploadRetentionMs: opts.uploadRetentionMs ?? 24 * 3600_000, pruneEveryMs: opts.pruneEveryMs ?? 3600_000,
+      archiveRetentionMs: opts.archiveRetentionMs ?? 30 * 24 * 3600_000, orphanSessionRetentionMs: opts.orphanSessionRetentionMs ?? 24 * 3600_000,
     };
   }
 
@@ -183,18 +188,45 @@ export class ChatRuns {
   }
 
   /**
-   * Remove what only served the live stream: the events of runs that ended long ago (the answer is stored as a
-   * message; a late client gets the outcome from the run itself, see follow) and images that were uploaded but
-   * never sent. Messages, sent images and the SDK transcripts are never touched.
+   * Retention (hourly, in every process; each statement is idempotent):
+   * - events of runs that ended more than 7 days ago: they only served the live stream (the answer is stored as a
+   *   message; a late client gets the outcome from the run itself, see follow)
+   * - images that were uploaded but never sent (24 h); a sent image goes with its thread
+   * - archived threads 30 days after they were archived, with their messages, runs, events, images and transcripts
+   *   (cascade). The 30 days count from migration 013 at the earliest: chats archived before it get the full time.
+   * - transcript lines of SDK sessions that no thread uses any more (a thread whose session could not be resumed got
+   *   a new one; transcripts of deleted threads from before 013), after a day
+   * Threads that are not archived, their messages and the teacher's notes are never touched.
    */
-  async prune(): Promise<{ events: number; uploads: number }> {
+  async prune(): Promise<{ events: number; uploads: number; threads: number; transcripts: number }> {
     const ms = (n: number) => this.sql`${n} * interval '1 millisecond'`;
     const events = await this.sql`
       DELETE FROM chat_run_events e USING chat_runs r
       WHERE r.id = e.run_id AND r.status IN ('done', 'error', 'stopped') AND r.finished_at < now() - ${ms(this.opts.eventRetentionMs)}`;
     const uploads = await this.sql`DELETE FROM chat_attachments WHERE message_id IS NULL AND created_at < now() - ${ms(this.opts.uploadRetentionMs)}`;
-    if (events.count || uploads.count) this.log?.info({ events: events.count, uploads: uploads.count }, 'chat housekeeping: old run events and unsent uploads removed');
-    return { events: events.count, uploads: uploads.count };
+    const old = await this.sql`
+      SELECT t.id, t.user_id, t.sdk_session_id FROM chat_threads t
+      WHERE t.archived_at IS NOT NULL
+        AND greatest(t.archived_at, (SELECT applied_at FROM schema_migrations WHERE version = '013_chat_retention.sql')) < now() - ${ms(this.opts.archiveRetentionMs)}
+        AND NOT EXISTS (SELECT 1 FROM chat_runs r WHERE r.thread_id = t.id AND r.status IN ('queued', 'running'))
+      LIMIT 500`;
+    let threads = 0;
+    for (const t of old) {
+      threads += await this.sql.begin(async (tx) => {
+        await tx`DELETE FROM teacher_sdk_entries WHERE user_id = ${t.user_id as string} AND (thread_id = ${t.id as string} ${t.sdk_session_id ? tx`OR session_id = ${String(t.sdk_session_id)}` : tx``})`;
+        // archived_at checked again: the learner may have restored or written to it in the meantime
+        const gone = await tx`DELETE FROM chat_threads WHERE id = ${t.id as string} AND archived_at IS NOT NULL RETURNING id`;
+        return gone.length;
+      }) as number;
+    }
+    const transcripts = await this.sql`
+      DELETE FROM teacher_sdk_entries e
+      WHERE e.created_at < now() - ${ms(this.opts.orphanSessionRetentionMs)}
+        AND NOT EXISTS (SELECT 1 FROM chat_threads t WHERE t.sdk_session_id::text = e.session_id)
+        AND NOT EXISTS (SELECT 1 FROM teacher_sdk_entries n WHERE n.session_id = e.session_id AND n.created_at >= now() - ${ms(this.opts.orphanSessionRetentionMs)})`;
+    const counts = { events: events.count, uploads: uploads.count, threads, transcripts: transcripts.count };
+    if (counts.events || counts.uploads || counts.threads || counts.transcripts) this.log?.info(counts, 'chat housekeeping: old run events, unsent uploads, archived threads and unused transcripts removed');
+    return counts;
   }
 
   // ------------------------------------------------------------------ API
@@ -492,7 +524,8 @@ export class ChatRuns {
       await this.sql`UPDATE chat_runs SET model = ${model ?? null}, effort = ${effort ?? null} WHERE id = ${runId}`;
 
       // the thread's SDK session: resumed when the store holds it, else started with the thread's id for it
-      const store = new PgSessionStore(this.sql, userId);
+      // images become "[image: attachment <id>]" in the stored transcript (they are kept once, in chat_attachments)
+      const store = new PgSessionStore(this.sql, userId, { threadId, images: images.map((i) => ({ id: i.id, data: i.data })) });
       const sessionId = (thread.sdk_session_id as string | null) ?? randomUUID();
       if (!thread.sdk_session_id) await this.sql`UPDATE chat_threads SET sdk_session_id = ${sessionId} WHERE id = ${threadId} AND sdk_session_id IS NULL`;
       const resume = await store.exists(sessionId);
@@ -500,7 +533,9 @@ export class ChatRuns {
       if (resume) prompt = await buildUpdatePrompt(this.sql, userId, day, request, thread.last_answer_at ? new Date(thread.last_answer_at as string) : null);
       else {
         const [earlier] = await this.sql`SELECT 1 FROM chat_messages WHERE thread_id = ${threadId} AND coalesce(reply_to, id) < ${userMessage.id} LIMIT 1`;
-        prompt = await buildTeacherPrompt(this.sql, userId, day, request, lang, undefined, { threadId, beforeId: userMessage.id, briefing: !earlier });
+        // a chat started from a long one ("Neuen Chat beginnen", /new): the gist of that one goes along, once
+        const gist = earlier ? null : await previousChatGist(this.sql, userId, threadId);
+        prompt = await buildTeacherPrompt(this.sql, userId, day, gist ? `${gist}\n\n${request}` : request, lang, undefined, { threadId, beforeId: userMessage.id, briefing: !earlier });
       }
 
       const describe = toolDescriber(lang);

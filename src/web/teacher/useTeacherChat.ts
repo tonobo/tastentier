@@ -43,7 +43,12 @@ export interface TeacherChat {
   choice: ModelChoice;
   setChoice: (c: ModelChoice) => Promise<void>;
   stop: (runId?: RunId) => Promise<void>;
-  newThread: () => void;
+  /** an empty new chat; `continueFrom`: it continues the open chat (the teacher gets the gist of that one) */
+  newThread: (opts?: { continueFrom?: boolean }) => void;
+  /** the chat a new, still empty chat continues (shown above the empty conversation) */
+  continuing: ChatThread | null;
+  /** delete a chat for good; the other chats stay */
+  deleteThread: (id: ThreadId) => Promise<void>;
   selectThread: (id: ThreadId) => void;
   rename: (id: ThreadId, title: string) => Promise<void>;
   setArchived: (id: ThreadId, archived: boolean) => Promise<void>;
@@ -80,6 +85,10 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
   const [pendingChoice, setPendingChoice] = useState<ModelChoice>({ model: null, effort: null });
   const pendingRef = useRef(pendingChoice);
   pendingRef.current = pendingChoice;
+  /** the chat a new one continues (set by newThread({ continueFrom }), used when the first message creates it) */
+  const [continueFrom, setContinueFrom] = useState<ThreadId | null>(null);
+  const continueRef = useRef<ThreadId | null>(null);
+  continueRef.current = continueFrom;
   const transportRef = useRef<ChatTransport | null>(null);
   // the chat state lives in a ref so stream callbacks always see the latest version; render reads the copy
   const chatRef = useRef<ChatState>(emptyChat());
@@ -222,7 +231,8 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
       try {
         let id = currentRef.current;
         if (!id) {
-          let thread = await tr.createThread();
+          let thread = await tr.createThread(continueRef.current ?? undefined);
+          setContinueFrom(null);
           const pick = pendingRef.current;
           if (pick.model || pick.effort) thread = await tr.updateThread(thread.id, { model: pick.model, effort: pick.effort }).catch(() => thread);
           setThreads((ts) => [thread, ...ts.filter((t) => t.id !== thread.id)]);
@@ -289,14 +299,29 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
     await tr.stop(target).catch(() => {});
   }, []);
 
-  const newThread = useCallback(() => {
+  const newThread = useCallback((o: { continueFrom?: boolean } = {}) => {
     // the thread is created with the first message, so an empty "new chat" leaves nothing behind
+    setContinueFrom(o.continueFrom ? currentRef.current : null);
     void open(null);
   }, [open]);
 
   const selectThread = useCallback(
     (id: ThreadId) => {
-      if (id !== currentRef.current) void open(id);
+      if (id === currentRef.current) return;
+      setContinueFrom(null);
+      void open(id);
+    },
+    [open],
+  );
+
+  const deleteThread = useCallback(
+    async (id: ThreadId) => {
+      const tr = transportRef.current;
+      if (!tr) return;
+      await tr.deleteThread(id);
+      setThreads((ts) => ts.filter((x) => x.id !== id));
+      if (continueRef.current === id) setContinueFrom(null);
+      if (id === currentRef.current) void open(null);
     },
     [open],
   );
@@ -320,6 +345,7 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
   );
 
   const current = useMemo(() => threads.find((t) => t.id === currentId) ?? null, [threads, currentId]);
+  const continuing = useMemo(() => (!currentId && continueFrom ? threads.find((t) => t.id === continueFrom) ?? null : null), [threads, currentId, continueFrom]);
   const choice = useMemo<ModelChoice>(() => (current ? { model: current.model ?? null, effort: current.effort ?? null } : pendingChoice), [current, pendingChoice]);
 
   const setChoice = useCallback(async (c: ModelChoice) => {
@@ -334,6 +360,6 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
 
   return {
     mode, threads, currentId, current, chat, loadingMessages, sending, sendError,
-    send, resync, models, choice, setChoice, stop, newThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
+    send, resync, models, choice, setChoice, stop, newThread, continuing, deleteThread, selectThread, rename, setArchived, dismissError: () => setSendError(null),
   };
 }

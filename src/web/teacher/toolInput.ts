@@ -12,6 +12,7 @@ export const toolInputMsg = defineMessages({
     left: 'links', right: 'rechts', both: 'beide Hände', learn: 'Lernmodus', play: 'Spielmodus', yes: 'ja', no: 'nein',
     targetPiece: 'Stück', targetLesson: 'Lektion', targetTrainer: 'Trainer', slower: 'langsamer', faster: 'schneller', normal: 'normal',
     pct: '{n} %',
+    query: 'Suche', url: 'Adresse', prompt: 'Gesucht auf der Seite', channel: 'Kanal', start: 'Start', domains: 'Nur auf', blockedDomains: 'Nicht auf',
   },
   en: {
     bars: 'Bars', bar: 'Bar', hand: 'Hand', tempo: 'Tempo', mode: 'Mode', piece: 'Piece', notes: 'Notes', fingers: 'Fingers',
@@ -21,6 +22,7 @@ export const toolInputMsg = defineMessages({
     left: 'left', right: 'right', both: 'both hands', learn: 'learn mode', play: 'play mode', yes: 'yes', no: 'no',
     targetPiece: 'piece', targetLesson: 'lesson', targetTrainer: 'trainer', slower: 'slower', faster: 'faster', normal: 'normal',
     pct: '{n}%',
+    query: 'Search', url: 'Address', prompt: 'Looking for', channel: 'Channel', start: 'Start', domains: 'Only on', blockedDomains: 'Not on',
   },
 });
 
@@ -34,6 +36,8 @@ const LABEL: Record<string, Key> = {
   days: 'days', day: 'day', target: 'target', drill: 'drill', focus: 'focus', minutes: 'minutes', reason: 'reason', topic: 'topic',
   content: 'content', body: 'content', text: 'text', question: 'question', kind: 'kind', pace: 'pace', limit: 'limit', lesson_id: 'lesson',
   unit_id: 'unit', note: 'note', label: 'label', id: 'id', ref_id: 'id', instruction: 'instruction', items: 'items',
+  // the web tools (WebSearch / WebFetch) and show_video
+  query: 'query', url: 'url', prompt: 'prompt', channel: 'channel', start: 'start', allowed_domains: 'domains', blocked_domains: 'blockedDomains',
 };
 
 /** values that have a word of their own */

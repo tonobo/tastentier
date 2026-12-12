@@ -1,4 +1,5 @@
-// Runs the Claude teacher with the Agent SDK: no built-in tools, only the in-process MCP tools from tools.ts.
+// Runs the Claude teacher with the Agent SDK: the in-process MCP tools from tools.ts and, in chat runs, the built-in
+// WebSearch/WebFetch (TEACHER_WEB=0 turns them off) – nothing else; see sdkOptions.ts for the options and the check.
 //
 // Background jobs are stateless (persistSession: false). A chat run belongs to a thread whose SDK session is kept
 // in Postgres (PgSessionStore): the first run starts the session with a fixed id, later runs resume it. The CLI
@@ -19,8 +20,10 @@ import * as store from '../store.js';
 import { BlockWriter } from './blocks.js';
 import { teacherSystemPrompt } from './prompt.js';
 import { SdkEventMapper, type ToolDescriber } from './sdkEvents.js';
+import { assertToolSurface, COMPACTION_KILL_SWITCHES, TEACHER_MCP_SERVER, teacherQueryOptions } from './sdkOptions.js';
 import { TEACHER_TOOLS, ToolInputError, type TeacherTool, type ToolContext } from './tools.js';
 import { toolText } from './tools.i18n.js';
+import { webToolLabel, webToolSummary } from './webTools.js';
 
 /** Plain progress of runners that do not write blocks (scripted runners in tests): text deltas and tool names. */
 export type TeacherEvent = { type: 'delta'; text: string } | { type: 'tool'; name: string };
@@ -101,8 +104,8 @@ export interface TeacherRunResult {
 export function toolDescriber(lang: Lang): ToolDescriber {
   const find = (name: string) => TEACHER_TOOLS.find((t) => t.name === name) as TeacherTool | undefined;
   return {
-    label: (name) => find(name)?.label?.[lang] ?? toolText(lang, 'working'),
-    summary: (name, result) => find(name)?.summarize?.(result, lang),
+    label: (name, input) => webToolLabel(name, input, lang) ?? find(name)?.label?.[lang] ?? toolText(lang, 'working'),
+    summary: (name, result, input) => webToolSummary(name, result, input, lang) ?? find(name)?.summarize?.(result, lang),
     failed: () => toolText(lang, 'failed'),
   };
 }
@@ -168,9 +171,9 @@ export function classifyTeacherFailure(signal: string): TeacherErrorCode {
   return 'unavailable';
 }
 
-const SERVER = 'tastentier';
+const SERVER = TEACHER_MCP_SERVER;
 
-function childEnv(): Record<string, string | undefined> {
+export function childEnv(): Record<string, string | undefined> {
   const pass = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CONFIG_DIR',
     'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'];
   const env: Record<string, string | undefined> = {};
@@ -181,6 +184,8 @@ function childEnv(): Record<string, string | undefined> {
   env.DISABLE_TELEMETRY = '1';
   env.DISABLE_ERROR_REPORTING = '1';
   env.CLAUDE_AGENT_SDK_CLIENT_APP = 'tastentier/1.0.0';
+  // compaction keeps a long chat's context bounded: nothing may switch it off
+  for (const k of COMPACTION_KILL_SWITCHES) delete env[k];
   return env;
 }
 
@@ -189,7 +194,7 @@ export function modelFor(config: Pick<Config, 'teacherModel'> & Partial<Pick<Con
   return (kind === 'week' || kind === 'checkpoint') && config.teacherModelDeep ? config.teacherModelDeep : config.teacherModel;
 }
 
-export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode' | 'teacherModel' | 'teacherMaxTurns' | 'teacherTimeoutMs'> & Partial<Pick<Config, 'teacherModelDeep' | 'teacherThinking'>>): TeacherRunner {
+export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode' | 'teacherModel' | 'teacherMaxTurns' | 'teacherTimeoutMs'> & Partial<Pick<Config, 'teacherModelDeep' | 'teacherThinking' | 'teacherWeb'>>): TeacherRunner {
   return {
     mode: config.teacherMode,
     model: config.teacherModel,
@@ -239,39 +244,31 @@ export function createTeacherRunner(sql: Sql, config: Pick<Config, 'teacherMode'
 
       const env = childEnv();
       const session = input.session;
+      // web search only in the chat (the learner is there to read the sources); background jobs work on app data
+      const webOn = config.teacherWeb !== false && !!input.blocks;
       // a fixed working directory: the SDK derives the session's project key from it
       const cwd = path.join(os.tmpdir(), 'tastentier-teacher');
       await mkdir(cwd, { recursive: true }).catch(() => {});
       try {
-        const q = sdk.query({
-          prompt: sdkPrompt(input.prompt, input.images),
-          options: {
-            model: input.model ?? modelFor(config, input.feedbackKind),
-            ...(input.effort ? { effort: input.effort } : {}),
-            systemPrompt: teacherSystemPrompt(lang),
-            tools: [],
-            mcpServers: { [SERVER]: server },
-            strictMcpConfig: true,
-            allowedTools: [`mcp__${SERVER}__*`],
-            permissionMode: 'dontAsk',
-            settingSources: [],
-            ...(session
-              ? {
-                  persistSession: true, sessionStore: session.store, sessionStoreFlush: 'eager' as const,
-                  ...(session.resume ? { resume: session.sessionId } : { sessionId: session.sessionId }),
-                }
-              : { persistSession: false }),
-            ...(input.blocks && config.teacherThinking !== false ? { thinking: { type: 'adaptive' as const, display: 'summarized' as const } } : {}),
-            maxTurns: input.maxTurns ?? config.teacherMaxTurns,
-            includePartialMessages: true,
-            abortController: abort,
-            cwd,
-            env,
-            stderr: (data: string) => {
-              stderrTail = (stderrTail + data).slice(-2000);
-            },
+        const options = teacherQueryOptions({
+          model: input.model ?? modelFor(config, input.feedbackKind),
+          ...(input.effort ? { effort: input.effort } : {}),
+          systemPrompt: teacherSystemPrompt(lang, { web: webOn }),
+          mcpServer: server,
+          ...(session ? { session } : {}),
+          thinking: !!input.blocks && config.teacherThinking !== false,
+          web: webOn,
+          maxTurns: input.maxTurns ?? config.teacherMaxTurns,
+          abortController: abort,
+          cwd,
+          env,
+          stderr: (data: string) => {
+            stderrTail = (stderrTail + data).slice(-2000);
           },
         });
+        // exactly the MCP tools of tools.ts (+ WebSearch/WebFetch): refuse to start with anything else
+        assertToolSurface(options, TEACHER_TOOLS.map((t) => t.name));
+        const q = sdk.query({ prompt: sdkPrompt(input.prompt, input.images), options });
         for await (const msg of q) {
           mapper.handle(msg);
           if (msg.type === 'assistant') {

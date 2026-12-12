@@ -9,7 +9,10 @@ export type ThreadPatch = { title?: string; archived?: boolean; model?: string |
 
 export interface ChatTransport {
   listThreads(): Promise<ChatThread[]>;
-  createThread(): Promise<ChatThread>;
+  /** `continuedFrom`: the chat the new one continues (its gist goes to the teacher with the first message) */
+  createThread(continuedFrom?: ThreadId): Promise<ChatThread>;
+  /** delete a chat for good (messages, images, the teacher's transcript of it) */
+  deleteThread(id: ThreadId): Promise<void>;
   updateThread(id: ThreadId, patch: ThreadPatch): Promise<ChatThread>;
   /** the thread's messages and the runs still working or waiting on it (oldest first) */
   open(threadId: ThreadId): Promise<{ messages: ChatMessage[]; runIds: RunId[] }>;
@@ -26,7 +29,10 @@ export const threadTransport: ChatTransport = {
     const [live, archived] = await Promise.all([api.teacherThreads(), api.teacherThreads(true).catch(() => ({ threads: [] }))]);
     return [...live.threads, ...archived.threads];
   },
-  createThread: async () => (await api.createTeacherThread()).thread,
+  createThread: async (continuedFrom) => (await api.createTeacherThread(undefined, continuedFrom)).thread,
+  deleteThread: async (id) => {
+    await api.deleteTeacherThread(id);
+  },
   updateThread: async (id, patch) => (await api.updateTeacherThread(id, patch)).thread,
   open: async (id) => {
     const r = await api.teacherThread(id);

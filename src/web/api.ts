@@ -147,7 +147,8 @@ export const api = {
   // ---- teacher chat harness: threads and detached runs (protocol in src/shared/teacherChat.ts)
   /** the learner's chats; archived ones are listed separately */
   teacherThreads: (archived = false) => request<{ threads: ChatThread[] }>('GET', `/teacher/threads${archived ? '?archived=1' : ''}`),
-  createTeacherThread: (title?: string) => request<{ thread: ChatThread }>('POST', '/teacher/threads', title ? { title } : {}),
+  createTeacherThread: (title?: string, continuedFrom?: ThreadId) => request<{ thread: ChatThread }>('POST', '/teacher/threads', { ...(title ? { title } : {}), ...(continuedFrom ? { continuedFrom } : {}) }),
+  deleteTeacherThread: (id: ThreadId) => request<void>('DELETE', `/teacher/threads/${encodeURIComponent(id)}`),
   updateTeacherThread: (id: ThreadId, patch: { title?: string; archived?: boolean; model?: string | null; effort?: ChatEffort | null }) => request<{ thread: ChatThread }>('PATCH', `/teacher/threads/${encodeURIComponent(id)}`, patch),
   /** a thread with its messages and the runs still working or waiting on it */
   teacherThread: (id: ThreadId) => request<{ thread: ChatThread; messages: ChatMessage[]; runs: ChatRun[] }>('GET', `/teacher/threads/${encodeURIComponent(id)}`),

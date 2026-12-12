@@ -134,9 +134,10 @@ the API key is the robust route. *Settings* shows which one the teacher runs on,
 token produces a readable message while everything else keeps working.
 
 The teacher runs on the server through the [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk)
-with no built-in tools – only its own tools on your practice data (profile, attempts, reading statistics,
-curriculum, plan, directives, notes, feedback). It is stateless: its memory is the notes and recent chat messages in
-the database, which you can read and delete on the *Teacher* page. Details:
+with no shell or file tools – only its own tools on your practice data (profile, attempts, reading statistics,
+curriculum, plan, directives, notes, feedback) and, in the chat, web search to find explanations and short videos
+(`TEACHER_WEB=0` turns that off). Its lasting memory is the notes; chats can be started anew, deleted, and are
+compacted when they grow long – all on the *Teacher* page. Details:
 [INSTALL: The teacher](docs/INSTALL.md#the-teacher-token-or-api-key).
 
 ## Scoring

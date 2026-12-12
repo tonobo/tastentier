@@ -1,5 +1,5 @@
 // The learner's chats: a column next to the conversation on wide screens, a drawer on phones and narrow tablets.
-// The open chat's own actions (rename, archive) sit in its header (ThreadHeader).
+// The open chat's own actions (rename, archive, delete) sit in its header (ThreadHeader).
 
 import { useEffect, useRef, useState } from 'react';
 import type { ChatThread, ThreadId } from '../../shared/teacherChat';
@@ -74,12 +74,16 @@ export function ThreadList({
 
 /** Title of the open chat with its actions; on narrow screens also the button that opens the chat list. */
 export function ThreadHeader({
-  t, thread, showThreads, onOpenThreads, onRename, onArchive,
+  t, thread, showThreads, onOpenThreads, onRename, onArchive, onDelete,
 }: {
   t: T; thread: ChatThread | null; showThreads: boolean; onOpenThreads: () => void;
   onRename: (title: string) => Promise<void>; onArchive: () => void;
+  /** delete the chat for good (asked once more first); not offered while the teacher answers in it */
+  onDelete?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => setConfirming(false), [thread?.id]);
   const [title, setTitle] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -114,7 +118,17 @@ export function ThreadHeader({
             <span className="thread-actions">
               <button type="button" className="link-btn small" onClick={() => { setTitle(thread.title); setEditing(true); }} data-testid="thread-rename">{t('threadRename')}</button>
               <button type="button" className="link-btn small" onClick={onArchive} data-testid="thread-archive">{t('threadArchive')}</button>
+              {onDelete && (
+                <button type="button" className="link-btn small danger" disabled={!!thread.activeRunId} aria-expanded={confirming} onClick={() => setConfirming(true)} data-testid="thread-delete">{t('threadDelete')}</button>
+              )}
             </span>
+          )}
+          {confirming && thread && onDelete && (
+            <div className="thread-delete-confirm" role="alertdialog" aria-label={t('threadDelete')} data-testid="thread-delete-confirm">
+              <span className="small">{t('threadDeleteConfirm')}</span>
+              <button type="button" className="btn tiny danger" onClick={() => { setConfirming(false); onDelete(); }} data-testid="thread-delete-yes">{t('threadDeleteYes')}</button>
+              <button type="button" className="btn tiny" onClick={() => setConfirming(false)}>{t('cancel')}</button>
+            </div>
           )}
         </>
       )}

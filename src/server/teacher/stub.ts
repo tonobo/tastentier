@@ -7,7 +7,9 @@
 // continuity – it keeps its "session" in the thread's SessionStore and quotes the previous message from there.
 // It names the images of the message ("Ich sehe 1 Bild (noten.png)."), the page the learner wrote from ("Du bist
 // gerade bei „Alle C finden“.") and the model it was asked to be.
-// A message with "langsam" / "slowly" makes it slow (several seconds), so stop and queueing can be tested.
+// A message with "langsam" / "slowly" makes it slow (several seconds), so stop and queueing can be tested. A message
+// with "Video" shows a WebSearch tool card and a video card (show_video), like the real teacher with web search.
+// Images go into its session like the CLI writes them (base64 blocks): the store keeps placeholders instead.
 
 import { randomUUID } from 'node:crypto';
 import { capitalize, quote } from '../../shared/format.js';
@@ -16,7 +18,7 @@ import type { Sql } from '../db.js';
 import * as store from '../store.js';
 import { toolContext, toolDescriber, type TeacherRunInput, type TeacherRunResult, type TeacherRunner } from './agent.js';
 import { BlockWriter } from './blocks.js';
-import { stubWidgets } from './stub-widgets.js';
+import { asksForVideo, STUB_SEARCH, stubWidgets } from './stub-widgets.js';
 import { callTeacherTool, type ToolContext } from './tools.js';
 
 interface Briefing {
@@ -188,10 +190,16 @@ async function chat(input: TeacherRunInput, lang: Lang, ctx: ToolContext): Promi
   let previous: string | null = null;
   if (session?.resume) {
     const entries = (await session.store.load(SESSION_KEY(session.sessionId))) ?? [];
-    const lastUser = entries.filter((e) => e.type === 'user').at(-1) as { message?: { content?: string } } | undefined;
-    previous = lastUser?.message?.content ?? null;
+    const lastUser = entries.filter((e) => e.type === 'user').at(-1) as { message?: { content?: unknown } } | undefined;
+    const content = lastUser?.message?.content;
+    previous = typeof content === 'string' ? content
+      : Array.isArray(content) ? (content as { type?: string; text?: string }[]).filter((c) => c.type === 'text' && !/^\[image: /.test(c.text ?? '')).map((c) => c.text).join(' ') || null
+      : null;
   }
-  if (session) await session.store.append(SESSION_KEY(session.sessionId), [{ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: request } }]);
+  const sent = input.images?.length
+    ? [...input.images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data.toString('base64') } })), { type: 'text', text: request }]
+    : request;
+  if (session) await session.store.append(SESSION_KEY(session.sessionId), [{ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: sent } }]);
 
   const thinking = out.start({ type: 'thinking', text: t('thinking1') });
   await wait(slow ? 300 : 5);
@@ -202,6 +210,13 @@ async function chat(input: TeacherRunInput, lang: Lang, ctx: ToolContext): Promi
   const spot = briefing.profile.problem_spots[0];
   // "C-Lage" / "Takt 7–8 links": the widget tools themselves, through tool cards like the real teacher
   const shownBefore = tools.length;
+  if (asksForVideo(request)) {
+    const query = STUB_SEARCH.query[lang];
+    tools.push('WebSearch');
+    const i = out.tool(`stub-${randomUUID()}`, 'WebSearch', describe.label('WebSearch', { query }), { query });
+    await wait(slow ? 400 : 5);
+    out.endTool(i, 'ok', describe.summary('WebSearch', STUB_SEARCH.result, { query }));
+  }
   await stubWidgets(request, (name, args) => card(name, args as Record<string, unknown>), lang, spot?.piece_id);
   // the built-in diagram stands in for show_keyboard only when the widget tools did not answer the question themselves
   if (tools.length === shownBefore) out.widget({ type: 'keyboard', notes: [60, 62, 64, 65, 67], fingers: [1, 2, 3, 4, 5], hand: 'right', caption: t('keyboardCaption') });

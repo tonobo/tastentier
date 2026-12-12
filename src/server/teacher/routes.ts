@@ -15,7 +15,7 @@ import { deleteFeedback, latestUnseen, listFeedback, markSeen } from './feedback
 import type { TeacherJobs } from './jobs.js';
 import { cleanName, loadAttachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE, sniffImage, storeAttachment } from './attachments.js';
 import type { ChatRuns } from './runs.js';
-import { createThread, getThreadRow, latestThread, listThreads, threadFromRow, threadMessages, updateThread } from './threads.js';
+import { createThread, deleteThread, getThreadRow, latestThread, listThreads, threadFromRow, threadMessages, updateThread } from './threads.js';
 
 export { buildTeacherPrompt } from './chatContext.js';
 
@@ -155,8 +155,9 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
   });
 
   api.post('/teacher/threads', async (req, reply) => {
-    const body = z.object({ title: z.string().trim().max(120).optional() }).parse(req.body ?? {});
-    const row = await createThread(sql, req.user.id, body.title);
+    // continuedFrom: the chat this one continues ("Neuen Chat beginnen" / "/new"); its gist goes to the teacher once
+    const body = z.object({ title: z.string().trim().max(120).optional(), continuedFrom: z.string().max(64).optional() }).parse(req.body ?? {});
+    const row = await createThread(sql, req.user.id, body.title, body.continuedFrom);
     return reply.code(201).send({ thread: threadFromRow(row, req.lang) });
   });
 
@@ -180,9 +181,12 @@ export function registerTeacherRoutes(api: FastifyInstance, deps: { sql: Sql; te
     return { thread: threadFromRow((await getThreadRow(sql, req.user.id, param(req, 'id')))!, req.lang) };
   });
 
-  // deleting a thread archives it: the conversation stays in the database (and can be restored with PATCH)
+  // deleting a thread deletes it for good: messages, runs, events, images and the teacher's transcript of it
+  // (archiving is PATCH { archived: true }). Not while the teacher is still working on it.
   api.delete('/teacher/threads/:id', async (req, reply) => {
-    if (!(await updateThread(sql, req.user.id, param(req, 'id'), { archived: true }))) throw httpError(404, 'not_found', 'threadNotFound');
+    const outcome = await deleteThread(sql, req.user.id, param(req, 'id'));
+    if (outcome === 'not_found') throw httpError(404, 'not_found', 'threadNotFound');
+    if (outcome === 'busy') throw httpError(409, 'thread_busy', 'threadBusy');
     return reply.code(204).send();
   });
 

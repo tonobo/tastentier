@@ -166,6 +166,7 @@ export function TeacherPage() {
                   t={t} thread={chat.current} showThreads onOpenThreads={() => setDrawer(true)}
                   onRename={(title) => threadAction(() => chat.rename(chat.currentId!, title))}
                   onArchive={() => void threadAction(() => chat.setArchived(chat.currentId!, true), t('threadArchived'))}
+                  onDelete={() => void threadAction(() => chat.deleteThread(chat.currentId!), t('threadDeleted'))}
                 />
               )}
               <div className="quick-actions">

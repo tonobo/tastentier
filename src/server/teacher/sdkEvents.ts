@@ -11,9 +11,10 @@ import type { BlockWriter } from './blocks.js';
 
 /** What the mapper needs to know about the tools: labels and summaries in the learner's language. */
 export interface ToolDescriber {
-  label(name: string): string;
+  /** `input`: what the tool was called with (the web tools name the query or the address) */
+  label(name: string, input?: unknown): string;
   /** one-line outcome of a successful call; `result` is the parsed JSON the tool returned (or its text) */
-  summary(name: string, result: unknown): string | undefined;
+  summary(name: string, result: unknown, input?: unknown): string | undefined;
   /** the outcome of a failed call */
   failed(name: string): string | undefined;
 }
@@ -36,6 +37,7 @@ export class SdkEventMapper {
   /** tool_use id → index of its card */
   private toolBlocks = new Map<string, number>();
   private toolNames = new Map<string, string>();
+  private toolInputs = new Map<string, unknown>();
   /** names of all tools called, in order (with repeats) */
   readonly tools: string[] = [];
   sessionId: string | null = null;
@@ -94,7 +96,8 @@ export class SdkEventMapper {
         const name = plainToolName(String(block.name));
         this.tools.push(name);
         this.toolNames.set(id, name);
-        this.toolBlocks.set(id, this.out.tool(id, name, this.describe.label(name), block.input ?? {}));
+        this.toolInputs.set(id, block.input ?? {});
+        this.toolBlocks.set(id, this.out.tool(id, name, this.describe.label(name, block.input ?? {}), block.input ?? {}));
       }
     }
   }
@@ -113,7 +116,7 @@ export class SdkEventMapper {
       }
       let summary: string | undefined;
       try {
-        summary = this.describe.summary(name, parseToolResult(block.content));
+        summary = this.describe.summary(name, parseToolResult(block.content), this.toolInputs.get(id));
       } catch {
         summary = undefined;
       }

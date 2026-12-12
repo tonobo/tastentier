@@ -14,6 +14,7 @@ const SAMPLES: Record<'de' | 'en', ChatWidget[]> = {
     { type: 'score_excerpt', scoreId: 'u4-haenschen', fromBar: 7, toBar: 8, hand: 'left', caption: 'Hier wechselt die linke Hand.' },
     { type: 'practice', target: { kind: 'piece', scoreId: 'u4-haenschen' }, hand: 'left', fromBar: 7, toBar: 8, tempoPercent: 60, mode: 'play', label: 'Takt 7–8 links üben' },
     { type: 'practice', target: { kind: 'trainer', trainer: 'reading' }, label: 'Notenlesen' },
+    { type: 'video', provider: 'vimeo', videoId: '76979871', title: 'Daumenuntersatz langsam erklärt', channel: 'Beispielkanal', start: 83, note: 'Achte ab 1:23 auf den Daumen.' },
     { type: 'change', summary: 'Fokus bis 14. Dezember: „Hänschen klein (1. Teil)“, Takt 7–8, linke Hand', changeId: null },
   ],
   en: [
@@ -22,6 +23,7 @@ const SAMPLES: Record<'de' | 'en', ChatWidget[]> = {
     { type: 'score_excerpt', scoreId: 'u4-haenschen', fromBar: 7, toBar: 8, hand: 'left', caption: 'This is where the left hand moves.' },
     { type: 'practice', target: { kind: 'piece', scoreId: 'u4-haenschen' }, hand: 'left', fromBar: 7, toBar: 8, tempoPercent: 60, mode: 'play', label: 'Practise bars 7–8, left hand' },
     { type: 'practice', target: { kind: 'trainer', trainer: 'reading' }, label: 'Note reading' },
+    { type: 'video', provider: 'vimeo', videoId: '76979871', title: 'Thumb under, explained slowly', channel: 'Example channel', start: 83, note: 'From 1:23, watch the thumb.' },
     { type: 'change', summary: 'Focus until 14 December: “Hänschen klein (part 1)”, bars 7–8, left hand', changeId: null },
   ],
 };

@@ -4,12 +4,15 @@
 //
 // The stub: "langsam" in a message makes it slow (seconds) for stop/queue/reload; "C-Lage" → show_keyboard tool card
 // + keyboard widget; "Takt 7–8 links" → score excerpt + practice button; it names the images it got
-// ("Ich sehe 1 Bild (name.png).") and the model it was asked to be ("(Modell: <id>)").
+// ("Ich sehe 1 Bild (name.png).") and the model it was asked to be ("(Modell: <id>)"); "Video" → a WebSearch tool card
+// and a video card (show_video, a made-up YouTube id – the tests only read the link, nothing goes to the internet).
 
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import type { ChatModelsResponse, ChatThread } from '../../src/shared/teacherChat';
+import { connect } from '../../src/server/db';
+import { CONTEXT_BUDGET } from '../../src/shared/teacherChat';
 import { openNotebook, startServer, waitAttr, type Notebook, type ServerHandle } from './harness';
 
 let server: ServerHandle;
@@ -536,6 +539,102 @@ describe('teacher chat', () => {
     const preset = page.getByTestId('practice-preset');
     await preset.waitFor();
     expect(await preset.textContent()).toMatch(/^Vom Lehrer eingestellt: Takt 7–8 · linke Hand · Spielmodus · 60 %/);
+  });
+
+  it('a video question: the web search card names the query, the video card links to the video at its start', async () => {
+    const page = nb.page;
+    // nothing of YouTube is loaded during the test (preview image, player)
+    const external: string[] = [];
+    await page.route(/^https:\/\/(img\.youtube\.com|www\.youtube-nocookie\.com|www\.youtube\.com)\//, (route) => {
+      external.push(route.request().url());
+      return route.abort();
+    });
+    try {
+      await newChat(page);
+      await typeAndSend(page, 'Hast du ein Video zum Daumenuntersatz?');
+      await idle(page);
+      const answer = assistant(page).last();
+      const search = answer.locator('[data-testid="tool-card"][data-tool="WebSearch"]');
+      expect(await search.getAttribute('data-status')).toBe('ok');
+      expect(await search.textContent()).toMatch(/Sucht im Web nach „Klavier Daumenuntersatz Tonleiter Video“.*1 Treffer/);
+      expect(await answer.locator('[data-testid="tool-card"][data-tool="show_video"]').getAttribute('data-status')).toBe('ok');
+      const card = answer.locator('[data-testid="chat-widget"][data-type="video"]').getByTestId('widget-video');
+      expect(await card.getAttribute('data-provider')).toBe('youtube');
+      const link = card.getByTestId('widget-video-open');
+      expect(await link.textContent()).toBe('Daumenuntersatz in der C-Dur-Tonleiter');
+      expect(await link.getAttribute('href')).toBe('https://www.youtube.com/watch?v=tastenTier1&t=83s');
+      expect(await link.getAttribute('target')).toBe('_blank');
+      expect(await link.getAttribute('rel')).toMatch(/noopener/);
+      expect(await card.getByTestId('widget-video-thumb').getAttribute('href')).toBe('https://www.youtube.com/watch?v=tastenTier1&t=83s');
+      expect(await card.locator('img').getAttribute('src')).toBe('https://img.youtube.com/vi/tastenTier1/hqdefault.jpg');
+      expect(await card.textContent()).toContain('Tastentier · YouTube · ab 1:23');
+      expect(await card.textContent()).toContain('Achte ab 1:23 auf den Daumen.');
+      // no player until the learner asks for it; then the no-cookie one, at the start
+      expect(await card.locator('iframe').count()).toBe(0);
+      await card.getByTestId('widget-video-play').click();
+      expect(await card.getByTestId('widget-video-frame').getAttribute('src')).toBe('https://www.youtube-nocookie.com/embed/tastenTier1?autoplay=1&rel=0&start=83');
+      expect(external.every((u) => /^https:\/\/(img\.youtube\.com|www\.youtube-nocookie\.com)\//.test(u))).toBe(true);
+    } finally {
+      await page.unroute(/^https:\/\/(img\.youtube\.com|www\.youtube-nocookie\.com|www\.youtube\.com)\//);
+    }
+  });
+
+  it('delete: the chat is gone for good, the other chats stay', async () => {
+    const page = nb.page;
+    await newChat(page);
+    await typeAndSend(page, 'Dieser Chat bleibt');
+    await idle(page);
+    const keep = await currentThread(page);
+    await newChat(page);
+    await typeAndSend(page, 'Dieser Chat wird gelöscht');
+    await idle(page);
+    const gone = await currentThread(page);
+    const others = (await api(page, '/teacher/threads')).threads.map((t: ChatThread) => t.id).filter((id: string) => id !== gone.id);
+    expect(others).toContain(keep.id);
+    // asked once more; "Abbrechen" keeps it
+    await page.getByTestId('thread-delete').click();
+    await page.getByTestId('thread-delete-confirm').waitFor();
+    await page.getByTestId('thread-delete-confirm').getByRole('button', { name: 'Abbrechen' }).click();
+    expect(await page.getByTestId('thread-delete-confirm').count()).toBe(0);
+    await page.getByTestId('thread-delete').click();
+    await page.getByTestId('thread-delete-yes').click();
+    await expect.poll(() => page.locator(`[data-testid="thread-item"][data-id="${gone.id}"]`).count()).toBe(0);
+    expect(await page.getByTestId('thread-title').textContent()).toBe('Neues Gespräch');
+    expect((await page.request.get(`${server.url}/api/teacher/threads/${gone.id}`)).status()).toBe(404);
+    const after = [...(await api(page, '/teacher/threads')).threads, ...(await api(page, '/teacher/threads?archived=1')).threads].map((t: ChatThread) => t.id);
+    expect(after).not.toContain(gone.id);
+    expect(after.sort()).toEqual([...others].sort());
+    await page.locator(`[data-testid="thread-item"][data-id="${keep.id}"]`).click();
+    await page.locator('[data-testid="messages"] .msg.user', { hasText: 'Dieser Chat bleibt' }).waitFor();
+  });
+
+  it('a long chat suggests a new one, which takes the gist of the old one along', async () => {
+    const page = nb.page;
+    await newChat(page);
+    await typeAndSend(page, 'Ein langer Chat');
+    await idle(page);
+    const long = await currentThread(page);
+    expect(await page.getByTestId('context-full').count()).toBe(0);
+    const sql = connect(process.env.DATABASE_URL!, 1);
+    try {
+      await sql`
+        INSERT INTO chat_messages (user_id, thread_id, role, kind, content)
+        SELECT user_id, id, 'user', 'chat', 'Frage ' || g FROM chat_threads, generate_series(1, ${CONTEXT_BUDGET.userMessages}) g WHERE id = ${long.id}`;
+    } finally {
+      await sql.end({ timeout: 2 });
+    }
+    await page.reload();
+    await waitAttr(page, 'messages', 'data-loading', (v) => v === 'false');
+    await page.getByTestId('context-full').waitFor();
+    await page.getByTestId('context-full-new').click();
+    await expect.poll(() => msgs(page).count()).toBe(0);
+    expect(await page.getByTestId('continuing-note').textContent()).toContain('Ein langer Chat');
+    await typeAndSend(page, 'Weiter im neuen Chat');
+    await idle(page);
+    const next = await currentThread(page);
+    expect(next.id).not.toBe(long.id);
+    expect(next.continuedFrom).toBe(long.id);
+    expect(await page.getByTestId('context-full').count()).toBe(0);
   });
 
   it('English: the chat speaks the learner’s language, the command names stay the same', async () => {

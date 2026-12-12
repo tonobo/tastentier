@@ -22,7 +22,21 @@ export interface ChatThread {
   model: string | null;
   /** effort chosen for this thread; null = the default */
   effort: ChatEffort | null;
+  /** the thread is past its context budget (see CONTEXT_BUDGET): the app suggests a new chat */
+  contextFull?: boolean;
+  /** the chat this one was started from ("Neuen Chat beginnen"); its gist went to the teacher with the first message */
+  continuedFrom?: ThreadId | null;
 }
+
+/**
+ * When a chat counts as long. A thread is not meant to grow forever: past either limit the app suggests a new chat
+ * (which takes a short summary of this one along). The SDK compacts the teacher's context on its own as well; the
+ * budget keeps the stored transcript and every resumed run small. Long-term memory belongs in the teacher's notes.
+ *
+ * - userMessages: messages the learner sent in the thread
+ * - transcriptBytes: size of the thread's stored SDK transcript (images are not in it, see sessionStore.ts)
+ */
+export const CONTEXT_BUDGET = { userMessages: 40, transcriptBytes: 2 * 1024 * 1024 } as const;
 
 export type ChatEffort = 'low' | 'medium' | 'high';
 export const CHAT_EFFORTS: readonly ChatEffort[] = ['low', 'medium', 'high'];
@@ -122,6 +136,19 @@ export type ChatWidget =
       label: string;
     }
   | {
+      type: 'video';
+      provider: VideoProvider;
+      /** YouTube: the 11-character id; Vimeo: the numeric id (plus "/<hash>" for unlisted videos) */
+      videoId: string;
+      title: string;
+      /** channel or author, as the teacher found it; the card falls back to the provider's name */
+      channel?: string;
+      /** where to start, in seconds */
+      start?: number;
+      /** one short line why this video, in the learner's language */
+      note?: string;
+    }
+  | {
       type: 'change';
       /** what the agent changed for the learner, readable */
       summary: string;
@@ -188,3 +215,99 @@ export type RunEvent = { seq: number; runId: RunId } & (
  */
 export const CHAT_COMMANDS = ['review', 'weekly', 'new', 'notes', 'stop', 'model'] as const;
 export type ChatCommand = (typeof CHAT_COMMANDS)[number];
+
+// ---------------------------------------------------------------- videos (show_video)
+
+export type VideoProvider = 'youtube' | 'vimeo';
+
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'youtube-nocookie.com', 'www.youtube-nocookie.com']);
+const VIMEO_HOSTS = new Set(['vimeo.com', 'www.vimeo.com', 'player.vimeo.com']);
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const VIMEO_ID = /^\d{1,12}$/;
+const VIMEO_HASH = /^[0-9a-f]{6,20}$/;
+/** Longest start offset taken (12 hours). */
+const MAX_START = 12 * 3600;
+
+/** "83", "83s", "1m23s", "1h2m3s", "1:23", "1:02:03" → seconds; null when it is none of these. */
+export function parseVideoTime(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 0 && value <= MAX_START ? value : null;
+  const v = value.trim();
+  let secs: number | null = null;
+  if (/^\d+s?$/.test(v)) secs = parseInt(v, 10);
+  else if (/^(?:\d+h)?(?:\d+m)?(?:\d+s)?$/.test(v) && v) {
+    const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(v)!;
+    secs = Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
+  } else if (/^\d{1,2}(?::\d{2}){1,2}$/.test(v)) {
+    const parts = v.split(':').map(Number);
+    if (parts.slice(1).some((p) => p >= 60)) return null;
+    secs = parts.reduce((a, p) => a * 60 + p, 0);
+  }
+  return secs !== null && secs <= MAX_START ? secs : null;
+}
+
+/** "1:23", "1:02:03" */
+export function formatVideoTime(secs: number): string {
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = String(secs % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/**
+ * A YouTube or Vimeo address → provider, id and the start it carries (t= / start= / #t=). Anything else – other
+ * hosts, other schemes, credentials or ports in the address, playlists or channels without a video – is null.
+ * The server validates what the teacher passes to show_video with it; the web app checks again before it links.
+ */
+export function parseVideoUrl(raw: string): { provider: VideoProvider; videoId: string; start: number | null } | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || u.port) return null;
+  const host = u.hostname.toLowerCase();
+  const parts = u.pathname.split('/').filter(Boolean);
+  const timeParam = u.searchParams.get('t') ?? u.searchParams.get('start') ?? (/^#t=(.+)$/.exec(u.hash)?.[1] ?? null);
+  const start = parseVideoTime(timeParam);
+  if (YOUTUBE_HOSTS.has(host)) {
+    let id: string | null = null;
+    if (host === 'youtu.be') id = parts[0] ?? null;
+    else if (parts[0] === 'watch' && parts.length === 1) id = u.searchParams.get('v');
+    else if (['embed', 'shorts', 'live', 'v'].includes(parts[0] ?? '') && parts.length === 2) id = parts[1]!;
+    return id && YOUTUBE_ID.test(id) ? { provider: 'youtube', videoId: id, start } : null;
+  }
+  if (VIMEO_HOSTS.has(host)) {
+    // vimeo.com/<id>[/<hash>], vimeo.com/channels/<name>/<id>, vimeo.com/groups/<name>/videos/<id>, player.vimeo.com/video/<id>
+    let id: string | undefined;
+    let hash: string | undefined;
+    if (host === 'player.vimeo.com') {
+      if (parts[0] === 'video' && parts.length === 2) id = parts[1];
+      hash = u.searchParams.get('h') ?? undefined;
+    } else if (parts[0] === 'channels' && parts.length === 3) id = parts[2];
+    else if (parts[0] === 'groups' && parts[2] === 'videos' && parts.length === 4) id = parts[3];
+    else if (parts.length === 1 || parts.length === 2) [id, hash] = parts;
+    if (!id || !VIMEO_ID.test(id)) return null;
+    if (hash !== undefined && !VIMEO_HASH.test(hash)) return null;
+    return { provider: 'vimeo', videoId: hash ? `${id}/${hash}` : id, start };
+  }
+  return null;
+}
+
+/** The address a video card opens (in a new tab), at its start. */
+export function videoWatchUrl(w: { provider: VideoProvider; videoId: string; start?: number }): string {
+  if (w.provider === 'youtube') return `https://www.youtube.com/watch?v=${w.videoId}${w.start ? `&t=${w.start}s` : ''}`;
+  return `https://vimeo.com/${w.videoId}${w.start ? `#t=${w.start}s` : ''}`;
+}
+
+/** The player a video card embeds when the learner asks for it (YouTube only, the no-cookie domain). */
+export function videoEmbedUrl(w: { provider: VideoProvider; videoId: string; start?: number }): string | null {
+  if (w.provider !== 'youtube') return null;
+  return `https://www.youtube-nocookie.com/embed/${w.videoId}?autoplay=1&rel=0${w.start ? `&start=${w.start}` : ''}`;
+}
+
+/** Preview image of a video (YouTube only; Vimeo has none without its API). */
+export function videoThumbnailUrl(w: { provider: VideoProvider; videoId: string }): string | null {
+  return w.provider === 'youtube' ? `https://img.youtube.com/vi/${w.videoId}/hqdefault.jpg` : null;
+}
