@@ -147,12 +147,15 @@ export function HandsBar({
 
 // ------------------------------------------------------------------ start position
 
-export function StartPositionCard({ ctx, score, naming, onClose }: { ctx: HandsContext; score: Score; naming: NoteNaming; onClose: () => void }) {
+/**
+ * Where the hands go before a run. `figure`: with the lesson keyboard figure – left out where the page shows the
+ * hands at the same time anyway (wide screens: the 3D panel or the hands on the on-screen keyboard).
+ */
+export function StartPositionCard({ ctx, score, naming, onClose, figure = true }: { ctx: HandsContext; score: Score; naming: NoteNaming; onClose: () => void; figure?: boolean }) {
   const t = useT(handsMsg);
-  const fig = useMemo(() => startFigure(ctx), [ctx]);
-  const firstHand = ctx.hands.find((h) => frameAt(ctx, 0, h)?.playing);
+  const fig = useMemo(() => (figure ? startFigure(ctx) : null), [ctx, figure]);
   return (
-    <section className="card start-position" data-testid="start-position" aria-labelledby="start-position-title">
+    <section className="card start-position" data-testid="start-position" data-figure={String(!!fig)} aria-labelledby="start-position-title">
       <div className="start-position-head">
         <h2 id="start-position-title">{t('startTitle')}</h2>
         <button type="button" className="btn tiny" onClick={onClose} data-testid="start-position-close">{t('startGot')}</button>
@@ -167,7 +170,7 @@ export function StartPositionCard({ ctx, score, naming, onClose }: { ctx: HandsC
               <span className="sw" aria-hidden="true" />
               <span>
                 <strong>{lines.head}</strong>
-                {ctx.hands.length > 1 && h !== firstHand && <span className="muted"> ({t('startLater')})</span>}
+                {ctx.hands.length > 1 && !frameAt(ctx, 0, h)?.playing && <span className="muted"> ({t('startLater')})</span>}
                 <span className="muted small"> {lines.frame} {lines.landmark}</span>
               </span>
             </li>

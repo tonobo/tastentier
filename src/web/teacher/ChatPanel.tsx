@@ -134,7 +134,7 @@ function Panel({ onClose }: { onClose: (focusLauncher: boolean) => void }) {
   const title = threadTitle(chat.current, t);
   return (
     <div
-      ref={root} className={`assistant-panel teacher${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}
+      ref={root} className={`assistant-panel teacher${wide ? ' wide' : ''}`} role="dialog" aria-modal="false" aria-labelledby={titleId}
       data-testid="chat-panel" data-wide={String(wide)} data-history={String(history)} data-enabled={String(enabled)} data-mode={chat.mode}
       data-busy={String(shared.active)} onKeyDown={onKeyDown}
     >
@@ -269,6 +269,17 @@ export function ChatDock() {
     if (focusLauncher) requestAnimationFrame(() => launcher.current?.focus());
   };
   useLauncherClearance(launcher, !onTeacherPage && !panelOpen);
+  // a practice run or a drill round starts (html[data-practice-run], practiceFocus.ts): the panel folds back into the
+  // mascot, so the music and the hands are free; the chat goes on and the mascot shows when an answer comes in
+  useEffect(() => {
+    if (!panelOpen) return;
+    const html = document.documentElement;
+    const mo = new MutationObserver(() => {
+      if (html.hasAttribute('data-practice-run')) setPanelOpen(false);
+    });
+    mo.observe(html, { attributes: true, attributeFilter: ['data-practice-run'] });
+    return () => mo.disconnect();
+  }, [panelOpen, setPanelOpen]);
   if (onTeacherPage) return null;
   const status = active ? 'thinking' : unseen ? 'unseen' : 'idle';
   return (

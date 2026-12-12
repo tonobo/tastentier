@@ -68,8 +68,14 @@ export function startLines(t: T, hand: Hand, frame: HandFrame, naming: NoteNamin
   const pinky = name(frame.pose[4]);
   const frameText = p.finger === 1 ? t('startFrameThumb', { pinky }) : p.finger === 5 ? t('startFramePinky', { thumb }) : t('startFrame', { thumb, pinky });
   const lm = landmarkOf(p.pitch);
-  const group = t(lm.landmark === 'twins' ? 'twinsGen' : 'tripletsGen');
-  const key = { left: 'sideLeft', right: 'sideRight', between: 'sideBetween', on: 'sideOn' } as const;
+  const twins = lm.landmark === 'twins';
+  // "left of / right of" take the dative in German, "between … of / one of" the genitive
+  const side = lm.side === 'left' || lm.side === 'right';
+  const group = t(side ? (twins ? 'twinsDat' : 'tripletsDat') : twins ? 'twinsGen' : 'tripletsGen');
+  // in the triplets G and A both lie between two black keys: say which two, or the sentence fits either
+  const pc = ((p.pitch % 12) + 12) % 12;
+  const between = twins ? 'sideBetween' : pc === 7 ? 'sideBetween12' : 'sideBetween23';
+  const key = { left: 'sideLeft', right: 'sideRight', between, on: 'sideOn' } as const;
   const landmark = t(key[lm.side], { note: pitchClassName(p.pitch, naming, keySig), group });
   return { head, frame: frameText, landmark };
 }

@@ -64,7 +64,7 @@ describe('floating chat panel', () => {
     const lb = (await launcher.boundingBox())!;
     expect(lb.x + lb.width).toBeGreaterThan(1280 - 40);
     expect(lb.y + lb.height).toBeGreaterThan(860 - 40);
-    expect(await launcher.getAttribute('aria-label')).toBe('Das Tastentier fragen');
+    expect(await launcher.getAttribute('aria-label')).toBe('Deinen Lehrer fragen');
 
     await openPanel(page);
     // anchored bottom right, about 640 × 780, the focus in the message box
@@ -74,20 +74,20 @@ describe('floating chat panel', () => {
     expect(pb.height).toBeGreaterThan(700);
     expect(pb.x + pb.width).toBeGreaterThan(1280 - 30);
     expect(await panel(page).getAttribute('role')).toBe('dialog');
-    expect(await panel(page).getAttribute('aria-modal')).toBe('true');
+    expect(await panel(page).getAttribute('aria-modal')).toBe('false');
     expect(await active(page)).toBe('chat-input');
     expect(await launcher.isVisible()).toBe(false);
     // header: name, the chat's title, icon buttons with names
-    expect(await panel(page).locator('.panel-name').textContent()).toBe('Tastentier');
+    expect(await panel(page).locator('.panel-name').textContent()).toBe('Dein Lehrer');
     expect(await page.getByTestId('panel-thread-title').textContent()).toBe('Neues Gespräch');
     for (const [id, label] of [['panel-history', 'Verlauf'], ['panel-new', 'Neuer Chat'], ['panel-expand', 'Breiter'], ['panel-full', 'Als ganze Seite öffnen'], ['panel-close', 'Schließen']]) {
       expect(await page.getByTestId(id).getAttribute('aria-label'), id).toBe(label);
       expect(await page.getByTestId(id).getAttribute('title'), id).toBe(label);
     }
     // empty: the mascot and what it can do
-    expect(await page.getByTestId('panel-empty').innerText()).toContain('Das Tastentier kennt die Seite, auf der du bist');
+    expect(await page.getByTestId('panel-empty').innerText()).toContain('Dein Lehrer kennt die Seite, auf der du bist');
     // the composer: one box, placeholder, model and effort inside, round send button
-    expect(await panel(page).getByTestId('chat-input').getAttribute('placeholder')).toBe('Frag das Tastentier');
+    expect(await panel(page).getByTestId('chat-input').getAttribute('placeholder')).toBe('Frag deinen Lehrer');
     expect(await panel(page).locator('.composer-box [data-testid="model-button"]').count()).toBe(1);
     expect(await panel(page).locator('.composer-box [data-testid="effort-button"]').count()).toBe(1);
     expect(await panel(page).locator('.composer-box [data-testid="chat-send"]').count()).toBe(1);
@@ -360,11 +360,11 @@ describe('floating chat panel', () => {
     try {
       await page.goto(`${server.url}/ueben/u1-c-finden?bars=3-4`);
       await page.getByTestId('practice').waitFor();
-      expect(await page.getByTestId('chat-launcher').getAttribute('aria-label')).toBe('Ask Tastentier');
+      expect(await page.getByTestId('chat-launcher').getAttribute('aria-label')).toBe('Ask your teacher');
       await openPanel(page);
       await page.getByTestId('panel-new').click();
-      expect(await page.getByTestId('panel-empty').innerText()).toContain('Tastentier knows the page you are on');
-      expect(await panel(page).getByTestId('chat-input').getAttribute('placeholder')).toBe('Ask Tastentier');
+      expect(await page.getByTestId('panel-empty').innerText()).toContain('Your teacher knows the page you are on');
+      expect(await panel(page).getByTestId('chat-input').getAttribute('placeholder')).toBe('Ask your teacher');
       expect(await page.getByTestId('context-chip').locator('span').first().innerText()).toMatch(/^About: .+ · Bars 3–4$/);
       expect(await page.getByTestId('panel-close').getAttribute('aria-label')).toBe('Close');
       await page.keyboard.press('Escape');

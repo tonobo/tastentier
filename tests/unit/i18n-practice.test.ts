@@ -24,14 +24,14 @@ describe('practice and trainer message bundles', () => {
     const t = translator(practiceMsg, 'de');
     expect(t('nextRunsLeft', { n: 1 })).toBe('Noch 1 sauberer Durchlauf in Folge bis zur nächsten Stufe.');
     expect(t('nextRunsLeft', { n: 2 })).toBe('Noch 2 saubere Durchläufe in Folge bis zur nächsten Stufe.');
-    expect(t('firstStarNeeds', { keys: 1, hints: 2, guided: 0 })).toBe('Für den ersten Stern: das ganze Stück mit höchstens 1 falschen Taste und höchstens 2 Tastenhinweisen. Kein Zeitdruck – erst schauen, dann greifen.');
+    expect(t('firstStarNeeds', { keys: 1, hints: 2, guided: 0 })).toBe('Für den ersten Stern: das ganze Stück mit höchstens 1 falschen Taste und höchstens 2 Markierungen. Kein Zeitdruck – erst schauen, dann greifen.');
     expect(t('firstStarNeeds', { keys: 3, hints: 2, guided: 1 })).toBe('Für den ersten Stern: das ganze Stück mit höchstens 3 falschen Tasten. Kein Zeitdruck – erst schauen, dann greifen.');
-    expect(t('hintsBlocked', { shown: 4, limit: 1 })).toBe('Fast ohne Fehler – aber 4-mal hat die Tastenmarkierung geholfen. Für den ersten Stern: höchstens 1 Hinweis. Erst die Note lesen, dann greifen – oder „Tasten zeigen“ ausschalten.');
+    expect(t('hintsBlocked', { shown: 4, limit: 1 })).toBe('Fast ohne Fehler – aber 4-mal hat die Markierung geholfen. Für den ersten Stern: höchstens 1 Markierung. Erst die Note lesen, dann greifen – oder „Tasten markieren“ ausschalten.');
     expect(t('ghostNotes', { n: 2 })).toBe('2 Tasten nur gestreift (sehr leise und kurz) – das zählt nicht als Fehler.');
     expect(t('pct', { n: 60 })).toBe('60 %');
     expect(t('barPass', { n: 3, pass: 3 })).toBe('3 (3. Mal)');
-    expect(translator(scoreMsg, 'de')('countWrongNotes', { n: 0 })).toBe('0 falsche Töne');
-    expect(translator(scoreMsg, 'de')('countWrongNotes', { n: 1 })).toBe('1 falscher Ton');
+    expect(translator(scoreMsg, 'de')('countWrongNotes', { n: 0 })).toBe('0 falsche Tasten');
+    expect(translator(scoreMsg, 'de')('countWrongNotes', { n: 1 })).toBe('1 falsche Taste');
     expect(translator(hubMsg, 'de')('readingMeta', { stage: 1, stages: 7, title: 'C-Lage', due: 1 })).toBe('Stufe 1/7 · C-Lage · 1 Karte fällig');
     expect(translator(readingMsg, 'de')('dueCards', { n: 5 })).toBe('5 Karten fällig');
   });
@@ -50,11 +50,11 @@ describe('practice and trainer message bundles', () => {
     const t = translator(practiceMsg, 'en');
     expect(t('nextRunsLeft', { n: 1 })).toBe('1 more clean run in a row until the next step.');
     expect(t('nextRunsLeft', { n: 2 })).toBe('2 more clean runs in a row until the next step.');
-    expect(t('firstStarNeeds', { keys: 1, hints: 1, guided: 0 })).toBe('For the first star: the whole piece with at most 1 wrong key and at most 1 key hint. No time pressure – look first, then play.');
+    expect(t('firstStarNeeds', { keys: 1, hints: 1, guided: 0 })).toBe('For the first star: the whole piece with at most 1 wrong key and at most 1 highlight. No time pressure – look first, then play.');
     expect(t('firstStarNeeds', { keys: 2, hints: 1, guided: 1 })).toBe('For the first star: the whole piece with at most 2 wrong keys. No time pressure – look first, then play.');
-    expect(t('hintsBlocked', { shown: 1, limit: 2 })).toContain('helped 1 time. For the first star: at most 2 hints.');
+    expect(t('hintsBlocked', { shown: 1, limit: 2 })).toContain('helped 1 time. For the first star: at most 2 highlights.');
     expect(t('pct', { n: 60 })).toBe('60%');
-    expect(translator(scoreMsg, 'en')('countWrongNotes', { n: 1 })).toBe('1 wrong note');
+    expect(translator(scoreMsg, 'en')('countWrongNotes', { n: 1 })).toBe('1 wrong key');
     expect(translator(hubMsg, 'en')('readingMeta', { stage: 2, stages: 7, title: 'X', due: 3 })).toBe('Stage 2/7 · X · 3 cards due');
   });
 

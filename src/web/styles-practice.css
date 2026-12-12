@@ -46,8 +46,26 @@
   .practice .controls.more-open::after { content: ''; order: 4; flex-basis: 100%; height: 0; border-top: 1px solid var(--border); }
   .practice .controls:not(.more-open) > .control:is(.hands, .tempo, .loop, .toggles) { display: none; }
   .practice .control.toggles { max-width: 24rem; }
-  /* during a run: only stop and focus */
+  /* during a run: only stop and focus, as a slim bar under the top bar, so the stop button never scrolls away */
   .practice:not([data-phase='idle']) .controls > :is(.control.mode, .controls-more) { display: none; }
+  html[data-practice-run] .practice > .controls {
+    position: sticky; top: calc(var(--topbar-h) + 0.3rem); z-index: 10; padding: 0.35rem 0.9rem;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+  }
+  html[data-practice-run] .practice > .controls .btn.big { min-height: 46px; padding-top: 0.45rem; padding-bottom: 0.45rem; }
+  html.practice-focus[data-practice-run] .practice > .controls { top: 0.3rem; }
+  /* the music's current system starts below that bar (ScoreView reads scroll-margin-top) */
+  html[data-practice-run] .practice .score-view { scroll-margin-top: calc(var(--topbar-h) + 82px); }
+  html.practice-focus[data-practice-run] .practice .score-view { scroll-margin-top: 82px; }
+  /* without the 3D dock the keyboard block (2D hands, the line above them) is the dock during learn runs and "Show me" */
+  html[data-practice-run] .practice:not(:has(> .practice-dock[data-docked='true'])) > .keyboard-wrap:has(.hands-bar) {
+    position: sticky; bottom: 0; z-index: 6; padding: 0.35rem 0 0.3rem; background: var(--bg);
+    box-shadow: 0 -0.6rem 0.8rem -0.4rem var(--bg);
+  }
+  html[data-practice-run] .practice:not(:has(> .practice-dock[data-docked='true'])):has(> .keyboard-wrap .hands-bar) .score-view { --score-follow-bottom: var(--run-dock-clear, 280); }
+  /* where the hands go: a compact card right under the start button */
+  .practice > .start-position { padding: 0.7rem 1.1rem; }
+  .practice > .start-position .start-position-hands { margin: 0.4rem 0 0; }
   /* bigger notes: read from the music stand, not from close up */
   .practice .score-view { --score-scale: 1.2; }
   .practice.focus .score-view { --score-scale: 1.4; }
@@ -84,6 +102,10 @@
     html:has(.practice .result) .mascot-companion.mascot-companion .mascot-bubble { order: 0; margin: 0.5rem 0 0; max-width: 13rem; box-shadow: none; }
     html:has(.practice .result) .mascot-companion.mascot-companion .mascot-bubble::after { left: auto; right: -7px; bottom: auto; top: 12px; transform: rotate(-135deg); }
     html:has(.practice .result) .mascot-companion.mascot-companion[data-visible='false'] { transform: translateY(20%); }
+  }
+  /* … and the toasts after a run (a star, "note names off") appear at the top, not on that card and its mascot */
+  @media (min-width: 721px) and (min-height: 501px) {
+    html:has(.practice .result) .toasts.toasts { top: calc(var(--topbar-h, 3.6rem) + 0.75rem); bottom: auto; }
   }
   /* phones and tablets in landscape (there the result is a narrow column beside the music): only the small
      mascot fits the corner – the result itself says the rest */

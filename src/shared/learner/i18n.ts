@@ -207,7 +207,7 @@ export const rulesMsg = defineMessages({
     biasEar: 'Heute kommen {names} öfter vor – die gingen zuletzt daneben.',
     biasIntervals: 'Was zuletzt öfter falsch war, kommt heute häufiger.',
     biasReading: 'Heute öfter dabei: {cards}.',
-    clefTreble: 'Violin', clefBass: 'Bass',
+    clefTreble: 'Violinschlüssel', clefBass: 'Bassschlüssel',
   },
   en: {
     aloneL: ' with the left hand alone', aloneR: ' with the right hand alone', aloneBoth: ', slowly and with both hands',
@@ -236,7 +236,7 @@ export const rulesMsg = defineMessages({
     biasEar: 'Today {names} come up more often – they went wrong recently.',
     biasIntervals: 'What went wrong more often recently comes up more today.',
     biasReading: 'More often today: {cards}.',
-    clefTreble: 'treble', clefBass: 'bass',
+    clefTreble: 'treble clef', clefBass: 'bass clef',
   },
 });
 

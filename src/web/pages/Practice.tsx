@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { usePracticeMascot } from '../mascot/hooks';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { practiceContext, usePublishPageContext, wrongPerBar, type PracticeResultSummary } from '../teacher/pageContext';
@@ -17,6 +17,7 @@ import {
 import {
   beatUnit, buildEvents, handsOf, measureCount, measureLen, measureLength, measureStart, selectNotes, type HandSel, type Score, type ScoreEvent,
 } from '../../shared/score';
+import { useDocumentTitle } from '../lib/docTitle';
 import { api, ApiError, type AttemptListItem, type AttemptOutcome, type LearnResult } from '../api';
 import { out, resumeAudio, Scheduler } from '../audio/output';
 import { Ladder, noteText, Segmented, Stars } from '../components/bits';
@@ -25,7 +26,7 @@ import { Keyboard, RangeHint, keyboardRange, type KeyHint } from '../components/
 import { ScoreLegend, ScoreView, type ExtraMark, type NoteMark, type ScoreViewHandle } from '../components/ScoreView';
 import { scoreMsg } from '../components/ScoreView.i18n';
 import { bus } from '../midi/bus';
-import { PHONE_QUERY, revealTogether, SHORT_LANDSCAPE_QUERY, useElementHeight, useFocusMode, useMedia, usePracticeRun, useViewportHeight, useWakeLock } from '../practiceFocus';
+import { PHONE_QUERY, revealTogether, SHORT_LANDSCAPE_QUERY, useElementHeight, useFocusMode, useLiveElementHeight, useMedia, usePracticeRun, useViewportHeight, useWakeLock } from '../practiceFocus';
 import { tipLink } from '../components/Feedback';
 import { useCoach } from '../lib/coach';
 import { useLang, useT } from '../i18n';
@@ -169,6 +170,7 @@ function Practice({ score }: { score: Score }) {
   const lang = useLang();
   const t = useT(practiceMsg);
   const ts = useT(scoreMsg);
+  useDocumentTitle(score.title);
   // the current tip for this piece: from the teacher when there is one, from the learner model otherwise
   const tip = useCoach()?.tips.find((x) => x.scoreId === score.id);
   const [params] = useSearchParams();
@@ -744,6 +746,11 @@ function Practice({ score }: { score: Score }) {
       middleC={naming === 'de' ? 'c¹' : 'C4'} onFail={() => setHands3dFailed(true)}
     />
   );
+  // wide screens: the open 3D panel and the line above it form the dock; without it the keyboard block (with the 2D
+  // hands and the same line) is the dock. During a run it sticks to the bottom (hands3d.css, styles-practice.css) and
+  // the music's cursor keeps clear of its measured height.
+  const dock3d = hands3dAside && hands3d;
+  const dockH = useLiveElementHeight(pageRef, hands3dAside ? (dock3d ? '.practice > .practice-dock' : '.practice > .keyboard-wrap') : null, `${dock3d}|${mode}|${phase}|${!!sim.state}`);
   const learnHands = useLearnHands(handsOn && mode === 'learn' ? handsCtx : null, learnPos.index, phase === 'running' && mode === 'learn');
   // phones: no app chrome during a run (styles-phone.css); in landscape one system fills the height
   usePracticeRun(busy);
@@ -923,6 +930,20 @@ function Practice({ score }: { score: Score }) {
     }
   };
 
+  // the hands block: the start position card, the line above the hands and, on wide screens, the dock with the 3D
+  // hands (layout only; see practiceHands.tsx)
+  const startCard = handsOn && mode === 'learn' && phase === 'idle' && startCardOpen && (
+    <StartPositionCard ctx={handsCtx} score={score} naming={naming} onClose={() => setStartCardOpen(false)} figure={!hands3dAside} />
+  );
+  const handsBar = (mode === 'learn' || !!sim.state) && (
+    <HandsBar
+      enabled={handsOn} onToggle={() => void saveSettings({ showHands: !handsOn })}
+      line={sim.state ? lineAt(handsCtx, sim.state.index, th, naming, score.keySig) : lineAt(handsCtx, phase === 'running' ? learnPos.index : 0, th, naming, score.keySig)}
+      canSimulate={canSimulate} onSimulate={startSim} sim={sim} onSimClose={closeSim}
+      onStartCard={phase === 'idle' ? () => setStartCardOpen(true) : undefined} startCardOpen={startCardOpen}
+    />
+  );
+
   return (
     <div
       ref={pageRef}
@@ -935,6 +956,7 @@ function Practice({ score }: { score: Score }) {
       data-score={score.id}
       data-focus={String(focus.active)}
       data-wake-lock={wakeLock}
+      style={hands3dAside && dockH ? ({ '--run-dock-clear': dockH + 16 } as CSSProperties) : undefined}
     >
       <header className="practice-head">
         <div>
@@ -1080,6 +1102,9 @@ function Practice({ score }: { score: Score }) {
       {/* phones: the same sentence above the music, the dock stays small */}
       {!busy && <p className="practice-now above-score" data-testid="practice-now-top" data-key={now.key}>{nowText}</p>}
 
+      {/* wide screens: where the hands go, right under the start button (the hands themselves are shown below) */}
+      {hands3dAside && startCard}
+
       <section ref={scoreCardRef} className={`card score-card phase-${phase}`}>
         {count && <div className="countin" data-testid="countin" aria-live="assertive">{count}</div>}
         {phase === 'running' && mode === 'learn' && (
@@ -1095,25 +1120,25 @@ function Practice({ score }: { score: Score }) {
         {score.license && <p className="license">{score.license}</p>}
       </section>
 
-      {handsOn && mode === 'learn' && phase === 'idle' && startCardOpen && (
-        <StartPositionCard ctx={handsCtx} score={score} naming={naming} onClose={() => setStartCardOpen(false)} />
-      )}
+      {!hands3dAside && startCard}
 
       <RangeHint pitches={scorePitches} />
-      {hands3dAside && hands3dView}
+      {/* wide screens: the 3D hands with the line above them (what to do now, "Show me" and its controls) as one
+          block, which sticks to the bottom of the window during a run (hands3d.css) */}
+      {hands3dAside && hands3dView && (
+        <div className="practice-dock" data-testid="practice-dock" data-docked={String(dock3d)}>
+          {dock3d && handsBar}
+          {hands3dView}
+        </div>
+      )}
       <Keyboard
         from={kbRange.from} to={kbRange.to} hints={hints} naming={naming} showNames={showNames}
         hands={hands3d ? undefined : sim.state ? simViews(handsCtx, sim.state) : handsOn && mode === 'learn' ? learnHands : undefined}
         pressed={sim.state?.phase === 'press' ? sim.state.sounding : undefined} handsDots={shortLandscape}
-        top={(mode === 'learn' || sim.state) && (
+        top={!dock3d && handsBar && (
           <>
           {!hands3dAside && hands3dView}
-          <HandsBar
-            enabled={handsOn} onToggle={() => void saveSettings({ showHands: !handsOn })}
-            line={sim.state ? lineAt(handsCtx, sim.state.index, th, naming, score.keySig) : lineAt(handsCtx, phase === 'running' ? learnPos.index : 0, th, naming, score.keySig)}
-            canSimulate={canSimulate} onSimulate={startSim} sim={sim} onSimClose={closeSim}
-            onStartCard={phase === 'idle' ? () => setStartCardOpen(true) : undefined} startCardOpen={startCardOpen}
-          />
+          {handsBar}
           </>
         )}
       />

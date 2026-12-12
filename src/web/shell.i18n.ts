@@ -33,6 +33,13 @@ export const shellMsg = defineMessages({
     noPiano: 'Kein Klavier',
     pianoConnected: 'Klavier verbunden: {name}',
     noPianoTitle: 'Kein Klavier verbunden – du spielst mit der Bildschirmtastatur. Tippen zum Verbinden.',
+    // document.title of pages without a nav entry of their own
+    titlePractice: 'Üben',
+    titleReading: 'Notenlesen',
+    titleRhythm: 'Rhythmus',
+    titleIntervals: 'Intervalle und Akkorde',
+    titleSightread: 'Blattspiel',
+    titleEar: 'Gehör',
   },
   en: {
     navToday: 'Today',
@@ -65,5 +72,11 @@ export const shellMsg = defineMessages({
     noPiano: 'No piano',
     pianoConnected: 'Piano connected: {name}',
     noPianoTitle: 'No piano connected – you are playing with the on-screen keyboard. Tap to connect one.',
+    titlePractice: 'Practice',
+    titleReading: 'Note reading',
+    titleRhythm: 'Rhythm',
+    titleIntervals: 'Intervals and chords',
+    titleSightread: 'Sight-reading',
+    titleEar: 'Ear training',
   },
 });

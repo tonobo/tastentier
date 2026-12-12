@@ -420,6 +420,7 @@ describe('trainers follow the curriculum', () => {
     const page = nb.page;
     const before = (await api('/state')).reading;
     await page.goto(`${server.url}/trainer`);
+    await page.getByTestId('tile-noten').waitFor();
     // reading is the main path: recommended first, with the black-keys set next to it
     expect(await page.getByTestId('tile-noten').getByTestId('tile-recommended').count()).toBe(1);
     expect(await page.getByTestId('hub-reading').locator('[data-testid^="tile-"][data-locked]').evaluateAll((ts) => ts.map((t) => t.getAttribute('data-testid'))))

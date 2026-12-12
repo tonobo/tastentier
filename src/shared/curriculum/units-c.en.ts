@@ -315,8 +315,8 @@ With pedal (one change per bar) this already sounds like a real piece. Many song
 
   // ------------------------------------------------------------------ unit 14: rhythm II and expression
 
-  'u14-sechzehntel': en('Sixteenth notes', ['Count sixteenth notes as quarter beats: “1 e and a”', 'Play quarter, eighth and sixteenth notes on the same pulse'], (f) => `
-A **sixteenth note** lasts a quarter of a beat: four sixteenth notes fill one quarter note. It has two flags or – in groups – a **double beam**.
+  'u14-sechzehntel': en('Sixteenth notes', ['Count sixteenth notes – four to every beat: “1 e and a”', 'Play quarter, eighth and sixteenth notes on the same pulse'], (f) => `
+A **sixteenth note** lasts a quarter of a beat: four sixteenth notes fill one beat, that is one quarter note. It has two flags or – in groups – a **double beam**.
 
 ${f('One beat, divided into two eighth notes and into four sixteenth notes')}
 

@@ -160,10 +160,13 @@ describe('3D hands in learn mode', () => {
     await stageAttr(page, 'cue-R', (v) => v === '2');
     await page.getByTestId('stop').click();
     await waitAttr(page, 'practice', 'data-phase', (v) => v === 'idle');
-    // back in the start position
+    // back in the start position (after the run the dock no longer sticks and the result may scroll it away: the
+    // stage draws only while it is seen)
     await stageAttr(page, 'keys-R', (v) => v === '60,62,64,65,67');
-    await atRest(page);
-    expect(await attr(page, 'anchor-R')).toBe('0.00');
+    await stage(page).scrollIntoViewIfNeeded();
+    await stageAttr(page, 'seen', (v) => v === 'true');
+    // (data-moving reads "false" while nothing is drawn: wait for the hand itself to come back)
+    await stageAttr(page, 'anchor-R', (v) => v === '0.00', 20_000);
   });
 });
 
