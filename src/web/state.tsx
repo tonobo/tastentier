@@ -6,7 +6,8 @@ import type { Lang } from '../shared/i18n/core';
 import type { Settings } from '../shared/settings';
 import { useLang, useSetLang, useT } from './i18n';
 import { shellMsg } from './shell.i18n';
-import { api, ApiError, type AppState, type MilestoneRow, type TeacherStatus } from './api';
+import { localDay } from '../shared/dates';
+import { api, ApiError, uploads, type AppState, type MilestoneRow, type TeacherStatus } from './api';
 import { mascotBus } from './mascot/bus';
 
 export interface Toast {
@@ -69,6 +70,52 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void refresh();
     void refreshPlan();
     api.teacherStatus().then(setTeacher, () => setTeacher(null));
+  }, [refresh, refreshPlan]);
+
+  // Runs that could not be sent (no connection, a deploy, an expired login) wait on this device: send them on
+  // load, when the connection comes back and when the tab is shown again. They belong to the signed-in user only.
+  const userId = state?.user.id ?? null;
+  useEffect(() => {
+    uploads.setOwner(userId);
+    if (!userId) return;
+    const flush = () => {
+      void uploads.flush().then((n) => {
+        if (!n) return;
+        toast({ kind: 'info', title: t('uploadedLater', { n }) });
+        void refresh();
+        void refreshPlan();
+      }, () => {});
+    };
+    flush();
+    const onVisible = () => document.visibilityState === 'visible' && flush();
+    window.addEventListener('online', flush);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', flush);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [userId, toast, refresh, refreshPlan, t]);
+
+  // A tab left open overnight: when the local day has changed, "today" (plan, streak, due cards) is loaded again
+  // as soon as the tab is visible or focused, or within a minute while it stays in front.
+  const loadedDay = useRef(localDay());
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === 'hidden') return;
+      const today = localDay();
+      if (today === loadedDay.current) return;
+      loadedDay.current = today;
+      void refresh();
+      void refreshPlan();
+    };
+    const timer = window.setInterval(check, 60_000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
   }, [refresh, refreshPlan]);
 
   // Language: the stored setting wins; on the first load it is not set yet, so the browser's language is saved.

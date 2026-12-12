@@ -5,6 +5,7 @@ import type { CardState } from '../shared/srs';
 import type { PieceProgress } from '../shared/progress';
 import type { AppState, AttemptInput, AttemptListItem, AttemptOutcome, CustomScore, DrillInput, DrillOutcome, LearnResult, LessonState, MilestoneRow, Statistics, TrainerInsights } from '../server/store';
 import { consumeReported } from './lib/activeTime';
+import { createUploader, QueuedError } from './lib/reliableUpload';
 import type { RawEvent } from '../shared/midi';
 import type { ChatAttachment, ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatRun, ChatThread, PageContext, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
 import { createSseParser } from './teacher/sse';
@@ -70,6 +71,49 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+/** worth another try: no connection, a timeout, the server or the gateway briefly away */
+function uploadFailure(e: unknown): 'retry' | 'keep' | 'drop' {
+  if (!(e instanceof ApiError)) return 'retry';
+  if (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500) return 'retry';
+  // the login has expired: kept, and sent after signing in again
+  if (e.status === 401) return 'keep';
+  return 'drop';
+}
+
+/** Wait `ms`, or less when the browser reports the connection back. */
+function pauseOrOnline(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', done);
+      resolve();
+    };
+    const timer = window.setTimeout(done, ms);
+    window.addEventListener('online', done);
+  });
+}
+
+/** Attempts and drills: retried with their clientId, kept on the device when the server cannot be reached (see lib/reliableUpload). */
+export const uploads = createUploader({
+  send: (path, body) => request('POST', path, body),
+  classify: uploadFailure,
+  storage: typeof localStorage === 'undefined' ? null : localStorage,
+  wait: pauseOrOnline,
+});
+
+/** A run that could not be sent yet: kept on this device, the message says so. */
+async function reliably<T>(path: '/attempts' | '/drills', body: { clientId: string } & Record<string, unknown>): Promise<T> {
+  try {
+    return await uploads.send<T>(path, body);
+  } catch (e) {
+    if (e instanceof QueuedError) {
+      const cause = e.cause instanceof ApiError ? e.cause : null;
+      throw new ApiError(cause?.status ?? 0, 'queued', t('savedForLater'));
+    }
+    throw e;
+  }
+}
+
 export interface TeacherStatus {
   mode: TeacherMode;
   enabled: boolean;
@@ -106,9 +150,10 @@ export const authApi = {
 export const api = {
   state: () => request<AppState>('GET', '/state'),
   saveSettings: (patch: Partial<Settings>) => request<{ settings: Settings; newMilestones: MilestoneRow[] }>('PUT', '/settings', patch),
+  /** The clientId is the run's: retries and a later upload send the same one, and the server records it once. */
   postAttempt: (a: Omit<AttemptInput, 'day'>) => {
     consumeReported(a.durationMs);
-    return request<AttemptOutcome>('POST', '/attempts', { ...a, day: localDay() });
+    return reliably<AttemptOutcome>('/attempts', { ...a, day: localDay() });
   },
   stepBack: (scoreId: string) => request<{ progress: PieceProgress }>('POST', `/pieces/${encodeURIComponent(scoreId)}/step-back`),
   practiceTime: (seconds: number) => request<void>('POST', '/practice-time', { seconds }),
@@ -116,7 +161,7 @@ export const api = {
   attempt: (id: string) => request<AttemptListItem & { result: unknown; events: RawEvent[] }>('GET', `/attempts/${id}`),
   srs: () => request<{ cards: CardState[] }>('GET', '/srs'),
   postDrill: (d: Omit<DrillInput, 'day'>) =>
-    (consumeReported(d.durationMs), request<DrillOutcome>('POST', '/drills', { ...d, day: localDay() })),
+    (consumeReported(d.durationMs), reliably<DrillOutcome>('/drills', { ...d, day: localDay() })),
   trainerInsights: (days = 28) => request<TrainerInsights>('GET', `/trainer/insights?days=${days}`),
   plan: () => request<DailyPlan>('GET', '/plan'),
   regeneratePlan: () => request<DailyPlan>('POST', '/plan/regenerate'),

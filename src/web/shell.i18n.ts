@@ -1,5 +1,5 @@
 // Texts of the app shell: navigation, boot and error screens, toasts and the API client's own error messages.
-import { defineMessages } from '../shared/i18n/core';
+import { defineMessages, plural } from '../shared/i18n/core';
 
 export const shellMsg = defineMessages({
   de: {
@@ -22,6 +22,8 @@ export const shellMsg = defineMessages({
     notLoggedInPortal: 'Nicht angemeldet – bitte über das Portal anmelden und die Seite danach neu laden.',
     reload: 'Neu laden',
     noConnection: 'Keine Verbindung zum Server.',
+    savedForLater: 'Auf diesem Gerät gespeichert – wird automatisch nachgereicht, sobald der Server wieder erreichbar ist.',
+    uploadedLater: (p) => plural('de', Number(p.n), { one: '1 gespeicherter Durchgang wurde nachgereicht.', other: '{n} gespeicherte Durchgänge wurden nachgereicht.' }, p),
     notLoggedIn: 'Nicht angemeldet. Bitte die Seite neu laden.',
     httpError: 'Fehler {status}',
     pageErrorTitle: 'Diese Seite hat einen Fehler',
@@ -52,6 +54,8 @@ export const shellMsg = defineMessages({
     notLoggedInPortal: 'Not signed in – please sign in through the portal, then reload this page.',
     reload: 'Reload',
     noConnection: 'No connection to the server.',
+    savedForLater: 'Kept on this device – it will be sent automatically once the server can be reached again.',
+    uploadedLater: (p) => plural('en', Number(p.n), { one: '1 saved run was sent.', other: '{n} saved runs were sent.' }, p),
     notLoggedIn: 'Not signed in. Please reload the page.',
     httpError: 'Error {status}',
     pageErrorTitle: 'This page has run into an error',
