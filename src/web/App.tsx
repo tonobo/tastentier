@@ -10,6 +10,8 @@ import { NotationDemoPage } from './pages/NotationDemo';
 import { MascotGalleryPage } from './pages/MascotGallery';
 import { WidgetGalleryPage } from './teacher/widgets/WidgetGallery';
 import { MascotCompanion } from './mascot/MascotCompanion';
+import { ChatDock } from './teacher/ChatPanel';
+import { TeacherChatProvider } from './teacher/TeacherChatProvider';
 import { LessonPage, PathPage } from './pages/Path';
 import { IntervalTrainer } from './pages/IntervalTrainer';
 import { PiecesPage } from './pages/Pieces';
@@ -90,6 +92,7 @@ function Shell() {
       output={state.settings.output} channel={state.settings.midiOutChannel} metronomeVolume={state.settings.metronomeVolume}
       velocityDetected={state.settings.velocityDetected} onVelocityDetected={(v) => void saveSettings({ velocityDetected: v })}
     >
+      <TeacherChatProvider>
       <ScrollTop />
       <a className="skip-link" href="#main">{t('skipToContent')}</a>
       <div className="shell">
@@ -142,7 +145,10 @@ function Shell() {
           </ErrorBoundary>
         </main>
         <MascotCompanion />
+        {/* the Tastentier to ask, on every page: the floating chat */}
+        <ChatDock />
       </div>
+      </TeacherChatProvider>
     </MidiProvider>
   );
 }

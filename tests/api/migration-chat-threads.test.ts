@@ -71,8 +71,8 @@ describe.skipIf(!hasDb)('migrations 010/011 on a database with real data', () =>
     if (oldDir) await rm(oldDir, { recursive: true, force: true });
   });
 
-  it('applies 010 and 011 once, changes no learner data and keeps every old message as it was', async () => {
-    expect(await migrate(sql)).toEqual(['010_chat_threads.sql', '011_teacher_changes.sql']);
+  it('applies 010, 011 and 012 once, changes no learner data and keeps every old message as it was', async () => {
+    expect(await migrate(sql)).toEqual(['010_chat_threads.sql', '011_teacher_changes.sql', '012_chat_page_context.sql']);
     expect(await migrate(sql)).toEqual([]);
     expect(await snapshot(OLD_TABLES)).toEqual(before);
     const after = await sql`SELECT id, user_id, role, kind, content, tools, created_at FROM chat_messages ORDER BY id`;

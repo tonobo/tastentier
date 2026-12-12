@@ -1,18 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, type Directive, type Feedback, type TeacherNote } from '../api';
 import { FeedbackCard } from '../components/Feedback';
 import { formatDate, type Translate } from '../../shared/i18n/core';
-import { CHAT_COMMANDS, type ChatCommand, type ChatMessage } from '../../shared/teacherChat';
-import { failedRun, openRuns, retryRequest, runOf, runningRun, type RunView } from '../teacher/chatState';
-import { Composer } from '../teacher/Composer';
-import { ModelPicker, type ModelPickerHandle } from '../teacher/ModelPicker';
-import { hasChoice, modelLabel } from '../teacher/models';
-import { imageFiles, useAttachmentDrafts } from '../teacher/useAttachmentDrafts';
-import { Blocks, MessageView } from '../teacher/MessageView';
+import type { ChatCommand } from '../../shared/teacherChat';
+import { openRuns } from '../teacher/chatState';
+import { ChatConversation, type ChatConversationHandle } from '../teacher/ChatConversation';
 import { ThreadHeader, ThreadList } from '../teacher/ThreadList';
-import { useStickToBottom } from '../teacher/useStickToBottom';
-import { useTeacherChat } from '../teacher/useTeacherChat';
+import { useChatViewer, useSharedTeacherChat } from '../teacher/TeacherChatProvider';
 import { useLang, useT } from '../i18n';
 import { useApp, useDataLang } from '../state';
 import { teacherMsg } from './Teacher.i18n';
@@ -22,8 +17,6 @@ type T = Translate<typeof teacherMsg.de>;
 type Key = keyof typeof teacherMsg.de;
 
 const DIRECTIVE_TOOLS = ['set_focus', 'set_pace', 'set_tempo_target', 'prescribe_drill', 'pause_new', 'revoke_directive'];
-/** Commands that need threads (a server without them has one conversation). */
-const THREAD_COMMANDS: ChatCommand[] = ['new', 'model'];
 const DIRECTIVE_LABEL: Record<Directive['kind'], Key> = { focus: 'directiveFocus', pace: 'directivePace', tempo: 'directiveTempo', drill: 'directiveDrill', pauseNew: 'directivePauseNew' };
 const DRILL_LABEL: Record<string, Key> = { noten: 'drillNoten', rhythmus: 'drillRhythmus', intervalle: 'drillIntervalle', blattspiel: 'drillBlattspiel', gehoer: 'drillGehoer' };
 
@@ -44,7 +37,6 @@ function directiveSummary(d: Directive, t: T): string {
 }
 const MODE_LABEL = { 'api-key': 'modeApiKey', abo: 'modeSubscription', lokal: 'modeLocal', aus: 'modeOff' } as const;
 
-const SUGGESTIONS = ['suggestToday', 'suggestSpot', 'suggestReading', 'suggestSongs'] as const;
 const FEEDBACK_SHOWN = 3;
 
 /** Where to see what the teacher changed with its tools. */
@@ -60,7 +52,7 @@ function MetaLinks({ tools, t }: { tools: string[]; t: T }) {
 }
 
 export function TeacherPage() {
-  const { teacher, refresh, refreshPlan, toast } = useApp();
+  const { teacher, refreshPlan, toast } = useApp();
   const t = useT(teacherMsg);
   const lang = useLang();
   const dataLang = useDataLang();
@@ -70,10 +62,7 @@ export function TeacherPage() {
   const [directives, setDirectives] = useState<Directive[]>([]);
   const [allFeedback, setAllFeedback] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const pickerRef = useRef<ModelPickerHandle>(null);
-  const drafts = useAttachmentDrafts();
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const convRef = useRef<ChatConversationHandle>(null);
   const notesRef = useRef<HTMLElement>(null);
 
   const loadNotes = useCallback(() => {
@@ -85,49 +74,25 @@ export function TeacherPage() {
   }, [dataLang]);
   useEffect(() => loadNotes(), [loadNotes]);
 
-  const chat = useTeacherChat({
-    onRunDone: () => {
-      loadNotes();
-      void refresh();
-      void refreshPlan();
-    },
-  });
-  const { chat: state } = chat;
-  const running = runningRun(state);
-  const open = openRuns(state);
-  const busy = open.length > 0 || chat.sending;
+  // the same chat as the floating panel: threads and runs go on across pages
+  const shared = useSharedTeacherChat();
+  const { chat } = shared;
+  useEffect(() => shared.onRunDone(loadNotes), [shared, loadNotes]);
+  useChatViewer(true);
+  const busy = openRuns(chat.chat).length > 0 || chat.sending;
   const threadsMode = chat.mode === 'threads';
-  const failed = failedRun(state);
-  const { listRef, endRef, hasNew, scrollToEnd } = useStickToBottom();
 
   // "Reply to the teacher" on a feedback card leads here with the question in mind
   const answering = feedback.find((f) => f.id === search.get('antwort'));
   useEffect(() => {
-    if (search.get('antwort')) inputRef.current?.focus();
+    if (search.get('antwort')) convRef.current?.focus();
   }, [search]);
 
-  const send = useCallback(
-    (kind: ChatMessage['kind'], message?: string, attachmentIds?: string[]) => {
-      scrollToEnd();
-      return chat.send(kind, message, attachmentIds);
-    },
-    [chat, scrollToEnd],
-  );
   const command = (c: ChatCommand) => {
-    if (c === 'review') void send('evaluation');
-    else if (c === 'weekly') void send('weekly');
-    else if (c === 'stop') void chat.stop();
-    else if (c === 'new') {
-      chat.newThread();
-      inputRef.current?.focus();
-    } else if (c === 'notes') {
-      notesRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      notesRef.current?.focus({ preventScroll: true });
-    } else if (c === 'model') pickerRef.current?.open();
-  };
-  const retry = (run: RunView) => {
-    const req = retryRequest(state, run);
-    if (req) void send(req.kind, req.message, req.attachmentIds);
+    if (c !== 'notes') return false;
+    notesRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    notesRef.current?.focus({ preventScroll: true });
+    return true;
   };
   const removeNote = async (id: string) => {
     try {
@@ -162,42 +127,7 @@ export function TeacherPage() {
 
   const enabled = !!teacher?.enabled;
   const shownFeedback = allFeedback ? feedback : feedback.slice(0, FEEDBACK_SHOWN);
-  const choosable = hasChoice(chat.models) ? chat.models : null;
-  const commands = useMemo(
-    () => CHAT_COMMANDS.filter((c) => (threadsMode || !THREAD_COMMANDS.includes(c)) && (c !== 'model' || !!choosable)),
-    [threadsMode, choosable],
-  );
-  const canAttach = enabled;
-  const nameOf = useCallback((id: string) => modelLabel(chat.models, id), [chat.models]);
-  const messages = state.messages;
-  // a run whose question is not known yet (picked up after a reload, before its first event)
-  const orphanDraft = Object.values(state.runs).find((r) => r.status === 'running' && !r.userMessageId);
-
-  const draftView = (r: RunView) => {
-    const blocks = r.draft.filter(Boolean);
-    const last = blocks[blocks.length - 1];
-    const writing = !!last && last.type === 'text' && !!last.text;
-    return (
-      <div className="msg assistant pending" data-testid="teacher-pending" data-run={r.id}>
-        <Blocks blocks={r.draft} t={t} streaming />
-        {!writing && !(last && last.type === 'thinking') && <p className="activity"><i className="pulse" /> {t('teacherActivity', { activity: t('thinking') })}</p>}
-      </div>
-    );
-  };
-  const afterUser = (m: ChatMessage) => {
-    const r = runOf(state, m.id);
-    if (!r) return null;
-    if (r.status === 'running') return draftView(r);
-    if (r.status === 'stopped') return <p className="muted small run-note" data-testid="teacher-stopped">{t('stopped')}</p>;
-    if (r.status === 'error' && r === failed)
-      return (
-        <div className="error-box teacher-problem" role="alert" data-testid="teacher-error">
-          <span>{r.error?.message || t('runFailed')}</span>
-          <button type="button" className="btn tiny" onClick={() => retry(r)} data-testid="teacher-retry">{t('retry')}</button>
-        </div>
-      );
-    return null;
-  };
+  const empty = chat.chat.messages.length === 0;
 
   return (
     <div className="page teacher" data-testid="teacher" data-busy={String(busy)} data-enabled={String(enabled)} data-mode={chat.mode}>
@@ -217,105 +147,31 @@ export function TeacherPage() {
           <ThreadList
             t={t} lang={lang} threads={chat.threads} currentId={chat.currentId} open={drawer} enabled={enabled}
             onClose={() => setDrawer(false)} onSelect={chat.selectThread}
-            onNew={() => { chat.newThread(); inputRef.current?.focus(); }}
+            onNew={() => { chat.newThread(); convRef.current?.focus(); }}
             onRestore={(id) => void threadAction(() => chat.setArchived(id, false))}
           />
         )}
-        <section
-          className={`card chat${dragging ? ' dragging' : ''}`} aria-label={t('chatAria')}
-          // images dropped anywhere on the chat go into the message box
-          onDragOver={(e) => {
-            if (!canAttach || !e.dataTransfer.types.includes('Files')) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'copy';
-            setDragging(true);
-          }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-          }}
-          onDrop={(e) => {
-            if (!canAttach) return;
-            e.preventDefault();
-            setDragging(false);
-            drafts.add(imageFiles(e.dataTransfer));
-            inputRef.current?.focus();
-          }}
-        >
-          {dragging && <div className="drop-overlay" aria-hidden="true">{t('dropHere')}</div>}
-          <a className="skip-link inline-skip" href="#teacher-input" onClick={(e) => { e.preventDefault(); inputRef.current?.focus(); }}>{t('skipToInput')}</a>
-          {threadsMode && (
-            <ThreadHeader
-              t={t} thread={chat.current} showThreads onOpenThreads={() => setDrawer(true)}
-              onRename={(title) => threadAction(() => chat.rename(chat.currentId!, title))}
-              onArchive={() => void threadAction(() => chat.setArchived(chat.currentId!, true), t('threadArchived'))}
-            />
+        <ChatConversation
+          ref={convRef} chat={chat} t={t} lang={lang} enabled={enabled} ariaLabel={t('chatAria')} suggestions foot
+          placeholder={!enabled ? t('placeholderDisabled') : answering?.question ? t('placeholderAnswer', { question: answering.question }) : t('placeholder')}
+          onCommand={command} answerFooter={(m) => <MetaLinks tools={m.tools} t={t} />}
+          top={(
+            <>
+              {threadsMode && (
+                <ThreadHeader
+                  t={t} thread={chat.current} showThreads onOpenThreads={() => setDrawer(true)}
+                  onRename={(title) => threadAction(() => chat.rename(chat.currentId!, title))}
+                  onArchive={() => void threadAction(() => chat.setArchived(chat.currentId!, true), t('threadArchived'))}
+                />
+              )}
+              <div className="quick-actions">
+                <button type="button" className="btn primary" disabled={!enabled} onClick={() => void convRef.current?.send('evaluation')} data-testid="evaluate">{t('evaluate')}</button>
+                <button type="button" className="btn" disabled={!enabled} onClick={() => void convRef.current?.send('weekly')} data-testid="weekly">{t('weekly')}</button>
+                {empty && <p className="muted small quick-help">{t('quickHelp')}</p>}
+              </div>
+            </>
           )}
-          <div className="quick-actions">
-            <button type="button" className="btn primary" disabled={!enabled} onClick={() => void send('evaluation')} data-testid="evaluate">{t('evaluate')}</button>
-            <button type="button" className="btn" disabled={!enabled} onClick={() => void send('weekly')} data-testid="weekly">{t('weekly')}</button>
-            {messages.length === 0 && <p className="muted small quick-help">{t('quickHelp')}</p>}
-          </div>
-          <div className="messages-wrap">
-            <div className="messages" data-testid="messages" ref={listRef} aria-live="polite" aria-busy={!!running} data-thread={chat.currentId ?? ''} data-loading={String(chat.loadingMessages)}>
-              {messages.length === 0 && !busy && !chat.loadingMessages && (
-                <p className="muted empty">{t(enabled ? 'emptyEnabled' : 'emptyDisabled')}</p>
-              )}
-              {messages.map((m) => (
-                <Fragment key={m.id}>
-                  <MessageView m={m} t={t} modelName={nameOf}>
-                    {m.role === 'user' && m.queued && (
-                      <span className="queued-note" data-testid="queued-note">
-                        {t('queued')}
-                        {runOf(state, m.id) && (
-                          <button type="button" className="link-btn small" onClick={() => void chat.stop(runOf(state, m.id)!.id)} data-testid="queued-cancel">{t('queuedCancel')}</button>
-                        )}
-                      </span>
-                    )}
-                    {m.role === 'assistant' && <MetaLinks tools={m.tools} t={t} />}
-                  </MessageView>
-                  {m.role === 'user' && afterUser(m)}
-                </Fragment>
-              ))}
-              {orphanDraft && draftView(orphanDraft)}
-              {chat.sending && !running && open.length === 0 && (
-                <div className="msg assistant pending" data-testid="teacher-pending">
-                  <p className="activity"><i className="pulse" /> {t('teacherActivity', { activity: t('thinking') })}</p>
-                </div>
-              )}
-              {chat.sendError && (
-                <div className="error-box teacher-problem" role="alert" data-testid="teacher-error">
-                  <span>{chat.sendError.message || t('unreachable')}</span>
-                  <button type="button" className="btn tiny" onClick={() => { const r = chat.sendError!.request; chat.dismissError(); void send(r.kind, r.message, r.attachmentIds); }} data-testid="teacher-retry">{t('retry')}</button>
-                </div>
-              )}
-              <div className="messages-end" ref={endRef} aria-hidden="true" />
-            </div>
-            {hasNew && (
-              <button type="button" className="new-pill" onClick={() => scrollToEnd(true)} data-testid="new-messages">{t('newMessages')}</button>
-            )}
-          </div>
-          {running && open.some((r) => r.status === 'queued') && <p className="muted small queue-hint" data-testid="queue-hint">{t('queueHint')}</p>}
-          {/* example questions start a chat; once it runs, the room belongs to the conversation */}
-          {enabled && !busy && messages.length === 0 && !chat.loadingMessages && (
-            <div className="suggestions" data-testid="suggestions">
-              <span className="muted small">{t('suggestTitle')}</span>
-              {SUGGESTIONS.map((k) => (
-                <button key={k} type="button" className="suggestion" onClick={() => void send('chat', t(k))} data-suggestion={k}>{t(k)}</button>
-              ))}
-            </div>
-          )}
-          <Composer
-            ref={inputRef} t={t} enabled={enabled} running={!!running || open.length > 0} commands={commands}
-            placeholder={!enabled ? t('placeholderDisabled') : answering?.question ? t('placeholderAnswer', { question: answering.question }) : t('placeholder')}
-            onSend={(text, ids) => send('chat', text || undefined, ids)} onCommand={command} onStop={() => void chat.stop()}
-            drafts={canAttach ? drafts : undefined}
-            bar={choosable && threadsMode ? <ModelPicker ref={pickerRef} models={choosable} choice={chat.choice} onChange={(c) => void threadAction(() => chat.setChoice(c))} t={t} lang={lang} /> : undefined}
-          />
-          <div className="chat-foot">
-            <span className="muted small">{t('enterHint')} {t('commandHint')}</span>
-          </div>
-          <p className="visually-hidden" role="status">{running ? t('answering') : ''}</p>
-        </section>
+        />
 
         <aside className="teacher-side">
           <section className="card directives" data-testid="directives" data-count={directives.length}>

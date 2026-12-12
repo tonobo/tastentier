@@ -2,7 +2,7 @@
 // driven by a fake in tests.
 
 import { api } from '../api';
-import type { ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
+import type { ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatThread, PageContext, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
 import { normalizeMessage } from './chatState';
 
 export type ThreadPatch = { title?: string; archived?: boolean; model?: string | null; effort?: ChatEffort | null };
@@ -13,7 +13,7 @@ export interface ChatTransport {
   updateThread(id: ThreadId, patch: ThreadPatch): Promise<ChatThread>;
   /** the thread's messages and the runs still working or waiting on it (oldest first) */
   open(threadId: ThreadId): Promise<{ messages: ChatMessage[]; runIds: RunId[] }>;
-  send(threadId: ThreadId, kind: ChatKind, message?: string, attachmentIds?: string[]): Promise<{ runId: RunId; userMessage: ChatMessage }>;
+  send(threadId: ThreadId, kind: ChatKind, message?: string, attachmentIds?: string[], context?: PageContext): Promise<{ runId: RunId; userMessage: ChatMessage }>;
   /** replay after `after`, then live; resolves when the stream closes, rejects on errors (ApiError) */
   events(runId: RunId, after: number, onEvent: (e: RunEvent) => void, signal: AbortSignal): Promise<void>;
   stop(runId: RunId): Promise<void>;
@@ -33,8 +33,8 @@ export const threadTransport: ChatTransport = {
     const runs = r.runs.filter((x) => x.status === 'queued' || x.status === 'running').sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
     return { messages: r.messages.map((m) => normalizeMessage(m, id)), runIds: runs.map((x) => x.id) };
   },
-  send: async (id, kind, message, attachmentIds) => {
-    const r = await api.sendThreadMessage(id, kind, message, attachmentIds);
+  send: async (id, kind, message, attachmentIds, context) => {
+    const r = await api.sendThreadMessage(id, kind, message, attachmentIds, context);
     return { runId: r.run.id, userMessage: normalizeMessage(r.userMessage, id) };
   },
   events: (runId, after, onEvent, signal) => api.runEvents(runId, after, onEvent, signal),

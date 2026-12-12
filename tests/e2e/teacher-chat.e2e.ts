@@ -129,7 +129,9 @@ describe('teacher chat', () => {
     expect(await show.locator('.tool-label').textContent()).not.toBe('show_keyboard');
     // the card opens to show what was asked for
     await show.locator('summary').click();
-    expect(await show.locator('.tool-input').innerText()).toContain('notes');
+    // in the learner's words, not the model's keys
+    expect(await show.locator('.tool-input').innerText()).toContain('Töne:');
+    expect(await show.locator('.tool-input').innerText()).not.toMatch(/notes|_/);
     // the widget, drawn
     const widget = answer.locator('[data-testid="chat-widget"][data-type="keyboard"]');
     expect(await widget.isVisible()).toBe(true);
@@ -443,8 +445,15 @@ describe('teacher chat', () => {
     const other = models.models.find((m) => m.id !== models.default)!;
     const button = page.getByTestId('model-button');
     const label = (id: string) => models.models.find((m) => m.id === id)!.label;
+    const effortButton = page.getByTestId('effort-button');
+    // model and effort sit inside the message box as two small dropdowns
     expect(await button.innerText()).toContain(label(models.default));
-    expect(await button.innerText()).toContain('mittel');
+    expect(await effortButton.innerText()).toContain('mittel');
+    const box = (await page.locator('.composer-box').boundingBox())!;
+    for (const b of [await button.boundingBox(), await effortButton.boundingBox(), await page.getByTestId('chat-send').boundingBox()]) {
+      expect(b!.y).toBeGreaterThan(box.y);
+      expect(b!.y + b!.height).toBeLessThanOrEqual(box.y + box.height);
+    }
     await button.click();
     const panel = page.getByTestId('model-panel');
     await panel.waitFor();
@@ -458,13 +467,18 @@ describe('teacher chat', () => {
     expect(await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value)).toBe(models.default);
     await panel.locator(`[data-model="${other.id}"]`).click();
     await expect.poll(async () => (await currentThread(page)).model).toBe(other.id);
-    await panel.locator('[data-effort="high"]').click();
-    await expect.poll(async () => (await currentThread(page)).effort).toBe('high');
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'detached' });
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('model-button');
+    await effortButton.click();
+    const effortPanel = page.getByTestId('effort-panel');
+    await effortPanel.locator('[data-effort="high"]').click();
+    await expect.poll(async () => (await currentThread(page)).effort).toBe('high');
+    await page.keyboard.press('Escape');
+    await effortPanel.waitFor({ state: 'detached' });
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('effort-button');
     expect(await button.innerText()).toContain(label(other.id));
-    expect(await button.innerText()).toContain('gründlich');
+    expect(await effortButton.innerText()).toContain('gründlich');
     await typeAndSend(page, 'Welches Modell bist du?');
     await expect.poll(() => assistant(page).count()).toBe(2);
     await idle(page);
@@ -538,7 +552,7 @@ describe('teacher chat', () => {
       await page.getByTestId('chat-input').fill('');
       await typeAndSend(page, 'Hi, slowly please');
       await pending(page).waitFor();
-      expect(await page.getByTestId('chat-stop').innerText()).toContain('Stop');
+      expect(await page.getByTestId('chat-stop').getAttribute('aria-label')).toBe('Stop the answer');
       await idle(page, 60_000);
       expect(await assistant(page).last().getByTestId('thinking').locator('summary').textContent()).toBe('Thoughts');
     } finally {
@@ -590,13 +604,21 @@ describe('teacher chat', () => {
       await page.getByTestId('chat-input').fill('Wo ist das c? Langsam bitte');
       await page.getByTestId('chat-send').click();
       await pending(page).waitFor();
-      // stop and send side by side with the text box, all inside the screen
-      for (const id of ['chat-input', 'chat-stop', 'chat-send', 'attach-button', 'model-button']) {
-        const b = (await page.getByTestId(id).boundingBox())!;
-        expect(b.x, id).toBeGreaterThanOrEqual(0);
-        expect(b.x + b.width, id).toBeLessThanOrEqual(390);
-        expect(b.height, id).toBeGreaterThanOrEqual(44);
-      }
+      // the round button stops while the box is empty and sends (queues) once there is text; all inside the screen
+      const inside = async (ids: string[]) => {
+        for (const id of ids) {
+          const b = (await page.getByTestId(id).boundingBox())!;
+          expect(b.x, id).toBeGreaterThanOrEqual(0);
+          expect(b.x + b.width, id).toBeLessThanOrEqual(390);
+          expect(b.height, id).toBeGreaterThanOrEqual(44);
+        }
+      };
+      await inside(['chat-input', 'chat-stop', 'attach-button', 'model-button', 'effort-button']);
+      expect(await page.getByTestId('chat-send').count()).toBe(0);
+      await page.getByTestId('chat-input').fill('Und danach?');
+      await inside(['chat-send']);
+      expect(await page.getByTestId('chat-stop').count()).toBe(0);
+      await page.getByTestId('chat-input').fill('');
       await idle(page, 60_000);
       await page.locator('[data-testid="messages"] [data-testid="chat-widget"]').first().waitFor();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { pageContextSchema } from './pageContext.js';
 import * as adaptive from '../adaptive.js';
 import { clientDay } from '../app.js';
 import type { Sql } from '../db.js';
@@ -26,6 +27,8 @@ const threadSendSchema = z.object({
   kind: z.enum(['chat', 'evaluation', 'weekly']),
   message: z.string().trim().max(4000).optional(),
   attachmentIds: z.array(z.string()).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
+  /** what the learner sees while writing (the floating chat); cut to size by the server */
+  context: pageContextSchema.optional(),
 });
 
 /** Messages of the conversation the old single-chat endpoints show: the most recent thread that is not archived. */

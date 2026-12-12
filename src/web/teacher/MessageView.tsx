@@ -7,20 +7,15 @@ import { SafeMarkdown } from '../components/bits';
 import type { Translate } from '../../shared/i18n/core';
 import type { teacherMsg } from '../pages/Teacher.i18n';
 import { MessageImages } from './Attachments';
+import { toolInputLines, toolInputMsg } from './toolInput';
 import { ChatWidgetView } from './widgets';
+import { useT } from '../i18n';
 
 type T = Translate<typeof teacherMsg.de>;
 
-/** Readable lines for a tool's input: "key: value" for flat objects, JSON otherwise. */
-export function inputLines(input: unknown): string[] {
-  if (input === null || input === undefined) return [];
-  if (typeof input !== 'object') return [String(input)];
-  const entries = Object.entries(input as Record<string, unknown>);
-  return entries.map(([k, v]) => `${k.replace(/_/g, ' ')}: ${typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}`);
-}
-
 function ToolCard({ block, t }: { block: Extract<ChatBlock, { type: 'tool' }>; t: T }) {
-  const lines = inputLines(block.input);
+  const ti = useT(toolInputMsg);
+  const lines = toolInputLines(block.input, ti);
   const state = t(block.status === 'running' ? 'toolStateRunning' : block.status === 'ok' ? 'toolStateOk' : 'toolStateError');
   const head = (
     <>

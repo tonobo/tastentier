@@ -286,7 +286,7 @@ export function ReadingTrainer() {
       className="page narrow trainer" data-testid="reading" data-phase={phase} data-card={card?.id ?? ''} data-pitch={card?.pitch ?? ''} data-index={index}
       data-correct={tally.correct} data-wrong={tally.wrong} data-saved={outcome ? 'true' : 'false'} data-stage={stage} data-locked={String(status.locked)} data-size={roundSize} data-set={playedSet}
     >
-      <TrainerHead title={t('title')} lead={phase === 'intro' ? t(isAcc ? 'leadAcc' : 'lead') : undefined} />
+      <TrainerHead title={t('title')} lead={phase === 'intro' ? t(isAcc ? 'leadAcc' : 'lead') : undefined} level={isAcc ? null : stage + 1} />
       {bias?.reason && !isAcc && <p className="small coach-note" data-testid="coach-bias">{bias.reason}</p>}
 
       {phase === 'intro' && status.locked && <GateCard name={t('gateName')} stage={stages[0]} onOpen={gate.open} />}

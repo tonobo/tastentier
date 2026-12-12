@@ -184,6 +184,10 @@ describe('phone landscape', () => {
       expect(await page.locator('.topbar').isVisible()).toBe(true);
 
       await page.getByTestId('mode').locator('[data-value="play"]').click();
+      // the Tastentier (floating chat) waits left of the controls, never on top of them
+      const sb = (await page.getByTestId('start').boundingBox())!;
+      const lb = (await page.getByTestId('chat-launcher').boundingBox())!;
+      expect(lb.x + lb.width <= sb.x || lb.y + lb.height <= sb.y || lb.y >= sb.y + sb.height).toBe(true);
       await page.getByTestId('start').click();
       await waitAttr(page, 'practice', 'data-phase', (v) => v === 'countin');
       expect(await page.locator('.topbar').isVisible()).toBe(false);

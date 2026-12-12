@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeMascot } from '../mascot/hooks';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { practiceContext, usePublishPageContext, wrongPerBar, type PracticeResultSummary } from '../teacher/pageContext';
 import { getCurriculumScore, lessonForScore, localized, scoreKindLabel } from '../../shared/curriculum';
 import { scoreAttempt } from '../../shared/engine/attempt';
 import { CLEAN_GOOD_SHARE, fermataPause, fermataResumeFrom, fermataStops, timeNotes, windowsFor, type PlayResult } from '../../shared/engine/play';
@@ -672,6 +673,35 @@ function Practice({ score }: { score: Score }) {
   const measureOptions = Array.from({ length: mCount }, (_, i) => i);
   // the mascot in the corner reacts to results and keeps time while the piece is played (src/web/mascot)
   usePracticeMascot({ phase, mode, beatMs, startEpoch, result });
+
+  // what the floating chat sends along: the piece, the loop, the tempo and the last result (wrong keys per bar)
+  const { pathname } = useLocation();
+  const lastSummary = useMemo<PracticeResultSummary | null>(() => {
+    if (!result) return null;
+    const written = (m: number) => writtenMeasureNumber(score, m);
+    if (result.play) {
+      const p = result.play;
+      return {
+        mode: 'play', notes: p.totalNotes, wrong: p.wrongNotes, missed: p.counts.verpasst, clean: p.clean, tempoPct: result.tempoPct,
+        wrongPerBar: wrongPerBar(p.measures.map((m) => [m.measure, m.wrong] as [number, number]), written),
+      };
+    }
+    if (result.learn) {
+      const l = result.learn;
+      return {
+        mode: 'learn', notes: l.totalNotes, wrong: l.wrongNotes, clean: l.lowError && l.finished,
+        wrongPerBar: wrongPerBar(Object.entries(l.wrongByMeasure).map(([m, n]) => [Number(m), n] as [number, number]), written),
+      };
+    }
+    return null;
+  }, [result, score]);
+  usePublishPageContext(
+    practiceContext({
+      route: pathname, scoreId: score.id, title: score.title, mode, hands: sel.hands,
+      bars: from === 0 && to === mCount - 1 ? null : { from: writtenMeasureNumber(score, from), to: writtenMeasureNumber(score, to) },
+      tempoPct, lesson: lesson ? { id: lesson.id, title: lesson.title } : null, last: lastSummary,
+    }),
+  );
 
   const play = result?.play;
   const learn = result?.learn;

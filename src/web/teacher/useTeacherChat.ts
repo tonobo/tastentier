@@ -3,8 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../api';
-import type { ChatEffort, ChatKind, ChatModelsResponse, ChatThread, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
-import { applyRunEvent, emptyChat, hasGap, isTerminal, loadMessages, openRuns, registerRun, watchRun, type ChatState } from './chatState';
+import type { ChatEffort, ChatKind, ChatModelsResponse, ChatThread, PageContext, RunEvent, RunId, ThreadId } from '../../shared/teacherChat';
+import { applyRunEvent, emptyChat, hasGap, isTerminal, loadMessages, openRuns, registerRun, watchRun, type ChatState, type SendRequest } from './chatState';
 import { followRun } from './follow';
 import { threadTransport, type ChatTransport } from './transport';
 
@@ -12,7 +12,7 @@ const STORAGE_KEY = 'tastentier.teacher.thread';
 
 export interface SendError {
   message: string;
-  request: { kind: ChatKind; message?: string; attachmentIds?: string[] };
+  request: SendRequest;
 }
 
 export interface ModelChoice {
@@ -30,7 +30,8 @@ export interface TeacherChat {
   loadingMessages: boolean;
   sending: boolean;
   sendError: SendError | null;
-  send: (kind: ChatKind, message?: string, attachmentIds?: string[]) => Promise<boolean>;
+  /** `context`: the page the learner is on (the floating chat sends it with a chat message) */
+  send: (kind: ChatKind, message?: string, attachmentIds?: string[], context?: PageContext) => Promise<boolean>;
   /** what the server offers to choose from (null: no choice) */
   models: ChatModelsResponse | null;
   /** model and effort for the next message of the open chat */
@@ -205,7 +206,8 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
   const sendChain = useRef<Promise<unknown>>(Promise.resolve());
   const inFlight = useRef(0);
   const sendNow = useCallback(
-    async (kind: ChatKind, message?: string, attachmentIds?: string[]): Promise<boolean> => {
+    async (kind: ChatKind, message?: string, attachmentIds?: string[], context?: PageContext): Promise<boolean> => {
+      const req: SendRequest = { kind, ...(message !== undefined ? { message } : {}), ...(attachmentIds?.length ? { attachmentIds } : {}), ...(context ? { context } : {}) };
       const tr = transportRef.current;
       if (!tr) return false;
       setSendError(null);
@@ -219,14 +221,14 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
           await open(thread.id);
           id = thread.id;
         }
-        const { runId, userMessage } = await tr.send(id, kind, message, attachmentIds);
+        const { runId, userMessage } = await tr.send(id, kind, message, attachmentIds, context);
         if (currentRef.current !== id) return true;
-        update((s) => registerRun(s, runId, userMessage, { kind, ...(message !== undefined ? { message } : {}), ...(attachmentIds?.length ? { attachmentIds } : {}) }));
+        update((s) => registerRun(s, runId, userMessage, req));
         follow(runId);
         void refreshThreads();
         return true;
       } catch (e) {
-        setSendError({ message: e instanceof ApiError ? e.message : String(e), request: { kind, ...(message !== undefined ? { message } : {}), ...(attachmentIds?.length ? { attachmentIds } : {}) } });
+        setSendError({ message: e instanceof ApiError ? e.message : String(e), request: req });
         return false;
       }
     },
@@ -234,10 +236,10 @@ export function useTeacherChat(opts: { onRunDone?: () => void; transport?: ChatT
   );
 
   const send = useCallback(
-    (kind: ChatKind, message?: string, attachmentIds?: string[]): Promise<boolean> => {
+    (kind: ChatKind, message?: string, attachmentIds?: string[], context?: PageContext): Promise<boolean> => {
       inFlight.current += 1;
       setSending(true);
-      const done = sendChain.current.then(() => sendNow(kind, message, attachmentIds)).finally(() => {
+      const done = sendChain.current.then(() => sendNow(kind, message, attachmentIds, context)).finally(() => {
         inFlight.current -= 1;
         if (inFlight.current === 0) setSending(false);
       });

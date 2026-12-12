@@ -2,7 +2,8 @@
 // head (what and why) → "how it works" (open on the first visit) → task with progress → result with a next step.
 
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { trainerContext, usePublishPageContext } from '../teacher/pageContext';
 import { useMidi } from '../midi/provider';
 import { useT } from '../i18n';
 import { partsMsg, trainerMsg } from './trainers.i18n';
@@ -27,9 +28,11 @@ export function markHowToSeen(kind: string): void {
   }
 }
 
-/** Crumb, title and one sentence on what is trained and why. */
-export function TrainerHead({ title, lead }: { title: string; lead?: string }) {
+/** Crumb, title and one sentence on what is trained and why. It also tells the floating chat which trainer is open. */
+export function TrainerHead({ title, lead, level }: { title: string; lead?: string; level?: number | null }) {
   const tt = useT(trainerMsg);
+  const { pathname } = useLocation();
+  usePublishPageContext(trainerContext({ route: pathname, trainer: pathname.split('/')[2] ?? 'trainer', title, level }));
   return (
     <>
       <div className="crumbs"><Link to="/trainer">{tt('crumb')}</Link></div>

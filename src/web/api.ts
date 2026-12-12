@@ -6,7 +6,7 @@ import type { PieceProgress } from '../shared/progress';
 import type { AppState, AttemptInput, AttemptListItem, AttemptOutcome, CustomScore, DrillInput, DrillOutcome, LearnResult, LessonState, MilestoneRow, Statistics, TrainerInsights } from '../server/store';
 import { consumeReported } from './lib/activeTime';
 import type { RawEvent } from '../shared/midi';
-import type { ChatAttachment, ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatRun, ChatThread, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
+import type { ChatAttachment, ChatEffort, ChatKind, ChatMessage, ChatModelsResponse, ChatRun, ChatThread, PageContext, RunEvent, RunId, ThreadId } from '../shared/teacherChat';
 import { createSseParser } from './teacher/sse';
 import type { Coach, ProfileHistoryPoint } from '../server/adaptive';
 import type { TeacherChange } from '../server/teacher/changes';
@@ -151,11 +151,12 @@ export const api = {
   updateTeacherThread: (id: ThreadId, patch: { title?: string; archived?: boolean; model?: string | null; effort?: ChatEffort | null }) => request<{ thread: ChatThread }>('PATCH', `/teacher/threads/${encodeURIComponent(id)}`, patch),
   /** a thread with its messages and the runs still working or waiting on it */
   teacherThread: (id: ThreadId) => request<{ thread: ChatThread; messages: ChatMessage[]; runs: ChatRun[] }>('GET', `/teacher/threads/${encodeURIComponent(id)}`),
-  sendThreadMessage: (id: ThreadId, kind: ChatKind, message?: string, attachmentIds?: string[]) =>
+  sendThreadMessage: (id: ThreadId, kind: ChatKind, message?: string, attachmentIds?: string[], context?: PageContext) =>
     request<{ run: ChatRun; userMessage: ChatMessage }>('POST', `/teacher/threads/${encodeURIComponent(id)}/messages`, {
       kind,
       ...(message !== undefined ? { message } : {}),
       ...(attachmentIds?.length ? { attachmentIds } : {}),
+      ...(context ? { context } : {}),
     }),
   teacherModels: () => request<ChatModelsResponse>('GET', '/teacher/models'),
   attachmentUrl: (id: string) => `/api/teacher/attachments/${encodeURIComponent(id)}`,

@@ -9,7 +9,7 @@ import { mkdir, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { SDKUserMessage, SessionStore } from '@anthropic-ai/claude-agent-sdk';
-import type { ChatEffort } from '../../shared/teacherChat.js';
+import type { ChatEffort, PageContext } from '../../shared/teacherChat.js';
 import { DEFAULT_LANG, type Lang } from '../../shared/i18n/core.js';
 import type { TeacherMode } from '../../shared/settings.js';
 import type { Config } from '../config.js';
@@ -60,6 +60,8 @@ export interface TeacherRunInput {
   effort?: ChatEffort;
   /** chat runs: images the learner attached to the message; they go to the model with the prompt */
   images?: { mime: string; name: string; data: Buffer }[];
+  /** chat runs: the page the learner was on (already in the prompt as <page_context>; the stub names it) */
+  pageContext?: PageContext;
 }
 
 /** The prompt as the SDK takes it: plain text, or one user message with the images in front of the text. */

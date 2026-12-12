@@ -5,7 +5,8 @@
 // In the chat it drives the whole harness: summarised thinking, two tool cards, a keyboard widget (through
 // ctx.emitWidget, like a show_* tool would), a practice button for the main problem spot, streamed text, and
 // continuity – it keeps its "session" in the thread's SessionStore and quotes the previous message from there.
-// It names the images of the message ("Ich sehe 1 Bild (noten.png).") and the model it was asked to be.
+// It names the images of the message ("Ich sehe 1 Bild (noten.png)."), the page the learner wrote from ("Du bist
+// gerade bei „Alle C finden“.") and the model it was asked to be.
 // A message with "langsam" / "slowly" makes it slow (several seconds), so stop and queueing can be tested.
 
 import { randomUUID } from 'node:crypto';
@@ -54,6 +55,7 @@ const msg = defineMessages({
     keyboardCaption: 'C-Lage, rechte Hand: Daumen auf c¹',
     practiceLabel: 'Jetzt üben: {spot}',
     imagesOne: 'Ich sehe 1 Bild ({names}).',
+    pageTitle: 'Du bist gerade bei „{title}“.',
     imagesMany: 'Ich sehe {n} Bilder ({names}).',
     modelEcho: '(Modell: {model})',
   },
@@ -84,6 +86,7 @@ const msg = defineMessages({
     keyboardCaption: 'C position, right hand: thumb on middle C',
     practiceLabel: 'Practise now: {spot}',
     imagesOne: 'I see 1 image ({names}).',
+    pageTitle: 'You are at “{title}” right now.',
     imagesMany: 'I see {n} images ({names}).',
     modelEcho: '(Model: {model})',
   },
@@ -211,6 +214,8 @@ async function chat(input: TeacherRunInput, lang: Lang, ctx: ToolContext): Promi
 
   const images = input.images ?? [];
   const sentences = [
+    // the page the learner wrote from (the floating chat sends it): the stub names it, so tests can see it arrived
+    ...(typeof input.pageContext?.data.title === 'string' ? [t('pageTitle', { title: input.pageContext.data.title })] : []),
     ...(images.length ? [t(images.length === 1 ? 'imagesOne' : 'imagesMany', { n: images.length, names: images.map((i) => i.name).join(', ') })] : []),
     ...(previous ? [t('continuity', { previous: quote(previous, lang) })] : []),
     spot ? t('chatSpot', { spot: spot.spot, piece: quote(spot.piece, lang), errors: spot.errors, notes: spot.notes }) : t('chatNoSpot'),

@@ -264,7 +264,7 @@ describe('app shell and learner pages in English', () => {
     expect(await page.locator('[data-testid="teacher"] h2').allTextContents()).toEqual(['The teacher is not set up', 'Your teacher’s directives', 'The teacher’s notes', 'Feedback']);
     expect(await page.getByTestId('evaluate').textContent()).toBe('Review session');
     expect(await page.getByTestId('weekly').textContent()).toBe('Weekly review');
-    expect(await page.getByTestId('chat-send').textContent()).toBe('Send');
+    expect(await page.getByTestId('chat-send').getAttribute('aria-label')).toBe('Send');
     expect(await page.getByTestId('chat-input').getAttribute('placeholder')).toBe('Teacher not set up');
     const all = await text(page, '[data-testid="teacher"]');
     expect(all).toContain('The conversation with the teacher appears here.');

@@ -25,7 +25,7 @@ const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1
 /** Kinds of markup in a message (a translation may use a tag more often, but not a different one). */
 const tags = (s: string) => [...new Set(parseRich(s).flatMap((p) => (typeof p === 'string' ? [] : [p.tag])))].sort();
 /** Texts that are rightly the same in both languages. */
-const SAME = new Set(['dayTip', 'dayTitle', 'start', 'instrument', 'filter', 'colNote', 'clefBass', 'milestonesCount', 'directiveDrill', 'calProgress']);
+const SAME = new Set(['dayTip', 'dayTitle', 'start', 'instrument', 'filter', 'colNote', 'clefBass', 'milestonesCount', 'directiveDrill', 'calProgress', 'panelTitle']);
 
 describe.each(Object.entries(BUNDLES))('bundle %s', (_name, bundle) => {
   const de = bundle.de as Record<string, Msg>;

@@ -10,10 +10,11 @@
 // - a running run whose heartbeat stopped (crash, redeploy) is closed as an error by any process (tick)
 
 import { randomUUID } from 'node:crypto';
+import type { z } from 'zod';
 import { hostname } from 'node:os';
 import type { BlockEvent, WithoutSeq } from '../../shared/chatBlocks.js';
 import type { Lang } from '../../shared/i18n/core.js';
-import type { ChatEffort, ChatKind, ChatMessage, ChatRun, RunEvent, RunStatus } from '../../shared/teacherChat.js';
+import type { ChatEffort, ChatKind, ChatMessage, ChatRun, PageContext, RunEvent, RunStatus } from '../../shared/teacherChat.js';
 import type { Sql } from '../db.js';
 import { serverText } from '../messages.js';
 import { httpError } from '../store.js';
@@ -22,6 +23,7 @@ import { MAX_ATTACHMENTS_PER_MESSAGE, messageImages } from './attachments.js';
 import { BlockWriter } from './blocks.js';
 import { buildTeacherPrompt, buildUpdatePrompt } from './chatContext.js';
 import { evaluationPrompt, weeklyPrompt } from './prompt.js';
+import { pageContextBlock, sanitizePageContext, type pageContextSchema } from './pageContext.js';
 import { PgSessionStore } from './sessionStore.js';
 import { adoptOrphanMessages, autoTitle, getMessage, getThreadRow, insertMessage, isUuid } from './threads.js';
 import type { Release, UserLocks } from './userLock.js';
@@ -199,7 +201,7 @@ export class ChatRuns {
 
   /** Queue a learner message on a thread. */
   async send(
-    userId: string, threadId: string, input: { kind: ChatKind; message?: string; attachmentIds?: string[] }, day: string, lang: Lang,
+    userId: string, threadId: string, input: { kind: ChatKind; message?: string; attachmentIds?: string[]; context?: z.input<typeof pageContextSchema> }, day: string, lang: Lang,
   ): Promise<{ run: ChatRun; userMessage: ChatMessage }> {
     const thread = await getThreadRow(this.sql, userId, threadId);
     if (!thread) throw httpError(404, 'not_found', 'threadNotFound');
@@ -208,6 +210,7 @@ export class ChatRuns {
     if (!attachmentIds.every(isUuid)) throw httpError(400, 'attachment_invalid', 'attachmentInvalid');
     const content = input.kind === 'chat' ? (input.message ?? '').trim() : kindLabel(input.kind, lang);
     if (!content && !attachmentIds.length) throw httpError(400, 'validation', 'messageMissing');
+    const pageContext = input.context && input.kind === 'chat' ? sanitizePageContext(input.context) : null;
     const [{ n }] = await this.sql`SELECT count(*)::int AS n FROM chat_runs WHERE user_id = ${userId} AND status = 'queued'`;
     if (n >= this.opts.maxQueued) throw httpError(429, 'teacher_queue_full', 'teacherQueueFull');
 
@@ -238,7 +241,8 @@ export class ChatRuns {
         : (await t`INSERT INTO chat_messages (user_id, thread_id, role, kind, content) VALUES (${userId}, ${threadId}, 'user', ${input.kind}, ${content}) RETURNING id`)[0].id;
       if (images.length && !retry) await t`UPDATE chat_attachments SET message_id = ${messageId}, thread_id = ${threadId} WHERE id IN ${t(attachmentIds)} AND message_id IS NULL`;
       const [run] = await t`
-        INSERT INTO chat_runs (user_id, thread_id, user_message_id, kind, day, lang) VALUES (${userId}, ${threadId}, ${messageId}, ${input.kind}, ${day}, ${lang})
+        INSERT INTO chat_runs (user_id, thread_id, user_message_id, kind, day, lang, page_context)
+        VALUES (${userId}, ${threadId}, ${messageId}, ${input.kind}, ${day}, ${lang}, ${pageContext ? t.json(pageContext as never) : null})
         RETURNING *`;
       await t`
         UPDATE chat_threads SET updated_at = now(), archived_at = NULL,
@@ -478,6 +482,9 @@ export class ChatRuns {
         const note = `[The learner attached ${images.length} image(s) to this message: ${images.map((i) => i.name).join(', ')} – they are in front of this text.]`;
         request = request ? `${request}\n\n${note}` : `${note}\nThe learner sent the image(s) without text: say what you see that matters for their piano practice.`;
       }
+      // the page the learner was on while writing (the floating chat): in front of the message, as data
+      const pageContext = (row.page_context as PageContext | null) ?? null;
+      if (pageContext) request = `${pageContextBlock(pageContext)}\n\n${request}`;
       // the model of the thread (a choice that is no longer allowed falls back to the default)
       const model = thread.model && (!this.opts.models || this.opts.models.includes(thread.model as string)) ? (thread.model as string) : this.opts.defaultModel;
       const effort = (thread.effort as ChatEffort | null) ?? undefined;
@@ -505,7 +512,7 @@ export class ChatRuns {
         this.runner.run({
           userId, day, prompt: text, lang, signal: live.abort.signal, maxTurns: this.opts.maxTurns, feedbackKind: kind === 'weekly' ? 'week' : 'session',
           blocks: writer, onEvent, session: { store, ...session }, ...(kind === 'chat' ? { request: userMessage.content } : {}),
-          ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}),
+          ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}), ...(pageContext ? { pageContext } : {}),
         });
       let result;
       try {

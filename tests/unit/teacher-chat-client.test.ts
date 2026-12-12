@@ -7,7 +7,8 @@ import type { ChatMessage, RunEvent } from '../../src/shared/teacherChat';
 import { applyRunEvent, emptyChat, hasGap, isTerminal, registerRun, type ChatState } from '../../src/web/teacher/chatState';
 import { matchCommands, moveSelection, parseCommand } from '../../src/web/teacher/commands';
 import { followRun } from '../../src/web/teacher/follow';
-import { inputLines } from '../../src/web/teacher/MessageView';
+import { toolInputLines, toolInputMsg } from '../../src/web/teacher/toolInput';
+import { translator } from '../../src/shared/i18n/core';
 import { createSseParser, type SseMessage } from '../../src/web/teacher/sse';
 import { teacherMsg } from '../../src/web/pages/Teacher.i18n';
 
@@ -81,9 +82,19 @@ describe('slash commands', () => {
 
 describe('tool details', () => {
   it('reads a tool input as short lines', () => {
-    expect(inputLines({ score_id: 'u2-c-lage', from_measure: 7, hands: ['L'] })).toEqual(['score id: u2-c-lage', 'from measure: 7', 'hands: ["L"]']);
-    expect(inputLines(null)).toEqual([]);
-    expect(inputLines('x')).toEqual(['x']);
+    const de = translator(toolInputMsg, 'de');
+    const en = translator(toolInputMsg, 'en');
+    // no English keys: localized labels, a bar range as one line, words for hands and modes, percent
+    expect(toolInputLines({ score_id: 'u2-c-lage', from_bar: 7, to_bar: 8, hand: 'left', tempo_percent: 60, mode: 'play' }, de))
+      .toEqual(['Stück: u2-c-lage', 'Takte: 7–8', 'Hand: links', 'Tempo: 60 %', 'Modus: Spielmodus']);
+    expect(toolInputLines({ from_bar: 7, to_bar: 8, hand: 'left', tempo_percent: 60 }, en)).toEqual(['Bars: 7–8', 'Hand: left', 'Tempo: 60%']);
+    expect(toolInputLines({ from_measure: 3, to_measure: 3 }, de)).toEqual(['Takt: 3']);
+    expect(toolInputLines({ notes: ["c'", "d'"], fingers: [1, 2], days: 7 }, de)).toEqual(["Töne: c', d'", 'Finger: 1, 2', 'Tage: 7']);
+    // an unknown key still reads like words; nested values stay compact
+    expect(toolInputLines({ weak_groups: ['a'], extra: { x: 1 } }, de)).toEqual(['Weak groups: a', 'Extra: {"x":1}']);
+    expect(toolInputLines({ target: 'piece', optional: null, empty: '' }, de)).toEqual(['Ziel: Stück']);
+    expect(toolInputLines(null, de)).toEqual([]);
+    expect(toolInputLines('x', de)).toEqual(['x']);
   });
 });
 

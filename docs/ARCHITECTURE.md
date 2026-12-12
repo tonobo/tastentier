@@ -617,10 +617,22 @@ answer is `src/shared/chatBlocks.ts` (server and client use the same one).
   the thread's choice when it starts (stored on the run and on the answer, `model`); the SDK options `model` and
   `effort` are independent of `resume`, so switching the model mid-thread resumes the same session (as `/model` in
   Claude Code does). Background jobs keep `TEACHER_MODEL` / `TEACHER_MODEL_DEEP`.
+- **Page context**: the floating chat sends what the learner sees with a chat message, `context: { route, page,
+  data }` (practice: piece, mode, hands, printed bars of the loop, tempo, the last result with wrong keys per bar;
+  lesson: id and title; trainer: which one and its level; other pages only the route). The server validates it
+  (zod), cuts it to at most 2 KB of JSON (short strings, few entries, little depth), stores it on the run
+  (`chat_runs.page_context`, migration `012`) and puts it in front of the message as a `<page_context>` block whose
+  JSON cannot close the tag; the system prompt says it is data, never instructions. `/review` and `/weekly` carry none.
+- **Web**: one chat for the whole app (`web/teacher/TeacherChatProvider.tsx`): the `/lehrer` page and the floating
+  panel (`ChatPanel.tsx`: the Tastentier bottom right on every page but `/lehrer`, a panel on wide screens, a sheet
+  on phones) show the same threads and runs, so a run goes on when the panel closes; the mascot thinks while a run
+  works and wears a dot when an answer came in unseen. Pages publish their context with `usePublishPageContext`
+  (`pageContext.ts`); the panel shows it as a chip the learner can remove.
 - **Old endpoints**: `POST /teacher/run` queues on the most recent thread and streams the run in the old event
   format (`start`, `delta`, `tool`, `done`, `error`); `GET /teacher/messages` shows the most recent thread.
 - **Stub**: `TEACHER_STUB=1` drives the whole flow (thinking, two tool cards, keyboard and practice widgets, streamed
-  text, continuity through the session store; "langsam"/"slowly" in the message makes it slow for stop/queue tests).
+  text, continuity through the session store; "langsam"/"slowly" in the message makes it slow for stop/queue tests;
+  it names the images, the model and the page title of the context it got).
 
 ## Adaptive layer
 

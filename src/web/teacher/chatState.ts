@@ -5,7 +5,15 @@
 // over whatever was streamed before it.
 
 import { applyBlockEvent, blocksText, type BlockEvent } from '../../shared/chatBlocks';
-import type { ChatBlock, ChatKind, ChatMessage, RunEvent, RunId, RunStatus } from '../../shared/teacherChat';
+import type { ChatBlock, ChatKind, ChatMessage, PageContext, RunEvent, RunId, RunStatus } from '../../shared/teacherChat';
+
+/** What was sent: again for "try again" (with the same images and page). */
+export interface SendRequest {
+  kind: ChatKind;
+  message?: string;
+  attachmentIds?: string[];
+  context?: PageContext;
+}
 
 export interface RunView {
   id: RunId;
@@ -20,7 +28,7 @@ export interface RunView {
   pending: RunEvent[];
   error?: { code: string; message: string };
   /** what to send again for "try again" */
-  request?: { kind: ChatKind; message?: string; attachmentIds?: string[] };
+  request?: SendRequest;
 }
 
 export interface ChatState {
@@ -206,7 +214,7 @@ export function failedRun(state: ChatState): RunView | null {
 }
 
 /** What "try again" sends for a run: the original request, or what its learner message says. */
-export function retryRequest(state: ChatState, run: RunView): { kind: ChatKind; message?: string; attachmentIds?: string[] } | null {
+export function retryRequest(state: ChatState, run: RunView): SendRequest | null {
   if (run.request) return run.request;
   const msg = state.messages.find((m) => m.id === run.userMessageId);
   if (!msg) return null;

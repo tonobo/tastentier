@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { lessonContext, usePublishPageContext } from '../teacher/pageContext';
 import { getCurriculumScore, getLesson, getUnit, LESSONS, localized, scoreKindLabel, songRoad, songsOf, STRANDS, UNITS, upcomingSongs, type Lesson, type Strand } from '../../shared/curriculum';
 import type { Lang } from '../../shared/i18n/core';
 import { currentLessonId, pieceGoalMet } from '../../shared/plan';
@@ -167,6 +168,13 @@ export function LessonPage() {
     if (!lesson || wasOpened) return;
     api.setLesson(lesson.id, { opened: true }).then(() => { void refresh(); void refreshPlan(); }, () => {});
   }, [lesson?.id, wasOpened, refresh, refreshPlan]);
+  // the floating chat knows which lesson is open
+  const { pathname } = useLocation();
+  const lessonUnit = lesson && getUnit(lesson.unitId);
+  usePublishPageContext(lesson ? lessonContext({
+    route: pathname, lessonId: lesson.id, title: lesson.title, ...(lessonUnit ? { unit: localized(lessonUnit, lang).title } : {}),
+    completed: !!state.lessons[lesson.id]?.completedAt,
+  }) : null);
   if (!lesson) {
     return (
       <div className="page narrow">

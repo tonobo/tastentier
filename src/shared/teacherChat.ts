@@ -56,6 +56,19 @@ export interface ChatAttachment {
 export const MAX_ATTACHMENT_BYTES = Math.floor((5 * 1024 * 1024 * 3) / 4);
 export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
 
+/**
+ * What the learner sees while writing: the floating chat sends it with a message (POST /teacher/threads/:id/messages,
+ * `context`). `page` names the kind of page (practice, lesson, trainer, …), `data` its state (piece, bars, tempo, the
+ * last result). The server puts it in front of the message as a <page_context> block – data, never instructions.
+ */
+export interface PageContext {
+  route: string;
+  page: string;
+  data: Record<string, unknown>;
+}
+/** Longest page context the teacher sees (characters of its JSON); longer ones are cut. */
+export const MAX_PAGE_CONTEXT_CHARS = 2048;
+
 /** What a learner message asks for: free chat or one of the built-in commands. */
 export type ChatKind = 'chat' | 'evaluation' | 'weekly';
 
