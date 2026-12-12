@@ -1,0 +1,58 @@
+/* Practice page: the line above the keys (hands switch, what to do now, "Show me") and the start position card. */
+
+.keyboard-stage.with-hands { background: var(--bg); }
+.hands-bar { align-self: stretch; background: var(--bg); display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; min-height: 2.5rem; margin: 0 0 0.35rem; }
+.hands-bar .hands-toggle { display: inline-flex; align-items: center; gap: 0.3rem; }
+.hands-bar .hands-toggle:not(.on) { color: var(--ink-3); }
+.hands-bar .hands-toggle.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent-strong); }
+.hands-line { flex: 1 1 16rem; margin: 0; font-size: var(--text-sm); line-height: 1.35; color: var(--ink-2); }
+.hands-line:not([data-move='none']) {
+  color: var(--ink); font-weight: 600; padding: 0.3rem 0.65rem; border-radius: var(--radius-sm);
+  background: var(--warn-soft); border-left: 4px solid var(--star);
+}
+.hands-bar.sim { gap: 0.4rem; }
+.hands-transport { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.hands-transport .sim-play { min-width: 5.5rem; }
+.hands-transport .sim-count { font-size: var(--text-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; min-width: 5.5rem; }
+.hands-transport .sim-speed button { padding: 0.25rem 0.55rem; font-size: var(--text-xs); }
+.hands-bar .sim-line { flex-basis: 100%; }
+
+.start-position { padding: 0.9rem 1.1rem; }
+.start-position-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; }
+.start-position h2 { margin: 0; font-size: var(--text-lg); }
+.start-position-hands { list-style: none; margin: 0.6rem 0 0.4rem; padding: 0; display: grid; gap: 0.35rem; }
+.start-position-hands li { display: flex; gap: 0.55rem; align-items: baseline; line-height: 1.4; }
+.start-position-hands .sw { flex: none; width: 0.8rem; height: 0.8rem; border-radius: 50%; transform: translateY(0.1rem); }
+.start-position-hands .hand-R .sw { background: #235652; }
+.start-position-hands .hand-L .sw { background: #8a5a00; }
+.start-position .lesson-figure { margin: 0.4rem 0 0; }
+
+@media (max-width: 720px), (orientation: landscape) and (max-height: 500px) {
+  .hands-bar { min-height: 0; margin-bottom: 0.25rem; gap: 0.3rem 0.4rem; }
+  .hands-bar { padding: 0.25rem 0.1rem 0; }
+  .hands-line { flex: 1 1 9rem; font-size: var(--text-xs); }
+  .hands-bar .btn.tiny { min-height: 2.25rem; padding: 0.2rem 0.6rem; }
+  .hands-line:not([data-move='none']) { padding: 0.25rem 0.5rem; }
+  .hands-bar .hands-toggle span { display: none; }
+  .hands-transport .sim-count { display: none; }
+  .hands-bar.sim .hands-toggle { display: none; }
+  .hands-transport { flex-wrap: nowrap; gap: 0.25rem; width: 100%; }
+  .hands-transport .btn.tiny { min-width: 2.5rem; padding: 0.2rem 0.45rem; }
+  .hands-transport .sim-play { min-width: 4.6rem; }
+  .hands-transport .sim-speed button { padding: 0.2rem 0.4rem; }
+  .hands-transport [data-testid='sim-close'] { margin-left: auto; }
+  .start-position { padding: 0.7rem 0.8rem; }
+  .start-position h2 { font-size: var(--text-md); }
+}
+/* tablet landscape: the card goes into the side panel */
+@media (min-width: 721px) and (max-width: 1180px) and (min-height: 501px) and (orientation: landscape) {
+  .practice > .start-position { grid-column: 2; grid-row: 5; }
+}
+/* the keys stick to the bottom of a phone: with hands they are taller, the music cursor keeps clear of them */
+@media (max-width: 720px) and (orientation: portrait) {
+  .practice:has(.keyboard-stage.with-hands) .score-view { --score-follow-bottom: 300; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .practice:has(.keyboard-stage.with-hands) .score-view { --score-follow-bottom: 140; }
+  .hands-bar { margin-bottom: 0.15rem; }
+}

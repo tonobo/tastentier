@@ -15,17 +15,18 @@ import { teacherMsg } from '../../src/web/pages/Teacher.i18n';
 import { todayMsg } from '../../src/web/pages/Today.i18n';
 import { shellMsg } from '../../src/web/shell.i18n';
 import { mascotMoveMsg, mascotSpeechMsg, mascotUiMsg } from '../../src/web/mascot/mascot.i18n';
+import { handsMsg } from '../../src/web/components/Hands.i18n';
 
 const BUNDLES: Record<string, Bundle<Messages>> = {
   shellMsg, authMsg, accountMsg, pathMsg, piecesMsg, progressMsg, settingsMsg, teacherMsg, todayMsg, bitsMsg, figureMsg, gateMsg, keyboardMsg, mascotMsg, skillMsg,
-  mascotSpeechMsg, mascotUiMsg, mascotMoveMsg,
+  mascotSpeechMsg, mascotUiMsg, mascotMoveMsg, handsMsg,
 };
 
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 /** Kinds of markup in a message (a translation may use a tag more often, but not a different one). */
 const tags = (s: string) => [...new Set(parseRich(s).flatMap((p) => (typeof p === 'string' ? [] : [p.tag])))].sort();
 /** Texts that are rightly the same in both languages. */
-const SAME = new Set(['dayTip', 'dayTitle', 'start', 'instrument', 'filter', 'colNote', 'clefBass', 'milestonesCount', 'directiveDrill', 'calProgress', 'panelTitle']);
+const SAME = new Set(['dayTip', 'dayTitle', 'start', 'instrument', 'filter', 'colNote', 'clefBass', 'milestonesCount', 'directiveDrill', 'calProgress', 'panelTitle', 'simPause']);
 
 describe.each(Object.entries(BUNDLES))('bundle %s', (_name, bundle) => {
   const de = bundle.de as Record<string, Msg>;

@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
 import { addDays, isDay } from '../shared/dates.js';
+import { HAND_TONES } from '../shared/handTones.js';
 import { DEFAULT_LANG, type Lang } from '../shared/i18n/core.js';
 import { ScoreParseError } from '../shared/parser.js';
 import type { AuthUser } from './auth.js';
@@ -169,6 +170,8 @@ const settingsSchema = z
     pedalMode: z.enum(['auto', 'on', 'off']),
     mascotMotion: z.enum(['full', 'reduced', 'off']),
     welcomeDone: z.boolean(),
+    showHands: z.boolean(),
+    handTone: z.enum(HAND_TONES),
   })
   .partial()
   .strict();

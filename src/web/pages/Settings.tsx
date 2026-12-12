@@ -14,6 +14,7 @@ import { rich } from '../lib/rich';
 import { useApp } from '../state';
 import { AccountSection } from './Account';
 import { MascotMotionSetting } from '../mascot/MascotSetting';
+import { HandToneSetting } from '../components/HandToneSetting';
 import { settingsMsg } from './Settings.i18n';
 
 const CAL_CLICKS = 16;
@@ -419,6 +420,8 @@ export function SettingsPage() {
           <Segmented label={t('noteNames')} testId="naming" value={s.naming} onChange={(v) => void saveSettings({ naming: v })} options={[{ value: 'de', label: t('namingDe') }, { value: 'en', label: t('namingEn') }]} />
           <p className="muted small">{rich(t('namingNote'))}</p>
         </div>
+        <label className="small check-row"><input type="checkbox" checked={s.showHands ?? true} onChange={(e) => void saveSettings({ showHands: e.target.checked })} data-testid="show-hands" /> {t('showHands')}</label>
+        {(s.showHands ?? true) && <HandToneSetting />}
         <MascotMotionSetting />
       </section>
 

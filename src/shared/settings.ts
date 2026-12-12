@@ -1,4 +1,5 @@
 import type { Lang } from './i18n/core.js';
+import type { HandTone } from './handTones.js';
 import type { NoteNaming } from './music.js';
 
 export interface Settings {
@@ -42,12 +43,17 @@ export interface Settings {
   mascotMotion: 'full' | 'reduced' | 'off';
   /** the first-run welcome on the start page was finished or put aside */
   welcomeDone: boolean;
+  /** learn mode and the simulation draw the hands on the on-screen keyboard (finger on key, moves, start position) */
+  showHands: boolean;
+  /** skin tone of the drawn hands (shared/handTones.ts) */
+  handTone: HandTone;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   language: null, naming: 'de', dailyMinutes: 20, weeklyGoal: 5, latencyMs: 0, calibratedAt: null, output: 'audio', midiOutChannel: 1,
   metronomeVolume: 0.7, bossId: null, autoWeekly: true, autoReview: true, goals: '', name: '',
   instrumentLow: 21, instrumentHigh: 108, velocityMode: 'auto', velocityDetected: null, pedalMode: 'auto', mascotMotion: 'full', welcomeDone: false,
+  showHands: true, handTone: 'tone3',
 };
 
 export function mergeSettings(stored: unknown): Settings {
