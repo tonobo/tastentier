@@ -324,3 +324,7 @@
   .page.teacher .chat .messages .empty { margin: 0.3rem auto; }
   .page.teacher .quick-actions .quick-help { display: none; }
 }
+/* a short notebook screen: the keyboard tip under the composer gives its room to the messages */
+@media (min-width: 1181px) and (min-height: 501px) and (max-height: 800px) {
+  .page.teacher .chat-foot > span { display: none; }
+}
