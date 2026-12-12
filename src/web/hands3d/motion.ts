@@ -191,6 +191,8 @@ interface Press {
   off: number;
   /** the onset was known in advance: the finger rises a little before it and starts down just before the onset */
   rise: boolean;
+  /** a planned press that was called off at this time while the finger was already rising */
+  dropped?: number;
 }
 
 export interface MoveSpec {
@@ -316,6 +318,17 @@ export class HandTrack {
     this.target = this.segs.length ? this.segs[this.segs.length - 1].to : this.baseGrip;
   }
 
+  /** Stop a planned passage at `t`: no move and no key that has not begun, the held keys are let go. */
+  cut(t: number): void {
+    this.cancelAfter(t);
+    // a finger already rising for a key that will not come sinks back
+    this.presses = this.presses.filter((p) => p.on < t || (p.rise && p.on - t < RULES.riseTime));
+    for (const p of this.presses) if (p.on >= t) p.dropped = t;
+    this.busy = Math.max(t, ...this.segs.map((g) => g.t1));
+    this.release(t);
+    for (const p of this.presses) if (Number.isFinite(p.off)) this.busy = Math.max(this.busy, p.dropped !== undefined ? p.dropped + 0.12 : p.off + RULES.pressUp);
+  }
+
   /** the first time nothing moves any more (moves done, keys released) */
   busyUntil(): number {
     return this.busy;
@@ -381,6 +394,11 @@ export class HandTrack {
       const p = ps[i];
       if (ps.length > 32 && p.on < t - this.longest - 1) break;
       const tip = tips[p.finger - 1];
+      if (p.dropped !== undefined) {
+        const was = p.on - p.dropped;
+        tip.y += RULES.rise * Math.sin(Math.PI * (1 - was / RULES.riseTime)) * clamp01((0.25 - pose.lift) / 0.1) * (1 - ease(clamp01((t - p.dropped) / 0.12)));
+        continue;
+      }
       const pre = p.on - t;
       // approach: the finger rises a little before a known onset (faded out while the hand itself is lifted)
       if (p.rise && pre > 0 && pre < RULES.riseTime) tip.y += RULES.rise * Math.sin(Math.PI * (1 - pre / RULES.riseTime)) * clamp01((0.25 - pose.lift) / 0.1);
@@ -485,10 +503,21 @@ export interface Timeline {
   duration: number;
 }
 
-/** The passage played through at `tempo` (quarter notes per minute), starting after `lead` seconds. */
-export function buildTimeline(ctx: HandsContext, tempo: number, lead = 0.8, tail = 1.2): Timeline {
+export interface TimelineOptions {
+  /** s: when the beat `originBeat` is (default 0.8: a moment to look at the start position) */
+  lead?: number;
+  /** s: how long the timeline goes on after the last sound */
+  tail?: number;
+  /** the beat that lies at `lead` (default: the first onset of the passage) */
+  originBeat?: number;
+}
+
+/** The passage played through at `tempo` (quarter notes per minute). */
+export function buildTimeline(ctx: HandsContext, tempo: number, opts: TimelineOptions = {}): Timeline {
+  const lead = opts.lead ?? 0.8;
+  const tail = opts.tail ?? 1.2;
   const spb = 60 / Math.max(1, tempo);
-  const origin = ctx.events[0]?.start ?? 0;
+  const origin = opts.originBeat ?? ctx.events[0]?.start ?? 0;
   const at = (beat: number) => lead + (beat - origin) * spb;
   const onsets = ctx.events.map((e) => at(e.start));
   const tracks: Partial<Record<Hand, HandTrack>> = {};
@@ -684,6 +713,17 @@ export class LiveHands {
       track.prune(now);
     }
     this.lastIndex = i;
+  }
+
+  /** After a play-through (or in the middle of it): the hands go on from where they are, back to the start. */
+  resumeFrom(tl: Timeline, now: number): void {
+    for (const h of this.hands) {
+      const track = tl.tracks[h];
+      if (!track) continue;
+      track.cut(now);
+      this.tracks[h] = track;
+    }
+    this.toStart(now);
   }
 
   /** the grip each hand is in or on its way to, and the fingers that play next (for tests and the debug hook) */

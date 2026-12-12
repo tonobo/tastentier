@@ -226,6 +226,36 @@ describe('3D hands in "Show me"', () => {
   });
 });
 
+describe('3D hands with "Listen"', () => {
+  it('plays the passage along at the tempo and returns to the start position', async () => {
+    const page = nb.page;
+    await openPiece(page, 'u1-weisse-tasten');
+    if ((await page.getByTestId('demo').count()) === 0) await page.getByTestId('controls-more').click().catch(() => {});
+    await page.getByTestId('demo').click();
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'demo');
+    await stageAttr(page, 'play', (v) => v === 'true');
+    const seen = new Set<string>();
+    let shifted = false;
+    for (let i = 0; i < 1200 && !(shifted && seen.size >= 3) && (await page.getByTestId('practice').getAttribute('data-phase')) === 'demo'; i++) {
+      const a = await attr(page, 'active-R');
+      if (a) seen.add(a);
+      if ((await attr(page, 'keys-R')) === '65,67,69,71,72') shifted = true;
+      await sleep(40);
+    }
+    // fingers went down one after the other, and the hand went to the F position on the way
+    expect(seen.size).toBeGreaterThanOrEqual(3);
+    expect(shifted).toBe(true);
+    // stopped in the middle: the hand travels back from where it is
+    await page.getByTestId('stop').click();
+    await waitAttr(page, 'practice', 'data-phase', (v) => v === 'idle');
+    await stageAttr(page, 'play', (v) => v === 'false');
+    await stageAttr(page, 'keys-R', (v) => v === '60,62,64,65,67');
+    await atRest(page);
+    expect(await attr(page, 'anchor-R')).toBe('0.00');
+    expect(await attr(page, 'active-R')).toBe('');
+  });
+});
+
 describe('a new piece', () => {
   it('needs nothing but its notes: no finger numbers, both hands, black keys, a chord – every grip comes from the rules', async () => {
     const page = nb.page;

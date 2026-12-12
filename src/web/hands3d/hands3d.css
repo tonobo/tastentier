@@ -10,6 +10,10 @@
   position: absolute; top: 0.45rem; left: 0.5rem; z-index: 2; border-color: rgba(255, 255, 255, 0.22); background: rgba(22, 24, 28, 0.72); color: #f1efe8;
 }
 .hands3d.open .hands3d-fold:hover { border-color: rgba(255, 255, 255, 0.6); }
+/* open: only the small arrow lies on the picture (the label would cover keys on a phone) */
+.hands3d.open .hands3d-fold .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hands3d.open .hands3d-fold { padding: 0.2rem 0.5rem; }
+.hands3d.open .hands3d-fold .chev { font-size: 0.85rem; opacity: 1; }
 /* the height never pushes the music off a notebook screen: a share of the viewport, capped */
 .hands3d-stage { height: clamp(150px, 27vh, 270px); border-radius: 12px; overflow: hidden; background: #16181c; }
 .hands3d-stage canvas { display: block; width: 100%; height: 100%; }

@@ -461,3 +461,32 @@ describe('live: learn mode and the demonstration', () => {
     expect(live.sample(12).hands[0].active).toEqual([]);
   });
 });
+
+describe('play-through at a tempo ("Listen")', () => {
+  it('starts at the given clock time and beat, and stopped anywhere the hands go on to the start without a jump', () => {
+    for (const id of ['u1-weisse-tasten', 'u11-c-dur-2-oktaven', 'u1-c-finden']) {
+      const ctx = ctxOf(getScore(id)!);
+      const spb = 0.8;
+      for (const stopAt of [100.2, 100.71, 101.37, 102.05, 103.61, 104.9, 107.33]) {
+        const tl = buildTimeline(ctx, 60 / spb, { lead: 100, originBeat: 0, tail: 0.4 });
+        expect(tl.onsets[0]).toBeCloseTo(100 + ctx.events[0].start * spb);
+        const live = new LiveHands(ctx);
+        let resumed = false;
+        const at = (t: number): HandsFrame => {
+          if (t >= stopAt && !resumed) {
+            resumed = true;
+            live.resumeFrom(tl, t);
+          }
+          return resumed ? live.sample(t) : sampleTimeline(tl, ctx, t);
+        };
+        expect(sweep(at, 99, stopAt + 4), `${id} stopped at ${stopAt}`).toEqual([]);
+        const end = live.sample(stopAt + 6);
+        expect(end.moving).toBe(false);
+        for (const h of end.hands) {
+          expect(h.active).toEqual([]);
+          expect(h.keys).toEqual(new LiveHands(ctx).state().find((x) => x.hand === h.hand)!.keys);
+        }
+      }
+    }
+  });
+});

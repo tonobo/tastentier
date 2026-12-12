@@ -549,6 +549,17 @@ describe.skipIf(!hasDb)('HTTP API against PostgreSQL', () => {
     expect((await call('PUT', '/api/settings', u.headers, { showHands: 'no' })).status).toBe(400);
   });
 
+  it('stores "3D hands" (default on) without touching the other settings', async () => {
+    const u = newUser();
+    const before = (await call('GET', '/api/state', u.headers)).body.settings;
+    expect(before.hands3d).toBe(true);
+    const saved = await call('PUT', '/api/settings', u.headers, { hands3d: false });
+    expect(saved.status).toBe(200);
+    expect(saved.body.settings).toEqual({ ...before, hands3d: false });
+    expect((await call('GET', '/api/state', u.headers)).body.settings.hands3d).toBe(false);
+    expect((await call('PUT', '/api/settings', u.headers, { hands3d: 'yes' })).status).toBe(400);
+  });
+
   it('stores the skin tone of the hands (default medium) and rejects unknown tones', async () => {
     const u = newUser();
     expect((await call('GET', '/api/state', u.headers)).body.settings.handTone).toBe('tone3');

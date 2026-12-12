@@ -562,11 +562,14 @@ function Practice({ score }: { score: Score }) {
   }, [score, sel, from, to, beatMs, bpm, tempoPct, metronome, settings.latencyMs, settings.pedalMode, isFull, submit, toast, t]);
 
   // ------------------------------------------------------------ demo and replay
+  const [demoClock, setDemoClock] = useState<{ startPerf: number; beatMs: number; origin: number } | null>(null);
   const playback = useCallback(
     (kind: 'demo' | 'replay', events: { t: number; on: boolean; pitch: number; vel: number }[], pbBeatMs: number, origin: number, end: number, lead = 0) => {
       resumeAudio();
       const scheduler = new Scheduler();
       const startPerf = performance.now() + 250 + lead;
+      // the 3D hands play along with "Listen" (not with the replay of a recording: that is not the written music)
+      if (kind === 'demo') setDemoClock({ startPerf, beatMs: pbBeatMs, origin });
       for (const ev of events) {
         scheduler.add(startPerf + ev.t, (when) => (ev.on ? out.noteOn(ev.pitch, ev.vel, when) : out.noteOff(ev.pitch, when)));
       }
@@ -586,6 +589,7 @@ function Practice({ score }: { score: Score }) {
         out.allOff();
         runRef.current = null;
         setPhase('idle');
+        setDemoClock(null);
         viewRef.current?.setCursor(null);
       };
       runRef.current = { stop };
@@ -695,7 +699,7 @@ function Practice({ score }: { score: Score }) {
   const noRoomFor3d = useMedia(SHORT_LANDSCAPE_QUERY);
   const [hands3dOpen, setHands3dOpen] = useHands3dOpen();
   const [hands3dFailed, setHands3dFailed] = useState(false);
-  const hands3dPanel = handsOn && (settings.hands3d ?? true) && !noRoomFor3d && !hands3dFailed && (mode === 'learn' || !!sim.state) && handsCtx.hands.length > 0 && webglAvailable();
+  const hands3dPanel = handsOn && (settings.hands3d ?? true) && !noRoomFor3d && !hands3dFailed && (mode === 'learn' || !!sim.state || phase === 'demo') && handsCtx.hands.length > 0 && webglAvailable();
   const hands3d = hands3dPanel && hands3dOpen;
   const learn3d = useMemo(() => ({ index: learnPos.index, running: phase === 'running' && mode === 'learn' }), [learnPos.index, phase, mode]);
   // wide screens: the panel stands on its own above the keyboard and stays in view during a run (hands3d.css);
@@ -704,7 +708,7 @@ function Practice({ score }: { score: Score }) {
   const hands3dView = hands3dPanel && (
     <Hands3DPanel
       open={hands3dOpen} onOpen={setHands3dOpen} ctx={handsCtx} learn={learn3d} sim={sim.state}
-      beatSeconds={60 / ((score.tempo * (sim.state?.speed ?? 100)) / 100)} tone={settings.handTone ?? 'tone3'}
+      beatSeconds={60 / ((score.tempo * (sim.state?.speed ?? 100)) / 100)} play={demoClock} tone={settings.handTone ?? 'tone3'}
       middleC={naming === 'de' ? 'c¹' : 'C4'} onFail={() => setHands3dFailed(true)}
     />
   );

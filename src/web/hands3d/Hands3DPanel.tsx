@@ -59,7 +59,7 @@ export function Hands3DPanel({ open, onOpen, ...props }: Hands3DProps & { open: 
     <section className={`hands3d${open ? ' open' : ''}`} data-testid="hands3d" data-open={String(open)} data-loaded={String(loaded)} aria-label={t('view3d')} {...(open ? { 'data-launcher-avoid': '' } : {})}>
       <button type="button" className="hands3d-fold" onClick={() => onOpen(!open)} aria-expanded={open} title={t(open ? 'view3dHide' : 'view3dShow')} data-testid="hands3d-fold">
         <span className="chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
-        <span>{t('view3d')}</span>
+        <span className="label">{t('view3d')}</span>
       </button>
       {open && (
         <Suspense fallback={<div className="hands3d-stage loading" data-testid="hands3d-loading" />}>

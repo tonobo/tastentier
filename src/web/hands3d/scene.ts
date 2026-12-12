@@ -352,7 +352,7 @@ class HandRig {
     const colours = handToneColours(tone);
     const glove = !colours;
     const c = new Color(colours ? colours.skin : HAND_COLOURS[this.hand]);
-    if (glove) c.lerp(new Color(0xffffff), 0.68);
+    if (glove) c.lerp(new Color(0xffffff), 0.58);
     const hsl = { h: 0, s: 0, l: 0 };
     c.getHSL(hsl);
     const dark = Math.max(0, Math.min(1, (0.62 - hsl.l) / 0.4)); // 0 for light tones … 1 for the darkest

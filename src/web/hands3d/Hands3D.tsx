@@ -11,7 +11,7 @@ import type { Hand } from '../../shared/score';
 import { frameAt, type HandsContext } from '../lib/handViews';
 import type { TransportState } from '../lib/handsTransport';
 import { bus } from '../midi/bus';
-import { focusOf, LiveHands, passageFocus, type Focus } from './motion';
+import { buildTimeline, focusOf, LiveHands, passageFocus, sampleTimeline, type Focus, type Timeline } from './motion';
 import { HandScene } from './scene';
 
 export interface Hands3DProps {
@@ -22,6 +22,11 @@ export interface Hands3DProps {
   sim: TransportState | null;
   /** seconds per beat at the demonstration's speed */
   beatSeconds: number;
+  /**
+   * "Listen" plays the passage at a tempo: the hands play along. `startPerf`: performance.now() of the beat
+   * `origin`, `beatMs`: length of a beat. null: nothing is played.
+   */
+  play: { startPerf: number; beatMs: number; origin: number } | null;
   tone: HandTone;
   /** label of the middle C marker ("c¹" / "C4") */
   middleC: string;
@@ -35,6 +40,8 @@ const nowSeconds = () => performance.now() / 1000;
 /** the scene, the motion and the frame loop of one mounted panel */
 class Engine {
   private live: LiveHands;
+  /** the passage at a tempo while "Listen" plays (times are performance seconds) */
+  private timeline: Timeline | null = null;
   private ctx: HandsContext;
   private raf = 0;
   private last = 0;
@@ -111,13 +118,30 @@ class Engine {
     if (ctx === this.ctx) return;
     this.ctx = ctx;
     this.live = new LiveHands(ctx);
+    this.timeline = null;
     this.still = passageFocus(ctx);
     this.snap = true;
     this.invalidate();
   }
 
+  /** "Listen" started or ended: the hands play the passage at its tempo, then return to the start position */
+  setPlay(play: Hands3DProps['play']): void {
+    if (play) {
+      this.timeline = buildTimeline(this.ctx, 60_000 / play.beatMs, { lead: play.startPerf / 1000, originBeat: play.origin, tail: 0.4 });
+      this.marks.clear();
+    } else if (this.timeline) {
+      this.live = new LiveHands(this.ctx);
+      this.live.resumeFrom(this.timeline, nowSeconds());
+      this.timeline = null;
+    } else return;
+    this.set('data-play', String(!!this.timeline));
+    this.set('data-moving', 'true');
+    this.invalidate();
+  }
+
   /** what the page shows now: the demonstration if there is one, otherwise learn mode */
   follow(learn: { index: number; running: boolean }, sim: TransportState | null, beatSeconds: number): void {
+    if (this.timeline) return;
     const now = nowSeconds();
     if (sim) this.live.sim(now, sim, beatSeconds);
     else this.live.learn(now, learn.index, learn.running);
@@ -160,7 +184,14 @@ class Engine {
     const now = nowSeconds();
     const dt = this.last ? Math.min(0.1, now - this.last) : 1 / 60;
     this.last = now;
-    const f = this.live.sample(now);
+    const f = this.timeline ? sampleTimeline(this.timeline, this.ctx, now) : this.live.sample(now);
+    if (this.timeline) {
+      for (const h of f.hands) {
+        this.set(`data-keys-${h.hand}`, h.keys.join(','));
+        this.set(`data-cue-${h.hand}`, h.cue.join(','));
+        this.set(`data-crossing-${h.hand}`, h.crossing ?? '');
+      }
+    }
 
     let keysMoving = false;
     const keys = new Map<number, number>();
@@ -216,7 +247,7 @@ class Engine {
   }
 }
 
-export default function Hands3D({ ctx, learn, sim, beatSeconds, tone, middleC, onFail }: Hands3DProps) {
+export default function Hands3D({ ctx, learn, sim, beatSeconds, play, tone, middleC, onFail }: Hands3DProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engine = useRef<Engine | null>(null);
@@ -253,8 +284,9 @@ export default function Hands3D({ ctx, learn, sim, beatSeconds, tone, middleC, o
     const eng = engine.current;
     if (!eng) return;
     eng.setContext(ctx);
+    eng.setPlay(play);
     eng.follow(learn, sim, beatSeconds);
-  }, [ctx, learn.index, learn.running, sim, beatSeconds, middleC]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ctx, learn.index, learn.running, sim, beatSeconds, play, middleC]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div ref={hostRef} className="hands3d-stage" data-testid="hands3d-stage" data-hands={hostHands(ctx)}>
