@@ -239,7 +239,7 @@ export function TodayPage() {
               {plan ? <>{t('planMinutes', { n: totalMin })} · {t(plan.source === 'teacher' ? 'planByTeacher' : 'planAuto')}</> : t('planLoading')}
             </p>
           </div>
-          {next && <Link className={`btn${showWelcome ? '' : ' primary'}`} to={linkFor(next)} data-testid="continue">{t(doneCount ? 'continuePractice' : 'letsGo')}</Link>}
+          {next && <Link className={`btn${showWelcome ? '' : ' primary'}`} to={linkFor(next)} data-testid="continue" data-piano-main={showWelcome ? undefined : ''}>{t(doneCount ? 'continuePractice' : 'letsGo')}</Link>}
         </div>
         {plan?.message && <p className="plan-message">{plan.message}</p>}
         {plan?.notes && plan.notes.length > 0 && (

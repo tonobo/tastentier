@@ -13,6 +13,8 @@ import { GateCard, LockedStages, useTrainerGate } from '../components/TrainerGat
 import { useCoach } from '../lib/coach';
 import { useWakeLock } from '../practiceFocus';
 import { bus } from '../midi/bus';
+import { useMidi } from '../midi/provider';
+import { useAnyKeyNext } from '../pianoNav/registry';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
 import { mascotDrillResult } from '../mascot/hooks';
@@ -167,6 +169,10 @@ export function IntervalTrainer() {
     }
     ask();
   };
+  // a key on the instrument goes on just like the button (piano navigation; off with the setting)
+  const midi = useMidi();
+  const anyKey = step === 'done' && midi.activeInputs.length > 0 && (state.settings.pianoNav ?? true);
+  useAnyKeyNext(step === 'done', () => void next());
 
   const scoreTitle = t('scoreTitle');
   const mini = useMemo(() => (q ? questionScore(q, scoreTitle) : null), [q, scoreTitle]);
@@ -244,7 +250,12 @@ export function IntervalTrainer() {
               {step === 'play' && t(q.melodic ? 'playMelodic' : 'playTogether')}
               {step === 'done' && t('answerDone', { answer: label(answer!), explain })}
             </p>
-            {step === 'done' && <button type="button" className="btn primary" onClick={() => void next()} autoFocus data-testid="intervals-next">{tt(tally.total >= ROUND ? 'summary' : 'next')}</button>}
+            {step === 'done' && (
+              <div className="next-row">
+                <button type="button" className="btn primary" onClick={() => void next()} autoFocus data-testid="intervals-next">{tt(tally.total >= ROUND ? 'summary' : 'next')}</button>
+                {anyKey && <span className="small muted" data-testid="any-key-next">{tt('anyKeyNext')}</span>}
+              </div>
+            )}
           </section>
           <p className="small muted">{tt('firstTryTally', { correct: tally.correct, total: tally.total })}</p>
         </>

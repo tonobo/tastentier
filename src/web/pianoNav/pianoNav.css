@@ -1,0 +1,45 @@
+/* Piano navigation overlay: a card at the bottom while the command mode is open (no backdrop, the page stays usable). */
+.piano-nav {
+  position: fixed; left: 50%; translate: -50% 0; bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 55;
+  width: min(40rem, calc(100vw - 2rem)); padding: 0.75rem 1rem 0.6rem;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-top: 4px solid var(--accent);
+  border-radius: var(--radius); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18); animation: rise 0.18s ease-out;
+}
+.piano-nav-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.piano-nav-head span { white-space: nowrap; }
+.piano-nav-bar { height: 3px; margin: 0.45rem 0 0.6rem; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.piano-nav-bar i { display: block; height: 100%; background: var(--accent); transition: width 0.25s linear; }
+.piano-nav-body { display: flex; gap: 1rem; align-items: flex-start; }
+.piano-nav-keys { flex: none; width: 9.5rem; height: auto; }
+.piano-nav-keys .w { fill: var(--key-white); stroke: var(--border); }
+.piano-nav-keys .w.main { fill: var(--accent); }
+.piano-nav-keys .w.nav { fill: var(--accent-soft); }
+.piano-nav-keys .b { fill: var(--key-black); }
+.piano-nav-keys .b.move { fill: var(--accent); stroke: var(--accent-strong); stroke-width: 1.5; }
+.piano-nav-keys .wl { font: 600 13px var(--font); fill: var(--ink-3); }
+.piano-nav-keys .wl.on { fill: var(--ink); }
+.piano-nav-keys .w.main + .wl { fill: var(--accent-ink); }
+.piano-nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 1rem; flex: 1; min-width: 0; }
+.piano-nav-row { display: flex; align-items: center; gap: 0.5rem; font-size: var(--text-sm); min-width: 0; }
+.piano-nav-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.piano-nav-row.main { grid-column: 1 / -1; font-weight: 600; }
+.piano-nav-row.wide { grid-column: 1 / -1; }
+.piano-nav-row.none { grid-column: 1 / -1; color: var(--ink-3); font-style: italic; }
+.piano-nav-row kbd {
+  flex: none; min-width: 2.2rem; padding: 0.1rem 0.35rem; text-align: center; font: 600 0.85rem var(--font);
+  background: var(--key-white); color: var(--ink); border: 1px solid var(--border); border-bottom-width: 3px; border-radius: 5px;
+}
+.piano-nav-row kbd.black { background: var(--key-black); color: #f1f1f1; border-color: #000; }
+.piano-nav-row.main kbd { background: var(--accent); color: var(--accent-ink); border-color: var(--accent-strong); }
+.piano-nav[data-menu='go'] .piano-nav-list { grid-auto-flow: column; grid-template-rows: repeat(4, auto); }
+.piano-nav-foot { margin: 0.55rem 0 0; }
+.piano-focus { outline: 3px solid var(--accent) !important; outline-offset: 2px; box-shadow: var(--focus-ring); }
+
+@media (max-width: 640px) {
+  .piano-nav { bottom: calc(var(--tabbar-h, 0px) + 0.5rem); width: calc(100vw - 1rem); padding: 0.6rem 0.75rem 0.5rem; }
+  .piano-nav-body { flex-direction: column; align-items: stretch; gap: 0.6rem; }
+  .piano-nav-keys { width: 8rem; align-self: center; }
+  .piano-nav-list { grid-template-columns: 1fr; }
+  .piano-nav[data-menu='go'] .piano-nav-list { grid-template-columns: 1fr 1fr; }
+  .piano-nav-row.wide { grid-column: auto; }
+}

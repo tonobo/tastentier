@@ -11,6 +11,8 @@ import { GateCard, LockedStages, useTrainerGate } from '../components/TrainerGat
 import { useCoach } from '../lib/coach';
 import { useWakeLock } from '../practiceFocus';
 import { bus } from '../midi/bus';
+import { useMidi } from '../midi/provider';
+import { useAnyKeyNext } from '../pianoNav/registry';
 import { localized } from '../../shared/curriculum';
 import { useLang, useT } from '../i18n';
 import { useApp } from '../state';
@@ -166,6 +168,10 @@ export function EarTrainer() {
     }
     ask();
   };
+  // a key on the instrument goes on just like the button (piano navigation; off with the setting)
+  const midi = useMidi();
+  const anyKey = step === 'done' && midi.activeInputs.length > 0 && (state.settings.pianoNav ?? true);
+  useAnyKeyNext(step === 'done', () => void next());
 
   const stages = drillStages('gehoer');
   const locked = gate.unlocked.size === 0;
@@ -220,7 +226,12 @@ export function EarTrainer() {
               {step === 'done' && melody && t(run.current.flawless ? 'doneFirstTry' : 'doneEventually', { notes: melody.notes.map((p) => noteName(p, naming)).join(' – ') })}
               {step === 'done' && triad && t(triad.quality === 'dur' ? 'doneMajor' : 'doneMinor', { notes: triad.notes.map((p) => noteName(p, naming)).join(' – ') })}
             </p>
-            {step === 'done' && <button type="button" className="btn primary" onClick={() => void next()} autoFocus data-testid="ear-next">{tt(tally.total >= ROUND ? 'summary' : 'next')}</button>}
+            {step === 'done' && (
+              <div className="next-row">
+                <button type="button" className="btn primary" onClick={() => void next()} autoFocus data-testid="ear-next">{tt(tally.total >= ROUND ? 'summary' : 'next')}</button>
+                {anyKey && <span className="small muted" data-testid="any-key-next">{tt('anyKeyNext')}</span>}
+              </div>
+            )}
           </section>
           <p className="small muted">{tt('firstTryTally', { correct: tally.correct, total: tally.total })}</p>
         </>

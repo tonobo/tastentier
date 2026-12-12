@@ -16,6 +16,8 @@ import { AccountSection } from './Account';
 import { MascotMotionSetting } from '../mascot/MascotSetting';
 import { HandToneSetting } from '../components/HandToneSetting';
 import { settingsMsg } from './Settings.i18n';
+import { leaderKeys } from '../pianoNav/machine';
+import { usePianoNavLock } from '../pianoNav/registry';
 
 const CAL_CLICKS = 16;
 const CAL_LEAD = 4;
@@ -157,6 +159,8 @@ function InstrumentProfile() {
   const range = instrumentRange(s);
   const preset = KEYBOARD_SIZES.find((k) => k.low === range.low && k.high === range.high);
   const [learn, setLearn] = useState<null | { low: number | null }>(null);
+  // the range is learned from the lowest key: piano navigation must not take it
+  usePianoNavLock(!!learn);
 
   // learn the range: first key = lowest, second key = highest (in either order)
   useEffect(() => {
@@ -326,6 +330,10 @@ export function SettingsPage() {
           </div>
         )}
         <InputMonitor />
+        <label className="small check-row" data-testid="piano-nav-setting">
+          <input type="checkbox" checked={s.pianoNav ?? true} onChange={(e) => void saveSettings({ pianoNav: e.target.checked })} data-testid="piano-nav-toggle" />{' '}
+          {t('pianoNav', { leader: leaderKeys(inst.low, inst.high, null).keys.map((p) => noteName(p, s.naming)).join(' + ') })}
+        </label>
         <Keyboard from={kbFrom} to={kbTo} naming={s.naming} autoHide={false} />
         <details className="inline-help">
           <summary>{t('screenKeyboardTitle')}</summary>

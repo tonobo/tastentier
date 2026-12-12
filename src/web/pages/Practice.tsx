@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeMascot } from '../mascot/hooks';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { practiceContext, usePublishPageContext, wrongPerBar, type PracticeResultSummary } from '../teacher/pageContext';
 import { getCurriculumScore, lessonForScore, localized, scoreKindLabel } from '../../shared/curriculum';
 import { scoreAttempt } from '../../shared/engine/attempt';
@@ -36,6 +36,7 @@ import { deriveHandPlan } from '../../shared/engine/handPositions';
 import { handsContext, HandsBar, lineAt, simViews, StartPositionCard, useHandsSim, useLearnHands } from './practiceHands';
 import { handsMsg } from '../components/Hands.i18n';
 import { Hands3DPanel, useHands3dOpen, webglAvailable } from '../hands3d/Hands3DPanel';
+import { usePianoActions, usePianoNavLock, usePianoRange } from '../pianoNav/registry';
 
 type Mode = 'learn' | 'play';
 
@@ -817,6 +818,16 @@ function Practice({ score }: { score: Score }) {
     : a.kind === 'slower' ? t('actSlower', { pct: a.tempo })
     : a.kind === 'noNames' ? t('actNoNames')
     : t('actWhole');
+  // piano navigation: C = the first result button, or Start; nothing while a run, "Listen" or "Show me" is going on
+  const navigate = useNavigate();
+  usePianoNavLock(phase !== 'idle');
+  usePianoRange(scorePitches);
+  const firstAction = result && phase === 'idle' ? actions[0] : undefined;
+  usePianoActions({
+    main: phase !== 'idle' ? null
+      : firstAction ? { label: actionLabel(firstAction), run: () => (firstAction.kind === 'plan' ? navigate('/') : runAction(firstAction)) }
+      : { label: t(mode === 'learn' ? 'startLearn' : 'startPlay'), run: start },
+  });
   const resultButtons = result && phase === 'idle' && (
     <div className="result-actions" data-testid="result-actions">
       {actions.map((a, i) =>

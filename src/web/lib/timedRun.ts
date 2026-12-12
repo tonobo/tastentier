@@ -4,6 +4,7 @@
 import type { RawEvent } from '../../shared/midi';
 import { out, resumeAudio, Scheduler } from '../audio/output';
 import { bus } from '../midi/bus';
+import { lockPianoNav } from '../pianoNav/registry';
 
 export interface TimedRunOptions {
   /** ms between clicks */
@@ -48,6 +49,8 @@ export function startTimedRun(o: TimedRunOptions): TimedRun {
   }
   let done = false;
   let started = false;
+  // every key is recorded (taps on any key): no piano navigation while the run goes on
+  const unlock = lockPianoNav();
   let raf = 0;
   const off = bus.subscribe((e) => {
     const t = Math.round((e.t - startPerf - o.latencyMs) * 10) / 10;
@@ -58,6 +61,7 @@ export function startTimedRun(o: TimedRunOptions): TimedRun {
     if (done) return;
     done = true;
     off();
+    unlock();
     cancelAnimationFrame(raf);
     window.clearTimeout(timer);
     scheduler.stop();

@@ -9,9 +9,15 @@ export type InputEvent =
   | { type: 'cc'; cc: number; value: number; t: number; source: InputSource };
 
 type Listener = (e: InputEvent) => void;
+/**
+ * Runs before everything else for every event. Returns true when it takes the event: then `held`, the stats and the
+ * listeners never see it, unless the interceptor hands it on later with `deliver()` (piano navigation, src/web/pianoNav).
+ */
+export type Interceptor = (e: InputEvent) => boolean;
 
 class InputBus {
   private listeners = new Set<Listener>();
+  private interceptor: Interceptor | null = null;
   /** keys currently held (any source) */
   readonly held = new Map<number, InputSource>();
   sustain = false;
@@ -25,7 +31,30 @@ class InputBus {
     return () => this.listeners.delete(fn);
   }
 
+  /** At most one interceptor; returns the function that removes it again. */
+  intercept(fn: Interceptor): () => void {
+    this.interceptor = fn;
+    return () => {
+      if (this.interceptor === fn) this.interceptor = null;
+    };
+  }
+
   emit(e: InputEvent): void {
+    const claim = this.interceptor;
+    if (claim) {
+      let taken = false;
+      try {
+        taken = claim(e);
+      } catch (err) {
+        console.error('input interceptor failed', err);
+      }
+      if (taken) return;
+    }
+    this.deliver(e);
+  }
+
+  /** Hand an event to `held` and the listeners without asking the interceptor (also for events it held back). */
+  deliver(e: InputEvent): void {
     if (e.type === 'on') {
       this.held.set(e.pitch, e.source);
       this.stats.notes++;

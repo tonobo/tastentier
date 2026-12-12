@@ -10,6 +10,7 @@ import { NotationDemoPage } from './pages/NotationDemo';
 import { MascotGalleryPage } from './pages/MascotGallery';
 import { WidgetGalleryPage } from './teacher/widgets/WidgetGallery';
 import { MascotCompanion } from './mascot/MascotCompanion';
+import { PianoNav } from './pianoNav/PianoNav';
 import { ChatDock } from './teacher/ChatPanel';
 import { TeacherChatProvider } from './teacher/TeacherChatProvider';
 import { LessonPage, PathPage } from './pages/Path';
@@ -145,6 +146,8 @@ function Shell() {
           </ErrorBoundary>
         </main>
         <MascotCompanion />
+        {/* the leader chord on the instrument opens the command mode (src/web/pianoNav) */}
+        <PianoNav nav={NAV.map((n) => ({ to: n.to, label: t(n.label) }))} />
         {/* the Tastentier to ask, on every page: the floating chat */}
         <ChatDock />
       </div>

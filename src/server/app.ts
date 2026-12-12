@@ -173,6 +173,7 @@ const settingsSchema = z
     showHands: z.boolean(),
     handTone: z.enum(HAND_TONES),
     hands3d: z.boolean(),
+    pianoNav: z.boolean(),
   })
   .partial()
   .strict();

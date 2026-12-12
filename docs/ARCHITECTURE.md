@@ -152,6 +152,16 @@ is set; otherwise `local`. Never an open instance by accident.
   layout A W S E D F T G Y H U J K for C4–C5, Z/X shift the octave, P held = sustain pedal, sent as CC 64) produce the same events as MIDI. Always
   available, and required for tests without a piano. A hint is shown when Web MIDI is missing (Firefox needs a site
   permission add-on; Chromium is recommended).
+- **Piano navigation** (`web/pianoNav/`, setting `pianoNav`, default on): the two lowest white keys of the instrument
+  pressed together (A0+H0 on 88 keys; H7+C8 when the piece on screen reaches into A0–H1) open a command mode with an
+  overlay at the bottom. Any C = the page's main button, A = back, H = Today, G = a go menu (C…H = the seven nav
+  entries), Cis/Dis = move a focus ring. Esc, the chord again or 10 s close it. The state machine (`machine.ts`) is
+  the bus interceptor (`bus.intercept`): it only looks at notes from MIDI, holds a leader key back for 150 ms to
+  see whether the chord comes (then hands it on with its original time stamp), and swallows the chord and every
+  command key with their note-offs, so they never reach a run or a trainer. During a practice run, "Listen", "Show
+  me", a timed run and the range learning it claims nothing. Pages declare their main action with
+  `usePianoActions`; without one the first `.btn.primary` (or `[data-piano-main]`) in `<main>` is used. In the
+  interval and ear trainers any key goes on after an answer (400 ms settle, only a key pressed after the answer).
 
 ## Score model
 

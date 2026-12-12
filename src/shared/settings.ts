@@ -49,13 +49,15 @@ export interface Settings {
   handTone: HandTone;
   /** the hands are shown in 3D above their own keyboard (web/hands3d); off or without WebGL: the 2D hands */
   hands3d: boolean;
+  /** the two lowest white keys pressed together open a command mode; any key goes on after a trainer answer (web/pianoNav) */
+  pianoNav: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   language: null, naming: 'de', dailyMinutes: 20, weeklyGoal: 5, latencyMs: 0, calibratedAt: null, output: 'audio', midiOutChannel: 1,
   metronomeVolume: 0.7, bossId: null, autoWeekly: true, autoReview: true, goals: '', name: '',
   instrumentLow: 21, instrumentHigh: 108, velocityMode: 'auto', velocityDetected: null, pedalMode: 'auto', mascotMotion: 'full', welcomeDone: false,
-  showHands: true, handTone: 'tone3', hands3d: true,
+  showHands: true, handTone: 'tone3', hands3d: true, pianoNav: true,
 };
 
 export function mergeSettings(stored: unknown): Settings {
