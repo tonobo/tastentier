@@ -50,7 +50,7 @@
     "@vitejs/plugin-react": "6.3.1",
     "concurrently": "10.1.0",
     "esbuild": "0.28.2",
-    "marked": "18.4.0",
+    "marked": "18.4.1",
     "playwright-core": "1.65.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
