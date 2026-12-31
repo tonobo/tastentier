@@ -396,8 +396,13 @@ describe.skipIf(!hasDb)('HTTP API against PostgreSQL', () => {
     const clean = await call('POST', '/api/attempts', u.headers, playPayload('u2-leitnoten', { tempoPct: 60 }));
     expect(clean.body.lessonCompleted).toBe('u2-violinschluessel');
 
+    // the black keys only show the keyboard: the star from learn mode completes the lesson
+    await call('PUT', '/api/lessons/u1-schwarze-tasten', u.headers, { opened: true });
+    const black = await call('POST', '/api/attempts', u.headers, learnPayload('u1-schwarze-tasten'));
+    expect(black.body.lessonCompleted).toBe('u1-schwarze-tasten');
+
     const state = (await call('GET', '/api/state', u.headers)).body;
-    expect(Object.keys(state.lessons).sort()).toEqual(['u1-haltung', 'u1-puls', 'u2-violinschluessel', 'u3-klaviersystem']);
+    expect(Object.keys(state.lessons).sort()).toEqual(['u1-haltung', 'u1-puls', 'u1-schwarze-tasten', 'u2-violinschluessel', 'u3-klaviersystem']);
     expect(state.lessons['u1-puls'].completedAt).toBeTruthy();
   });
 

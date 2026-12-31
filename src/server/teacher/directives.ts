@@ -12,12 +12,12 @@ import type { GeneratorBias } from '../../shared/learner/types.js';
 import type { Sql } from '../db.js';
 import { serverText } from '../messages.js';
 
-export type DirectiveKind = 'focus' | 'pace' | 'tempo' | 'drill' | 'pauseNew';
+export type DirectiveKind = 'focus' | 'pace' | 'tempo' | 'learnOnly' | 'drill' | 'pauseNew';
 export type DirectiveSource = 'teacher' | 'rules';
 export type DirectiveStatus = 'active' | 'expired' | 'revoked' | 'replaced';
 
 export interface DirectivePayload {
-  /** focus, tempo */
+  /** focus, tempo, learnOnly */
   scoreId?: string;
   /** focus: played measures to loop (0-based, inclusive) and how the music numbers them */
   measures?: [number, number];
@@ -52,7 +52,7 @@ export interface Directive {
 /** The teacher may hold this many directives at a time, each for at most this many days. */
 export const MAX_TEACHER_DIRECTIVES = 6;
 export const MAX_DIRECTIVE_DAYS = 14;
-export const DEFAULT_DIRECTIVE_DAYS: Record<DirectiveKind, number> = { focus: 3, pace: 7, tempo: 7, drill: 3, pauseNew: 3 };
+export const DEFAULT_DIRECTIVE_DAYS: Record<DirectiveKind, number> = { focus: 3, pace: 7, tempo: 7, learnOnly: 7, drill: 3, pauseNew: 3 };
 
 export class DirectiveLimitError extends Error {}
 
@@ -71,6 +71,7 @@ export function toPlanDirective(d: Pick<Directive, 'kind' | 'payload' | 'reason'
     case 'focus': return p.scoreId ? { type: 'focus', scoreId: p.scoreId, ...(p.measures ? { measures: p.measures } : {}), ...(p.hands ? { hands: p.hands } : {}), reason } : null;
     case 'pace': return p.pace ? { type: 'pace', pace: p.pace, reason } : null;
     case 'tempo': return p.scoreId && p.tempoPct ? { type: 'tempo', scoreId: p.scoreId, tempoPct: p.tempoPct, reason } : null;
+    case 'learnOnly': return p.scoreId ? { type: 'learnOnly', scoreId: p.scoreId, reason } : null;
     case 'drill': return p.drill ? { type: 'drill', drill: p.drill, reason } : null;
     case 'pauseNew': return { type: 'pauseNew', reason };
   }
@@ -81,14 +82,15 @@ function fromPlanDirective(d: PlanDirective): { kind: DirectiveKind; payload: Di
     case 'focus': return { kind: 'focus', payload: { scoreId: d.scoreId, ...(d.measures ? { measures: d.measures } : {}), ...(d.hands ? { hands: d.hands } : {}) }, reason: d.reason };
     case 'pace': return { kind: 'pace', payload: { pace: d.pace }, reason: d.reason };
     case 'tempo': return { kind: 'tempo', payload: { scoreId: d.scoreId, tempoPct: d.tempoPct }, reason: d.reason };
+    case 'learnOnly': return { kind: 'learnOnly', payload: { scoreId: d.scoreId }, reason: d.reason };
     case 'drill': return { kind: 'drill', payload: { drill: d.drill }, reason: d.reason };
     case 'pauseNew': return { kind: 'pauseNew', payload: {}, reason: d.reason };
   }
 }
 
-/** One directive per key: the kind, for tempo also the piece. */
-function keyOf(kind: DirectiveKind, payload: DirectivePayload): string {
-  return kind === 'tempo' ? `tempo:${payload.scoreId}` : kind;
+/** One directive per key: the kind, for tempo and learnOnly also the piece. */
+export function keyOf(kind: DirectiveKind, payload: DirectivePayload): string {
+  return kind === 'tempo' || kind === 'learnOnly' ? `${kind}:${payload.scoreId}` : kind;
 }
 
 /** What a rule directive is about – a revoked one does not come back for the same target. */

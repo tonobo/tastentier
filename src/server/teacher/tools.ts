@@ -15,7 +15,7 @@ import { ScoreParseError } from '../../shared/parser.js';
 import { DRILL_PLAN_KIND, MAX_PLAN_BLOCKS, MIN_BLOCK_MINUTES, planKindLabel, currentLessonId, type DailyPlan, type PlanItem, type PlanRef } from '../../shared/plan.js';
 import { LADDER, ladderTempo } from '../../shared/progress.js';
 import { measureLabel, measureWord, writtenMeasureNumber } from '../../shared/repeats.js';
-import type { Score } from '../../shared/score.js';
+import { beatInBar, type Score } from '../../shared/score.js';
 import { READING_STAGES, parseReadingCardId, readingStageText } from '../../shared/srs.js';
 import { computeStreak } from '../../shared/streak.js';
 import { serverText } from '../messages.js';
@@ -128,7 +128,7 @@ interface Agg {
   measures: Map<number, { missed: number; wrong: number; notes: number }>;
   /** per play attempt: the mean deviation up to which timing counts as balanced at that tempo */
   limits: number[];
-  noteMiss: Map<string, number>;
+  noteMiss: Map<string, { count: number; beat: number | null }>;
   hands: Record<string, { notes: number; missed: number; deltas: number[] }>;
   learnWrong: number;
   learnMeasures: Map<number, number>;
@@ -218,7 +218,10 @@ const getRecentAttempts = def({
         if (n.judgment === 'verpasst') {
           h.missed++;
           const key = `bar ${score ? measureLabel(score, n.measure, 'en') : n.measure + 1}, ${n.hand === 'R' ? 'right' : 'left'}, ${noteName(n.pitch, naming, score?.keySig ?? 0, score?.notes[n.idx]?.acc)}`;
-          a.noteMiss.set(key, (a.noteMiss.get(key) ?? 0) + 1);
+          const note = score?.notes[n.idx];
+          const miss = a.noteMiss.get(key) ?? { count: 0, beat: score && note ? beatInBar(score, note.start) : null };
+          miss.count++;
+          a.noteMiss.set(key, miss);
         }
       }
       for (const m of res.measures ?? []) {
@@ -299,7 +302,7 @@ const getRecentAttempts = def({
                 hands: Object.fromEntries(Object.entries(a.hands).map(([h, v]) => [h === 'R' ? 'right' : 'left', { notes: v.notes, missed: v.missed, timing_mean_ms: round(mean(v.deltas), 1) }])),
                 problem_bars: [...a.measures.entries()].filter(([, s]) => s.missed + s.wrong > 0).sort((x, y) => y[1].missed + y[1].wrong - (x[1].missed + x[1].wrong)).slice(0, 5)
                   .map(([m, s]) => ({ bar: m, missed: s.missed, wrong: s.wrong })),
-                often_missed_notes: [...a.noteMiss.entries()].sort((x, y) => y[1] - x[1]).slice(0, 6).map(([spot, n]) => ({ spot, count: n })),
+                often_missed_notes: [...a.noteMiss.entries()].sort((x, y) => y[1].count - x[1].count).slice(0, 6).map(([spot, m]) => ({ spot, ...(m.beat === null ? {} : { beat: m.beat }), count: m.count })),
               }
             : null,
           learn_mode: a.learn

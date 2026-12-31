@@ -17,8 +17,8 @@ import './teacher.css';
 type T = Translate<typeof teacherMsg.de>;
 type Key = keyof typeof teacherMsg.de;
 
-const DIRECTIVE_TOOLS = ['set_focus', 'set_pace', 'set_tempo_target', 'prescribe_drill', 'pause_new', 'revoke_directive'];
-const DIRECTIVE_LABEL: Record<Directive['kind'], Key> = { focus: 'directiveFocus', pace: 'directivePace', tempo: 'directiveTempo', drill: 'directiveDrill', pauseNew: 'directivePauseNew' };
+const DIRECTIVE_TOOLS = ['set_focus', 'set_pace', 'set_tempo_target', 'set_learn_mode', 'prescribe_drill', 'pause_new', 'revoke_directive'];
+const DIRECTIVE_LABEL: Record<Directive['kind'], Key> = { focus: 'directiveFocus', pace: 'directivePace', tempo: 'directiveTempo', learnOnly: 'directiveLearnOnly', drill: 'directiveDrill', pauseNew: 'directivePauseNew' };
 const DRILL_LABEL: Record<string, Key> = { noten: 'drillNoten', rhythmus: 'drillRhythmus', intervalle: 'drillIntervalle', blattspiel: 'drillBlattspiel', gehoer: 'drillGehoer' };
 
 /** What a directive does, in a few words. */
@@ -31,6 +31,7 @@ function directiveSummary(d: Directive, t: T): string {
   switch (d.kind) {
     case 'focus': return [t('quotedTitle', { title }), where, hand].filter(Boolean).join(', ');
     case 'tempo': return t('tempoSummary', { title, pct: p.tempoPct ?? '' });
+    case 'learnOnly': return t('learnOnlySummary', { title });
     case 'pace': return t(p.pace === 'slower' ? 'paceSlower' : p.pace === 'faster' ? 'paceFaster' : 'paceNormal');
     case 'drill': return drill ? t(drill) : '';
     case 'pauseNew': return t('noNewLessons');

@@ -39,7 +39,9 @@ export const planMsg = defineMessages({
     readLessonText: 'Lies den Text der Lektion – er gehört dazu. Die Übungen kennst du schon.',
     lessonClosesOnOpen: 'Die Lektion schließt ab, sobald du sie geöffnet hast.',
     lessonMissing: '{lesson} schließt ab, sobald jede Übung einen Stern und einen sauberen Durchlauf im Spielmodus hat. Es fehlt noch: {list}{more}.',
+    lessonMissingLearn: '{lesson} schließt ab, sobald du {list} im Lernmodus sicher spielst – das Metronom brauchst du dafür noch nicht.',
     // focus, drill, warm-up, review, challenge
+    learnOnly: 'Im Lernmodus, ohne Metronom: erst schauen, dann greifen, bis die Töne sicher kommen.',
     focusLoop: 'Nur {range}{hand}: in der Schleife, langsam, bis drei Durchläufe in Folge sauber sind. Dann zurück ins Ganze.',
     handRight: ', rechte Hand', handLeft: ', linke Hand',
     drillLocked: '{title} war vorgesehen, ist aber noch gesperrt{gate}. ({reason})',
@@ -87,6 +89,8 @@ export const planMsg = defineMessages({
     readLessonText: 'Read the lesson text – it belongs to the lesson. You already know the exercises.',
     lessonClosesOnOpen: 'The lesson completes as soon as you have opened it.',
     lessonMissing: '{lesson} completes once every exercise has a star and a clean run in play mode. Still missing: {list}{more}.',
+    learnOnly: 'In learn mode, without the metronome: look first, then play, until the notes come securely.',
+    lessonMissingLearn: '{lesson} completes as soon as you play {list} securely in learn mode – you do not need the metronome for that yet.',
     focusLoop: 'Only {range}{hand}: in a loop, slowly, until three runs in a row are clean. Then back to the whole piece.',
     handRight: ', right hand', handLeft: ', left hand',
     drillLocked: '{title} was planned but is still locked{gate}. ({reason})',

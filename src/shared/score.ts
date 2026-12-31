@@ -123,6 +123,13 @@ export function measureOf(score: Score, beat: number): number {
   return Math.floor(beat / len + EPS);
 }
 
+/** Metronome beat of its bar on which `beat` falls, counted from 1 (2.5 = the "and" after 2); a pickup counts as the end of a bar. */
+export function beatInBar(score: Score, beat: number): number {
+  const idx = measureOf(score, beat);
+  const lead = idx === 0 && score.pickup ? measureLen(score) - score.pickup : 0;
+  return Math.round(((beat - measureStart(score, idx) + lead) / beatUnit(score) + 1) * 100) / 100;
+}
+
 export function totalBeats(score: Score): number {
   const n = measureCount(score);
   return measureStart(score, n - 1) + measureLength(score, n - 1);

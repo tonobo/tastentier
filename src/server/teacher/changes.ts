@@ -6,7 +6,7 @@
 // Undo per kind:
 //   plan        the plan of that day goes back to the one before (none before: the teacher's plan is removed and the
 //               app builds the automatic one again). Refused when the plan changed since (a block ticked off, a newer plan).
-//   directive   set_focus / set_pace / set_tempo_target / prescribe_drill / pause_new: the new directive is lifted and the
+//   directive   set_focus / set_pace / set_tempo_target / set_learn_mode / prescribe_drill / pause_new: the new directive is lifted and the
 //               directives it replaced come back if they have not expired. Refused when it is no longer active.
 //   revoke      the lifted directive is active again. Refused when it has expired, or a newer one of the same kind is active.
 //   exercise    the exercise the teacher wrote is removed. Refused once it was played or is part of a plan from today on.
@@ -21,7 +21,7 @@ import type { ChatWidget } from '../../shared/teacherChat.js';
 import { refreshUntouchedPlan } from '../adaptive.js';
 import { tx, type Sql } from '../db.js';
 import * as store from '../store.js';
-import { MAX_TEACHER_DIRECTIVES, type DirectiveKind, type DirectivePayload } from './directives.js';
+import { MAX_TEACHER_DIRECTIVES, keyOf, type DirectiveKind, type DirectivePayload } from './directives.js';
 import type { ToolContext } from './toolkit.js';
 
 export type ChangeKind = 'plan' | 'directive' | 'revoke' | 'exercise' | 'note_add' | 'note_update' | 'milestone';
@@ -46,6 +46,7 @@ export const changeMsg = defineMessages({
     pace: 'Tempo im Lernpfad bis {until}: {pace}',
     paceSlower: 'langsamer', paceNormal: 'normal', paceFaster: 'schneller',
     tempo: 'Übetempo für {piece} bis {until}: {pct} %',
+    learnOnly: 'Nur Lernmodus für {piece} bis {until}',
     drill: 'Trainer fest im Plan bis {until}: {drill}',
     pauseNew: 'Neuer Stoff pausiert bis {until}',
     revoke: 'Vorgabe aufgehoben: {what}',
@@ -55,7 +56,7 @@ export const changeMsg = defineMessages({
     milestone: 'Meilenstein verliehen: {title}',
     bars: 'Takt {from}', barsRange: 'Takte {from}–{to}',
     leftHand: 'linke Hand', rightHand: 'rechte Hand',
-    kindFocus: 'Fokus', kindPace: 'Tempo im Lernpfad', kindTempo: 'Übetempo', kindDrill: 'fester Trainer', kindPauseNew: 'Pause für neuen Stoff',
+    kindFocus: 'Fokus', kindPace: 'Tempo im Lernpfad', kindTempo: 'Übetempo', kindLearnOnly: 'nur Lernmodus', kindDrill: 'fester Trainer', kindPauseNew: 'Pause für neuen Stoff',
     // refusals of an undo
     notFound: 'Diese Änderung gibt es nicht.',
     notUndoable: 'Diese Änderung lässt sich nicht rückgängig machen.',
@@ -74,6 +75,7 @@ export const changeMsg = defineMessages({
     pace: 'Pace on the path until {until}: {pace}',
     paceSlower: 'slower', paceNormal: 'normal', paceFaster: 'faster',
     tempo: 'Practice tempo for {piece} until {until}: {pct}%',
+    learnOnly: 'Learn mode only for {piece} until {until}',
     drill: 'Trainer fixed in the plan until {until}: {drill}',
     pauseNew: 'New material paused until {until}',
     revoke: 'Directive lifted: {what}',
@@ -83,7 +85,7 @@ export const changeMsg = defineMessages({
     milestone: 'Milestone awarded: {title}',
     bars: 'bar {from}', barsRange: 'bars {from}–{to}',
     leftHand: 'left hand', rightHand: 'right hand',
-    kindFocus: 'focus', kindPace: 'pace on the path', kindTempo: 'practice tempo', kindDrill: 'fixed trainer', kindPauseNew: 'pause for new material',
+    kindFocus: 'focus', kindPace: 'pace on the path', kindTempo: 'practice tempo', kindLearnOnly: 'learn mode only', kindDrill: 'fixed trainer', kindPauseNew: 'pause for new material',
     notFound: 'This change does not exist.',
     notUndoable: 'This change cannot be undone.',
     movedOnPlan: 'The daily plan has changed since (for example a block was ticked off) – so I am leaving it as it is.',
@@ -160,9 +162,6 @@ export interface DirectiveChange { directiveId: string; replaced: string[] }
 export interface RevokeChange { directiveId: string; kind: DirectiveKind; payload: DirectivePayload; source: string }
 export interface NoteState { topic: string; content: string }
 
-/** Directive kinds that can only be held once at a time (tempo: once per piece). */
-const keyOf = (kind: string, payload: DirectivePayload) => (kind === 'tempo' ? `tempo:${payload.scoreId}` : kind);
-
 /**
  * Undo a change. Idempotent: a change that is already undone is returned as it is. Throws UndoRefused when it is
  * unknown, not undoable or when the state has moved on since.
@@ -206,7 +205,7 @@ export async function undoChange(sql: Sql, userId: string, id: string, today: st
         const [dir] = await t`SELECT id, kind, payload, source, status, expires_on FROM teacher_directives WHERE user_id = ${userId} AND id = ${r.directiveId}`;
         if (!dir || dir.status !== 'revoked' || (dir.expires_on as string) < today) throw new UndoRefused(409, 'moved_on', 'movedOnRevoke');
         const active = await t`SELECT kind, payload FROM teacher_directives WHERE user_id = ${userId} AND source = ${dir.source as string} AND status = 'active'`;
-        if (active.some((a) => keyOf(a.kind as string, a.payload as DirectivePayload) === keyOf(dir.kind as string, dir.payload as DirectivePayload))) {
+        if (active.some((a) => keyOf(a.kind as DirectiveKind, a.payload as DirectivePayload) === keyOf(dir.kind as DirectiveKind, dir.payload as DirectivePayload))) {
           throw new UndoRefused(409, 'moved_on', 'movedOnRevoke');
         }
         if (dir.source === 'teacher' && active.length >= MAX_TEACHER_DIRECTIVES) throw new UndoRefused(409, 'limit', 'tooManyDirectives');

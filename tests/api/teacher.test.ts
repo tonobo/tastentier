@@ -41,7 +41,7 @@ describe('teacher prompt and error mapping (no database needed)', () => {
   it('exposes exactly the tools from the spec', () => {
     expect(TEACHER_TOOLS.map((t) => t.name).sort()).toEqual([
       'add_teacher_note', 'assign_exercise', 'award_milestone', 'get_curriculum', 'get_learner_profile', 'get_profile', 'get_progress_overview', 'get_reading_stats',
-      'get_recent_attempts', 'give_feedback', 'pause_new', 'prescribe_drill', 'revoke_directive', 'set_daily_plan', 'set_focus', 'set_pace', 'set_tempo_target', 'show_keyboard',
+      'get_recent_attempts', 'give_feedback', 'pause_new', 'prescribe_drill', 'revoke_directive', 'set_daily_plan', 'set_focus', 'set_learn_mode', 'set_pace', 'set_tempo_target', 'show_keyboard',
       'show_score_excerpt', 'show_video', 'suggest_practice', 'update_teacher_note',
     ]);
     for (const t of TEACHER_TOOLS) expect(t.description.length).toBeGreaterThan(40);
@@ -130,6 +130,8 @@ describe.skipIf(!hasDb)('teacher tools against PostgreSQL', () => {
     expect(s.play_mode.timing_tendency).toBe(Math.abs(s.play_mode.timing_mean_ms) <= s.play_mode.timing_limit_ms ? 'balanced' : s.play_mode.timing_mean_ms > 0 ? 'drags' : 'rushes');
     // notes are named the way the learner reads them (German naming here)
     expect(s.play_mode.often_missed_notes.map((n: any) => n.spot)).toEqual(expect.arrayContaining(['bar 2, right, f¹', 'bar 3, right, d¹']));
+    // where in the bar the note starts, so that nobody has to guess whether it falls on or between the beats
+    expect(s.play_mode.often_missed_notes.every((n: any) => typeof n.beat === 'number' && n.beat >= 1)).toBe(true);
     expect(s.play_mode.touch_spread_velocity).toBeGreaterThan(3);
     expect(JSON.stringify(r).length).toBeLessThan(6000); // aggregates, no raw data
     const none = (await callTeacherTool('get_recent_attempts', { score_id: 'u2-lamm' }, ctx)) as any;

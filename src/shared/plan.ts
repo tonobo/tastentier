@@ -4,7 +4,7 @@
 // blocks, none below four minutes), looks at how the current pieces are actually going, says why it
 // leaves something out, and honours explicit directives (from the learner model or the teacher).
 
-import { CURRICULUM_SCORES, LESSONS, SCORE_ORDER, getUnit, isOneCleanRunKind, type DrillKind } from './curriculum/index.js';
+import { CURRICULUM_SCORES, LESSONS, SCORE_ORDER, getUnit, isLearnModeGoal, isOneCleanRunKind, type DrillKind } from './curriculum/index.js';
 import { diffDays } from './dates.js';
 import { quote } from './format.js';
 import { drillTitle, gateText, isDrillUnlocked, nextLockedStage } from './gating.js';
@@ -47,6 +47,8 @@ export interface PlanItem {
   aidsOff?: boolean;
   /** "new" blocks: the one new exercise of the day; a full run of it ticks the block */
   targetScoreId?: string;
+  /** a directive keeps this piece in learn mode: progress does not switch the block to play mode */
+  learnOnly?: boolean;
 }
 
 export interface DailyPlan {
@@ -133,6 +135,8 @@ export type PlanDirective =
   | { type: 'pace'; pace: 'slower' | 'normal' | 'faster'; reason: string }
   /** practise this score at this tempo instead of its ladder step */
   | { type: 'tempo'; scoreId: string; tempoPct: number; reason: string }
+  /** practise this score in learn mode only (no metronome, no tempo), wherever the plan schedules it */
+  | { type: 'learnOnly'; scoreId: string; reason: string }
   /** schedule this drill today, whatever the rotation says */
   | { type: 'drill'; drill: PlanDrillKind; reason: string }
   /** no new lesson material today */
@@ -140,12 +144,12 @@ export type PlanDirective =
 
 /** What a directive steers: at most one directive per key takes effect. */
 export function directiveKey(d: PlanDirective): string {
-  return d.type === 'tempo' ? `tempo:${d.scoreId}` : d.type;
+  return d.type === 'tempo' || d.type === 'learnOnly' ? `${d.type}:${d.scoreId}` : d.type;
 }
 
 /**
  * Rule directives plus the teacher's directives; on a conflict the teacher wins. A conflict is the same key
- * (one focus, one pace, one drill, one pause, one tempo per piece) or a contradiction about new material
+ * (one focus, one pace, one drill, one pause, one tempo and one learn-mode rule per piece) or a contradiction about new material
  * (the teacher's "faster" beats a rule's pause, the teacher's pause beats a rule's "faster").
  */
 export function mergeDirectives(rules: PlanDirective[], teacher: PlanDirective[]): PlanDirective[] {
@@ -197,6 +201,7 @@ export function currentLessonId(completedLessons: string[]): string | null {
  */
 export function pieceGoalMet(scoreId: string, p: PieceProgress | undefined): boolean {
   if (!p) return false;
+  if (isLearnModeGoal(scoreId)) return p.stars >= 1;
   const kind = CURRICULUM_SCORES.get(scoreId)?.kind;
   if (isOneCleanRunKind(kind)) return p.bestCleanTempo >= LADDER[0];
   if (kind === 'technik') return p.stars >= 2;
@@ -205,12 +210,16 @@ export function pieceGoalMet(scoreId: string, p: PieceProgress | undefined): boo
 
 /** Secure enough that it does not hold back new material. */
 function secure(scoreId: string, p: PieceProgress): boolean {
+  if (isLearnModeGoal(scoreId)) return p.stars >= 1;
   return isOneCleanRunKind(CURRICULUM_SCORES.get(scoreId)?.kind) ? p.bestCleanTempo >= LADDER[0] : p.stars >= 2;
 }
 
-/** A lesson with exercises is complete when every exercise has a star and a clean run with metronome at 60 % or more. */
-export function scoreReadyForLesson(p: PieceProgress | undefined): boolean {
-  return !!p && p.stars >= 1 && p.bestCleanTempo >= LADDER[0];
+/**
+ * A lesson with exercises is complete when every exercise has a star and a clean run with metronome at 60 % or more;
+ * for a piece whose goal is learn mode the star is enough.
+ */
+export function scoreReadyForLesson(scoreId: string, p: PieceProgress | undefined): boolean {
+  return !!p && p.stars >= 1 && (isLearnModeGoal(scoreId) || p.bestCleanTempo >= LADDER[0]);
 }
 
 const WEAK_RATE = 0.3;
@@ -227,6 +236,7 @@ function isWeak(r: RecentPerformance | undefined): boolean {
 /** Instruction for a piece on its ladder, from the current progress. Recomputed after every attempt. */
 export function pieceInstruction(scoreId: string, p: PieceProgress | undefined, recent?: RecentPerformance, lang: Lang = 'de'): string {
   const t = translator(planMsg, lang);
+  if (isLearnModeGoal(scoreId)) return t('learnOnly');
   if (!p || !p.learnDone) return t('learnFirst');
   const tempo = ladderTempo(p);
   if (ladderComplete(p)) return p.stars >= 3 ? t('ladderDoneKept') : t('ladderDone');
@@ -282,10 +292,19 @@ export function generatePlan(input: PlanInput): DailyPlan {
   const pauseDir = directives.find((d): d is Extract<PlanDirective, { type: 'pauseNew' }> => d.type === 'pauseNew');
   const drillDir = directives.find((d): d is Extract<PlanDirective, { type: 'drill' }> => d.type === 'drill');
   const tempoDirs = new Map(directives.filter((d): d is Extract<PlanDirective, { type: 'tempo' }> => d.type === 'tempo').map((d) => [d.scoreId, d]));
-  const withTempo = (c: Candidate): Candidate => {
-    const t = c.ref.type === 'score' ? tempoDirs.get(c.ref.id) : undefined;
-    if (!t) return c;
-    return { ...c, tempoPct: Math.min(150, Math.max(40, Math.round(t.tempoPct))), mode: 'play', reason: c.reason ? `${c.reason} ${t.reason}` : t.reason };
+  const learnDirs = new Map(directives.filter((d): d is Extract<PlanDirective, { type: 'learnOnly' }> => d.type === 'learnOnly').map((d) => [d.scoreId, d]));
+  /** learn mode or tempo a directive asks for; learn mode wins, it has no tempo */
+  const withPieceDirectives = (c: Candidate): Candidate => {
+    const learn = c.ref.type === 'score' ? learnDirs.get(c.ref.id) : undefined;
+    if (learn) {
+      return {
+        ...c, mode: 'learn', tempoPct: undefined, learnOnly: true, reason: c.reason ? `${c.reason} ${learn.reason}` : learn.reason,
+        ...(c.kind === 'piece' && c.fromMeasure === undefined ? { instruction: t('learnOnly') } : {}),
+      };
+    }
+    const tempo = c.ref.type === 'score' ? tempoDirs.get(c.ref.id) : undefined;
+    if (!tempo) return c;
+    return { ...c, tempoPct: Math.min(150, Math.max(40, Math.round(tempo.tempoPct))), mode: 'play', reason: c.reason ? `${c.reason} ${tempo.reason}` : tempo.reason };
   };
 
   // ---- pieces that are started but not finished, most recently played first
@@ -308,7 +327,7 @@ export function generatePlan(input: PlanInput): DailyPlan {
   let pauseReason: string | null = null;
   if (current) {
     if (pauseDir) pauseReason = pauseDir.reason;
-    else if (piece1 && isWeak(input.recent?.[piece1])) {
+    else if (piece1 && !isLearnModeGoal(piece1) && isWeak(input.recent?.[piece1])) {
       pauseReason = t('pauseWeak', { title: q(title(piece1, input.extraScores)) });
     } else if (backlog.length >= backlogLimit) {
       pauseReason = `${t('pauseBacklog', { n: backlog.length, ...listOf(backlog, input.extraScores) })}${pace?.pace === 'slower' ? ` ${pace.reason}` : ''}`;
@@ -342,7 +361,7 @@ export function generatePlan(input: PlanInput): DailyPlan {
   const extraNew: Candidate[] = [];
   if (current && newCand?.targetScoreId && pace?.pace !== 'slower') {
     const unitN = (lessonUnit: string) => getUnit(lessonUnit)?.n ?? 99;
-    const open = SCORE_ORDER.filter((id) => (pieces[id]?.plays ?? 0) > 0 && !scoreReadyForLesson(pieces[id])).length;
+    const open = SCORE_ORDER.filter((id) => (pieces[id]?.plays ?? 0) > 0 && !scoreReadyForLesson(id, pieces[id])).length;
     const firstDay = !Object.keys(pieces).length;
     const early = unitN(current.unitId) <= EARLY_PHASE_UNITS && open === 0;
     const allowance = early ? (firstDay ? 2 : EARLY_NEW_PER_DAY) : pace?.pace === 'faster' && open <= 1 ? 2 : 1;
@@ -365,21 +384,22 @@ export function generatePlan(input: PlanInput): DailyPlan {
       newCand = {
         kind: 'new', title: lessonName(current), ref: { type: 'lesson', id: current.id }, weight: 4, order: 1,
         instruction: t('readLessonText'),
-        reason: current.scores.every((s) => scoreReadyForLesson(pieces[s])) ? t('lessonClosesOnOpen') : undefined,
+        reason: current.scores.every((s) => scoreReadyForLesson(s, pieces[s])) ? t('lessonClosesOnOpen') : undefined,
       };
     }
-    const missing = current.scores.filter((s) => !scoreReadyForLesson(pieces[s]));
+    const missing = current.scores.filter((s) => !scoreReadyForLesson(s, pieces[s]));
     if (missing.length) {
-      notes.push(t('lessonMissing', { lesson: q(lessonName(current)), ...listOf(missing) }));
+      notes.push(t(missing.every(isLearnModeGoal) ? 'lessonMissingLearn' : 'lessonMissing', { lesson: q(lessonName(current)), ...listOf(missing) }));
     }
   }
 
   // ---- current pieces
   const pieceCand = (id: string, second: boolean): Candidate => {
     const p = pieces[id];
+    const play = !!p?.learnDone && !isLearnModeGoal(id);
     const c: Candidate = {
       kind: 'piece', title: title(id, input.extraScores), ref: { type: 'score', id }, weight: second ? 5 : 8, order: second ? 3.5 : 3,
-      tempoPct: p?.learnDone ? ladderTempo(p) : undefined, mode: p?.learnDone ? 'play' : 'learn',
+      tempoPct: play ? ladderTempo(p) : undefined, mode: play ? 'play' : 'learn',
       instruction: pieceInstruction(id, p, input.recent?.[id], lang),
     };
     if (focus && focus.scoreId === id) {
@@ -394,7 +414,7 @@ export function generatePlan(input: PlanInput): DailyPlan {
         c.instruction = t('focusLoop', { range, hand: focus.hands && focus.hands !== 'both' ? t(focus.hands === 'R' ? 'handRight' : 'handLeft') : '' });
       }
     }
-    return withTempo(c);
+    return withPieceDirectives(c);
   };
   const p1Cand = piece1 ? pieceCand(piece1, false) : null;
   if (piece1) used.add(piece1);
@@ -429,7 +449,7 @@ export function generatePlan(input: PlanInput): DailyPlan {
   if (warmPool.length) {
     const warm = warmPool[dn % warmPool.length];
     const p = pieces[warm];
-    warmCand = withTempo({
+    warmCand = withPieceDirectives({
       kind: 'warmup', title: title(warm), ref: { type: 'score', id: warm }, weight: 3, order: 0,
       tempoPct: p.learnDone ? ladderTempo(p) : undefined, mode: p.learnDone ? 'play' : 'learn',
       instruction: t('warmup'),
@@ -444,8 +464,8 @@ export function generatePlan(input: PlanInput): DailyPlan {
   let reviewCand: Candidate | null = null;
   if (reviewEntry) {
     const [id, p] = reviewEntry;
-    const play = p.cleanRuns > 0;
-    reviewCand = withTempo({
+    const play = p.cleanRuns > 0 && !learnDirs.has(id);
+    reviewCand = withPieceDirectives({
       kind: 'review', title: title(id, input.extraScores), ref: { type: 'score', id }, weight: 4, order: 5,
       tempoPct: play ? reviewTempo(p) : undefined, mode: play ? 'play' : 'learn', aidsOff: true,
       instruction: t('review', { how: play ? t('reviewAt', { tempo: reviewTempo(p) }) : t('reviewLearn') }),
@@ -513,11 +533,11 @@ export function refreshPlanTexts(plan: DailyPlan, input: Pick<PlanInput, 'pieces
   if (plan.source !== 'auto') return false;
   let changed = false;
   for (const it of plan.items) {
-    if (it.kind !== 'piece' || it.ref.type !== 'score' || it.fromMeasure !== undefined) continue;
+    if (it.kind !== 'piece' || it.ref.type !== 'score' || it.fromMeasure !== undefined || it.learnOnly) continue;
     const p = input.pieces[it.ref.id];
     const instruction = pieceInstruction(it.ref.id, p, input.recent?.[it.ref.id], input.lang ?? 'de');
     const patch: Partial<PlanItem> = { instruction };
-    if (!it.reason && p?.learnDone) {
+    if (!it.reason && p?.learnDone && !isLearnModeGoal(it.ref.id)) {
       patch.tempoPct = ladderTempo(p);
       patch.mode = 'play';
     }

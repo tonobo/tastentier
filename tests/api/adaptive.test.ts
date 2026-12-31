@@ -216,6 +216,23 @@ describe.skipIf(!hasDb)('adaptive layer', () => {
       expect(tomorrow.items.find((i: any) => i.kind === 'piece')).toMatchObject({ fromMeasure: 2, toMeasure: 2, hands: 'L', reason: expect.stringMatching(/^Vorgabe des Lehrers: Takt 3/) });
     });
 
+    it('set_learn_mode keeps a piece in learn mode in every plan while it holds', async () => {
+      const v = newUser('lernmodus');
+      await completeLessons(v, lessonsUpTo(3));
+      await post(v, '/attempts', learnPayload('u4-haenschen'));
+      const vctx = { ...ctx, userId: v.sub };
+      const res = (await callTeacherTool('set_learn_mode', { score_id: 'u4-haenschen', reason: 'Zuerst ohne Metronom, wie besprochen.', days: 7 }, vctx)) as any;
+      expect(res).toMatchObject({ saved: true, valid_until: addDays(today(), 6) });
+      for (const day of [addDays(today(), 1), addDays(today(), 4)]) {
+        const block = (await get(v, `/plan?day=${day}`)).items.find((i: any) => i.ref.id === 'u4-haenschen');
+        expect(block).toMatchObject({ mode: 'learn', reason: expect.stringContaining('Vorgabe des Lehrers: Zuerst ohne Metronom, wie besprochen.') });
+        expect(block.tempoPct).toBeUndefined();
+      }
+      const { directives } = await get(v, '/directives');
+      expect(directives.find((d: any) => d.kind === 'learnOnly')).toMatchObject({ source: 'teacher', title: 'Hänschen klein (1. Teil)' });
+      await expect(callTeacherTool('set_learn_mode', { score_id: 'erfunden', reason: 'Dieses Stück gibt es nicht.' }, vctx)).rejects.toThrow(/Unknown piece/);
+    });
+
     it('set_tempo_target, set_pace and pause_new steer the plan; directives expire by themselves', async () => {
       await callTeacherTool('set_tempo_target', { score_id: 'u4-haenschen', tempo_pct: 50, reason: 'Bei 60 % war kein Durchlauf sauber – eine Woche bei 50 %.', days: 2 }, ctx);
       await callTeacherTool('set_pace', { pace: 'slower', reason: 'Erst Hänschen klein festigen, dann Neues.' }, ctx);
