@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { usePracticeMascot } from '../mascot/hooks';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { practiceContext, usePublishPageContext, wrongPerBar, type PracticeResultSummary } from '../teacher/pageContext';
-import { getCurriculumScore, lessonForScore, localized, scoreKindLabel } from '../../shared/curriculum';
+import { getCurriculumScore, isLearnModeGoal, lessonForScore, localized, scoreKindLabel } from '../../shared/curriculum';
 import { scoreAttempt } from '../../shared/engine/attempt';
 import { CLEAN_GOOD_SHARE, fermataPause, fermataResumeFrom, fermataStops, timeNotes, windowsFor, type PlayResult } from '../../shared/engine/play';
 import type { PedalJudgment, PedalResult } from '../../shared/engine/pedal';
@@ -1413,7 +1413,7 @@ function Practice({ score }: { score: Score }) {
                   {t('hintsBlocked', { shown: learnOut.hintsShown, limit: learnOut.hintLimit })}
                 </p>
               )}
-              {learn.finished && learn.lowError && result.full && !outcome?.events.includes('hintsBlocked') && <p className="next-step">{learn.wrongNotes > 0 ? t('learnAlmost', { n: learn.wrongNotes, pct: step }) : t('learnNowPlay', { pct: step })}</p>}
+              {learn.finished && learn.lowError && result.full && !outcome?.events.includes('hintsBlocked') && <p className="next-step">{isLearnModeGoal(score.id) ? t('learnGoalDone') : learn.wrongNotes > 0 ? t('learnAlmost', { n: learn.wrongNotes, pct: step }) : t('learnNowPlay', { pct: step })}</p>}
               {learn.finished && !learn.lowError && <p className="next-step">{t('firstStarNeeds', { keys: lowErrorLimit(learn.totalNotes), hints: hintLimit(learn.totalEvents), guided: guided ? 1 : 0 })}</p>}
               {resultButtons}
               {learn.finished && learn.pedal && learn.pedal.total > 0 && (

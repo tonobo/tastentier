@@ -304,7 +304,11 @@ export function generatePlan(input: PlanInput): DailyPlan {
     }
     const tempo = c.ref.type === 'score' ? tempoDirs.get(c.ref.id) : undefined;
     if (!tempo) return c;
-    return { ...c, tempoPct: Math.min(150, Math.max(40, Math.round(tempo.tempoPct))), mode: 'play', reason: c.reason ? `${c.reason} ${tempo.reason}` : tempo.reason };
+    const tempoPct = Math.min(150, Math.max(40, Math.round(tempo.tempoPct)));
+    return {
+      ...c, tempoPct, mode: 'play', reason: c.reason ? `${c.reason} ${tempo.reason}` : tempo.reason,
+      ...(isLearnModeGoal(c.ref.id) && c.kind === 'piece' && c.fromMeasure === undefined ? { instruction: t('atTempo', { tempo: tempoPct }) } : {}),
+    };
   };
 
   // ---- pieces that are started but not finished, most recently played first
@@ -533,11 +537,11 @@ export function refreshPlanTexts(plan: DailyPlan, input: Pick<PlanInput, 'pieces
   if (plan.source !== 'auto') return false;
   let changed = false;
   for (const it of plan.items) {
-    if (it.kind !== 'piece' || it.ref.type !== 'score' || it.fromMeasure !== undefined || it.learnOnly) continue;
+    if (it.kind !== 'piece' || it.ref.type !== 'score' || it.fromMeasure !== undefined || it.learnOnly || isLearnModeGoal(it.ref.id)) continue;
     const p = input.pieces[it.ref.id];
     const instruction = pieceInstruction(it.ref.id, p, input.recent?.[it.ref.id], input.lang ?? 'de');
     const patch: Partial<PlanItem> = { instruction };
-    if (!it.reason && p?.learnDone && !isLearnModeGoal(it.ref.id)) {
+    if (!it.reason && p?.learnDone) {
       patch.tempoPct = ladderTempo(p);
       patch.mode = 'play';
     }

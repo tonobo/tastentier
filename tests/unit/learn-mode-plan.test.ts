@@ -56,6 +56,18 @@ describe('a piece whose goal is learn mode', () => {
     expect(block().tempoPct).toBeUndefined();
   });
 
+  it('names the metronome, not learn mode, when a tempo directive asks for play mode', () => {
+    const pieces = { [BLACK]: learned() };
+    const plan = generatePlan({
+      ...base, completedLessons: ['u1-haltung', BLACK], pieces,
+      directives: [{ type: 'focus', scoreId: BLACK, reason: 'Fokus.' }, { type: 'tempo', scoreId: BLACK, tempoPct: 80, reason: 'Mit Puls.' }],
+    });
+    refreshPlanTexts(plan, { pieces });
+    const block = plan.items.find((i) => i.ref.id === BLACK)!;
+    expect(block).toMatchObject({ mode: 'play', tempoPct: 80, instruction: expect.stringMatching(/Metronom bei 80 %/) });
+    expect(block.instruction).not.toMatch(/Lernmodus/);
+  });
+
   it('does not pause new material because of unclean runs with the metronome', () => {
     const p = generatePlan({
       ...base, completedLessons: ['u1-haltung', BLACK], pieces: { [BLACK]: learned() }, recent: { [BLACK]: { runs: 9, cleanRuns: 0, days: 3 } },
