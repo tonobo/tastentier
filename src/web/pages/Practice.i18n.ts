@@ -235,6 +235,7 @@ export const practiceMsg = defineMessages({
     seconds: '{n} s',
     loopWorthwhile: 'Hier lohnt eine Schleife',
     hintsBlocked: (p) => `Fast ohne Fehler – aber ${p.shown}-mal hat die Markierung geholfen. Für den ersten Stern: höchstens ${plural('de', num(p, 'limit'), { one: '{n} Markierung', other: '{n} Markierungen' })}. Erst die Note lesen, dann greifen – oder „Tasten markieren“ ausschalten.`,
+    learnGoalDone: 'Die Töne sitzen – für diese Lektion reicht das. Das Metronom kommt später dran.',
     learnNowPlay: 'Die Töne sitzen. Jetzt im Spielmodus mit Metronom bei {pct} %.',
     learnAlmost: (p) => plural('de', num(p), { one: 'Fast: eine falsche Taste. Spiel es noch einmal ohne falsche Taste – dann mit Metronom bei {pct} %.', other: 'Fast: {n} falsche Tasten. Spiel es noch einmal ohne falsche Taste – dann mit Metronom bei {pct} %.' }, p),
     firstStarNeeds: (p) =>
@@ -482,6 +483,7 @@ export const practiceMsg = defineMessages({
     loopWorthwhile: 'A loop is worthwhile here',
     hintsBlocked: (p) =>
       `Almost no mistakes – but the highlight helped ${plural('en', num(p, 'shown'), { one: '{n} time', other: '{n} times' })}. For the first star: at most ${plural('en', num(p, 'limit'), { one: '{n} highlight', other: '{n} highlights' })}. Read the note first, then play – or switch off “Highlight keys”.`,
+    learnGoalDone: 'You know the notes – that is enough for this lesson. The metronome comes later.',
     learnNowPlay: 'You know the notes. Now in play mode with the metronome at {pct}%.',
     learnAlmost: (p) => plural('en', num(p), { one: 'Almost: one wrong key. Play it once more without a wrong key – then with the metronome at {pct}%.', other: 'Almost: {n} wrong keys. Play it once more without a wrong key – then with the metronome at {pct}%.' }, p),
     firstStarNeeds: (p) =>

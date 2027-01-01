@@ -430,11 +430,11 @@ export async function setLesson(sql: Sql, userId: string, lessonId: string, patc
 
 /**
  * A lesson with exercises completes itself by skill: every exercise has a star AND a clean run with metronome
- * at 60 % or more – and the lesson text was opened at least once. Skipping by hand stays possible (setLesson).
+ * at 60 % or more (the learn-mode star for a piece whose goal is learn mode) – and the lesson text was opened at least once. Skipping by hand stays possible (setLesson).
  */
 async function autoCompleteLesson(sql: Sql, userId: string, scoreId: string, pieces: Record<string, PieceProgress>, day: string): Promise<string | null> {
   const lesson = lessonForScore(scoreId);
-  if (!lesson || !lesson.scores.every((s) => scoreReadyForLesson(pieces[s]))) return null;
+  if (!lesson || !lesson.scores.every((s) => scoreReadyForLesson(s, pieces[s]))) return null;
   const rows = await sql`
     UPDATE lesson_progress SET completed_at = now(), completed_day = ${day}
     WHERE user_id = ${userId} AND lesson_id = ${lesson.id} AND completed_at IS NULL AND opened_at IS NOT NULL

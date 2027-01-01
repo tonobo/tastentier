@@ -422,7 +422,8 @@ metronome), ★★ = 80% step completed, ★★★ = ladder completed and clean 
 → × 0.4 (at least 2 days).
 
 **Completing a lesson**: every exercise has ★ and one clean play run from 60%, and the lesson was opened; skipping
-by hand remains possible.
+by hand remains possible. A piece that only shows the keyboard (`isLearnModeGoal`, the black keys of unit 1) needs
+just the learn-mode ★ and does not hold back new material.
 
 Every attempt is stored (raw events + result, plus per-note details in `attempt_notes`, `fermata_held` for fermata
 notes, and one row per judged pedal mark or blurred stretch in `attempt_pedals`, migration 009) → history, replay,
@@ -585,7 +586,7 @@ Gamification (motto "clean rather than a lot"):
   - `assign_exercise` (a generated exercise in the text format → parsed, validated and stored, e.g. a targeted
     exercise for a problem spot),
   - plus the tools of the adaptive layer (next section): `get_learner_profile`, `set_focus`, `set_pace`,
-    `set_tempo_target`, `prescribe_drill`, `pause_new`, `revoke_directive`, `give_feedback`.
+    `set_tempo_target`, `set_learn_mode`, `prescribe_drill`, `pause_new`, `revoke_directive`, `give_feedback`.
 - **Memory**: long-term memory lives in the database (notes + tools). Background jobs are stateless
   (`persistSession: false`). A chat thread keeps a real Agent SDK session (see "Chat harness" below). System prompt (in the learner's language): an experienced, patient piano teacher for adults –
   honest, concrete, brief; uses data instead of guessing; justifies the plan with practice research (few errors,
@@ -743,7 +744,7 @@ Two layers. Layer 1 needs no token; layer 2 puts the Claude teacher on top. Ever
 
 - **Directives** (`teacher_directives`: kind, payload, reason, source `teacher`/`rules`, status
   `active`/`expired`/`revoked`/`replaced`, `expires_on` as a local calendar day). The teacher sets them with
-  `set_focus`, `set_tempo_target`, `set_pace`, `pause_new`, `prescribe_drill` (with generator hints) and lifts them
+  `set_focus`, `set_tempo_target`, `set_learn_mode` (a piece stays in learn mode, one per piece), `set_pace`, `pause_new`, `prescribe_drill` (with generator hints) and lifts them
   with `revoke_directive`. Bounded: at most 6 active teacher directives, at most 14 days, verified piece IDs and bar
   numbers, only unlocked trainers; a new directive of the same kind replaces the old one. The rules' directives are
   in the table as well. The learner sees all of them on the Teacher page ("Your teacher's directives") and can lift

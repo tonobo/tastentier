@@ -7,15 +7,15 @@
 import { z } from 'zod';
 import { getLesson } from '../../shared/curriculum/index.js';
 import type { DrillKind } from '../../shared/curriculum/types.js';
-import { excerptScore, writtenBarCount } from '../../shared/excerpt.js';
+import { HAND_OF, excerptScore, writtenBarCount } from '../../shared/excerpt.js';
 import { quote } from '../../shared/format.js';
 import { completedLessonIds, drillTitle, gateText, isDrillKind, isDrillUnlocked, nextLockedStage } from '../../shared/gating.js';
 import { defineMessages, translator, type Lang } from '../../shared/i18n/core.js';
 import { lessonTitle } from '../../shared/localTitles.js';
 import { noteName } from '../../shared/music.js';
 import { NoteInputError, fittedRange, parseNotesInput } from '../../shared/noteInput.js';
-import { measureWord } from '../../shared/repeats.js';
-import type { Score } from '../../shared/score.js';
+import { measureWord, writtenForm } from '../../shared/repeats.js';
+import { beatInBar, beatUnit, measureOf, type Score } from '../../shared/score.js';
 import { instrumentRange } from '../../shared/settings.js';
 import { formatVideoTime, parseVideoTime, parseVideoUrl, videoWatchUrl, type ChatWidget } from '../../shared/teacherChat.js';
 import * as store from '../store.js';
@@ -75,6 +75,19 @@ async function requirePiece(ctx: ToolContext, scoreId: string): Promise<{ score:
   const score = await store.resolveScore(ctx.sql, ctx.userId, scoreId);
   if (!score) throw new ToolInputError(`Unknown piece "${scoreId}". Ids are listed in get_curriculum and get_learner_profile (pieces).`);
   return { score, title: (await scoreTitles(ctx)).get(scoreId) ?? score.title };
+}
+
+/** The notes of the printed bars with the beat they start on, so that the teacher does not have to guess the rhythm. */
+function notesWithBeats(score: Score, from: number, to: number, hand: z.infer<typeof handShape> | undefined, naming: Parameters<typeof noteName>[1]) {
+  const written = writtenForm(score).score;
+  return written.notes
+    .map((n) => ({ n, bar: measureOf(written, n.start) + 1 }))
+    .filter(({ n, bar }) => bar >= from && bar <= to && (!hand || hand === 'both' || n.hand === HAND_OF[hand]))
+    .sort((a, b) => a.n.start - b.n.start || a.n.pitch - b.n.pitch)
+    .map(({ n, bar }) => ({
+      bar, hand: n.hand === 'R' ? 'right' : 'left', note: noteName(n.pitch, naming, written.keySig, n.acc), beat: beatInBar(written, n.start),
+      length_in_beats: Math.round((n.dur / beatUnit(written)) * 100) / 100,
+    }));
 }
 
 /** Validate printed bars of a piece: inside the piece, at most `max` bars, with notes (of the hand, if one is given). */
@@ -137,7 +150,7 @@ const showScoreExcerpt = def({
   name: 'show_score_excerpt',
   description:
     `Shows a few bars of a piece in the chat, engraved like on the practice page (with fingering), optionally one hand only – use it when you talk about a spot (problem bars, a fingering, a rhythm). ` +
-    `Bars as printed in the music (1-based, inclusive), at most ${MAX_EXCERPT_BARS}. Piece ids from get_curriculum / get_learner_profile. Read-only.`,
+    `Bars as printed in the music (1-based, inclusive), at most ${MAX_EXCERPT_BARS}. Returns every note with the beat it starts on. Piece ids from get_curriculum / get_learner_profile. Read-only.`,
   shape: {
     score_id: z.string(),
     from_bar: z.number().int().min(1).max(999),
@@ -152,7 +165,7 @@ const showScoreExcerpt = def({
     return r.shown ? tw(lang)('shownExcerpt', { bars: r.bars_learner ?? '', piece: quote(r.piece ?? '', lang) }) : tw(lang)('notShown');
   },
   run: async (args, ctx) => {
-    const { lang } = await learnerLocale(ctx);
+    const { lang, naming } = await learnerLocale(ctx);
     const { score, title } = await requirePiece(ctx, args.score_id);
     const to = args.to_bar ?? args.from_bar;
     checkBars(score, title, args.from_bar, to, args.hand);
@@ -161,7 +174,8 @@ const showScoreExcerpt = def({
       ...(args.hand ? { hand: args.hand } : {}), ...(args.caption ? { caption: args.caption } : {}),
     };
     const shown = emit(ctx, widget);
-    return { shown, piece: title, bars: measureWord(args.from_bar, to, 'en'), bars_learner: measureWord(args.from_bar, to, lang), ...(shown ? {} : { hint: NOT_SHOWN }) };
+    return { shown, piece: title, bars: measureWord(args.from_bar, to, 'en'), bars_learner: measureWord(args.from_bar, to, lang),
+      notes: notesWithBeats(score, args.from_bar, to, args.hand, naming), beats_hint: 'beat = metronome beat of the bar, counted from 1; 2.5 lies between beats 2 and 3', ...(shown ? {} : { hint: NOT_SHOWN }) };
   },
 });
 

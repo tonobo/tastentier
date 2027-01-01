@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useDocumentTitle } from '../lib/docTitle';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { lessonContext, usePublishPageContext } from '../teacher/pageContext';
-import { getCurriculumScore, getLesson, getUnit, LESSONS, localized, scoreKindLabel, songRoad, songsOf, STRANDS, UNITS, upcomingSongs, type Lesson, type Strand } from '../../shared/curriculum';
+import { getCurriculumScore, getLesson, getUnit, isLearnModeGoal, LESSONS, localized, scoreKindLabel, songRoad, songsOf, STRANDS, UNITS, upcomingSongs, type Lesson, type Strand } from '../../shared/curriculum';
 import type { Lang } from '../../shared/i18n/core';
 import { currentLessonId, pieceGoalMet } from '../../shared/plan';
 import { api } from '../api';
@@ -279,7 +279,7 @@ export function LessonPage() {
               );
             })}
           </ul>
-          <p className="muted small">{t('completionRule')}</p>
+          <p className="muted small">{t(lesson.scores.every(isLearnModeGoal) ? 'completionRuleLearn' : 'completionRule')}</p>
         </section>
       )}
       {lesson.drills && (

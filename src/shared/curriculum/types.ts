@@ -58,6 +58,16 @@ export function isOneCleanRunKind(kind: ScoreKind | undefined): boolean {
   return kind === 'uebung' || kind === 'lesestueck';
 }
 
+/**
+ * Pieces that only show the keyboard: their lesson says that learn mode is enough, because pulse, reading and
+ * changing hands are taught later. The learn-mode star finishes them; a clean run with metronome is optional.
+ */
+const LEARN_MODE_GOALS: ReadonlySet<string> = new Set(['u1-schwarze-tasten']);
+
+export function isLearnModeGoal(scoreId: string): boolean {
+  return LEARN_MODE_GOALS.has(scoreId);
+}
+
 export interface CurriculumScore {
   score: Score;
   kind: ScoreKind;

@@ -76,6 +76,13 @@ describe.skipIf(!hasDb)('teacher widgets and change log', () => {
       widgets.length = 0;
       const r = (await callTeacherTool('show_score_excerpt', { score_id: 'u4-haenschen', from_bar: 7, to_bar: 8, hand: 'left' }, ctx)) as any;
       expect(r).toMatchObject({ shown: true, piece: 'Hänschen klein (1. Teil)', bars: 'bars 7–8', bars_learner: 'Takt 7–8' });
+      expect(r.beats_hint).toMatch(/counted from 1/);
+      const black = (await callTeacherTool('show_score_excerpt', { score_id: 'u1-schwarze-tasten', from_bar: 2, to_bar: 2 }, ctx)) as any;
+      expect(black.notes).toEqual([
+        { bar: 2, hand: 'left', note: 'dis', beat: 1, length_in_beats: 2 },
+        { bar: 2, hand: 'left', note: 'cis', beat: 3, length_in_beats: 2 },
+      ]);
+      widgets.pop();
       expect(widgets).toEqual([{ type: 'score_excerpt', scoreId: 'u4-haenschen', fromBar: 7, toBar: 8, hand: 'left' }]);
       await expect(callTeacherTool('show_score_excerpt', { score_id: 'erfunden', from_bar: 1 }, ctx)).rejects.toThrow(/Unknown piece "erfunden"/);
       await expect(callTeacherTool('show_score_excerpt', { score_id: 'u4-haenschen', from_bar: 7, to_bar: 12 }, ctx)).rejects.toThrow(/has the bars 1 to 8/);
@@ -133,6 +140,19 @@ describe.skipIf(!hasDb)('teacher widgets and change log', () => {
       expect((await call(u, 'GET', '/directives')).json().directives.filter((d: any) => d.source === 'teacher')).toEqual([]);
       expect((await undo('999999999')).statusCode).toBe(404);
       expect((await undo('abc')).statusCode).toBe(404);
+    });
+
+    it('set_learn_mode: one per piece, with a change card and undo', async () => {
+      const a = (await callTeacherTool('set_learn_mode', { score_id: 'u4-haenschen', reason: 'Erst die Töne ohne Metronom sichern.' }, ctx)) as any;
+      expect(lastChange().summary).toMatch(/^Nur Lernmodus für „Hänschen klein \(1\. Teil\)“ bis /);
+      const card = lastChange();
+      const b = (await callTeacherTool('set_learn_mode', { score_id: 'u2-lamm', reason: 'Auch hier zuerst ohne Metronom.' }, ctx)) as any;
+      expect(await directive(a.id)).toBe('active');
+      expect((await undo(card.changeId)).statusCode).toBe(200);
+      expect(await directive(a.id)).toBe('revoked');
+      expect(await directive(b.id)).toBe('active');
+      await callTeacherTool('revoke_directive', { id: b.id }, ctx);
+      expect(lastChange().summary).toMatch(/^Vorgabe aufgehoben: nur Lernmodus \(/);
     });
 
     it('undoing a directive brings back the one it replaced', async () => {

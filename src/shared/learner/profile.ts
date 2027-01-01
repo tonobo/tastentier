@@ -1,6 +1,6 @@
 // Computes the learner profile from recorded facts. Pure: same input, same profile.
 
-import { CURRICULUM_SCORES } from '../curriculum/index.js';
+import { CURRICULUM_SCORES, isLearnModeGoal } from '../curriculum/index.js';
 import { addDays, diffDays } from '../dates.js';
 import { tendencyLimit } from '../engine/play.js';
 import { deNumber, percentText, quote } from '../format.js';
@@ -270,7 +270,7 @@ export function computeProfile(input: LearnerInput): LearnerProfile {
       for (const a of runs.filter((r) => r.tempoPct === ladderTempo(p))) byDay.set(a.day, [...(byDay.get(a.day) ?? []), a]);
       const weakDays = [...byDay.values()].filter((xs) => xs.length >= 3 && xs.filter((a) => a.clean).length / xs.length < 0.3).length;
       const kind = CURRICULUM_SCORES.get(scoreId)?.kind;
-      const secure = kind === 'uebung' ? p.bestCleanTempo >= LADDER[0] : p.stars >= 2;
+      const secure = isLearnModeGoal(scoreId) ? p.stars >= 1 : kind === 'uebung' ? p.bestCleanTempo >= LADDER[0] : p.stars >= 2;
       return {
         scoreId, title: title(input, scoreId), runs: runs.length, cleanRuns: runs.filter((a) => a.clean).length, cleanRate: runs.length ? round(runs.filter((a) => a.clean).length / runs.length) : null,
         weakDays, tempoPct: ladderTempo(p), ladderIdx: p.ladderIdx, stars: p.stars, lastPlayed: p.lastPlayed, insecure: kind !== 'technik' && !secure,

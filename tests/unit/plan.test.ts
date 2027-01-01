@@ -4,7 +4,7 @@ import {
   scoreReadyForLesson, type PlanDirective, type PlanInput,
 } from '../../src/shared/plan';
 import { emptyProgress, type PieceProgress } from '../../src/shared/progress';
-import { CURRICULUM_SCORES, LESSONS, UNITS, getLesson } from '../../src/shared/curriculum';
+import { CURRICULUM_SCORES, LESSONS, UNITS, getLesson, isLearnModeGoal } from '../../src/shared/curriculum';
 import { DRILL_KINDS, isDrillUnlocked } from '../../src/shared/gating';
 import { earnedMilestones, mascotStage, MILESTONE_IDS, MILESTONES, MASCOT_STAGES, type MilestoneSnapshot } from '../../src/shared/milestones';
 
@@ -145,7 +145,7 @@ describe('generatePlan', () => {
   });
 
   it('pauses new material when three pieces are not secure yet, and says why (C7)', () => {
-    const stueck = [...CURRICULUM_SCORES].filter(([, c]) => c.kind === 'stueck').map(([id]) => id).slice(0, 3);
+    const stueck = [...CURRICULUM_SCORES].filter(([, c]) => c.kind === 'stueck').map(([id]) => id).filter((id) => !isLearnModeGoal(id)).slice(0, 3);
     const lessonIdx = Math.max(...stueck.map((id) => LESSONS.findIndex((l) => l.scores.includes(id))));
     const pieces = Object.fromEntries(stueck.map((id, i) => [id, prog({ stars: 1, plays: 5, learnDone: true, bestCleanTempo: 60, cleanRuns: 2, lastPlayed: `2026-03-0${i + 1}` })]));
     const input: PlanInput = { ...base, dailyMinutes: 30, completedLessons: LESSONS.slice(0, lessonIdx + 1).map((l) => l.id), pieces };
@@ -183,9 +183,9 @@ describe('generatePlan', () => {
     // never opened: the text itself becomes the block
     const unread = generatePlan({ ...base, completedLessons: before, pieces });
     expect(unread.items.find((i) => i.kind === 'new')!.instruction).toMatch(/Lies den Text/);
-    expect(scoreReadyForLesson(prog({ stars: 1, bestCleanTempo: 0 }))).toBe(false);
-    expect(scoreReadyForLesson(prog({ stars: 1, bestCleanTempo: 60 }))).toBe(true);
-    expect(scoreReadyForLesson(undefined)).toBe(false);
+    expect(scoreReadyForLesson('u2-lamm', prog({ stars: 1, bestCleanTempo: 0 }))).toBe(false);
+    expect(scoreReadyForLesson('u2-lamm', prog({ stars: 1, bestCleanTempo: 60 }))).toBe(true);
+    expect(scoreReadyForLesson('u2-lamm', undefined)).toBe(false);
   });
 
   it('says what comes after a theory lesson', () => {
@@ -345,7 +345,7 @@ describe('pace of the first units: the first song read from notation within the 
         pieces[it.targetScoreId!] = prog({ plays: 2, lastPlayed: day, firstPlayed: day, ...play(it.targetScoreId!, day) });
       }
       // a lesson closes once every exercise has a star and a clean run with the metronome
-      for (const l of LESSONS) if (!completed.includes(l.id) && l.scores.length && l.scores.every((sc) => scoreReadyForLesson(pieces[sc])) && LESSONS.slice(0, LESSONS.indexOf(l)).every((x) => completed.includes(x.id))) completed.push(l.id);
+      for (const l of LESSONS) if (!completed.includes(l.id) && l.scores.length && l.scores.every((sc) => scoreReadyForLesson(sc, pieces[sc])) && LESSONS.slice(0, LESSONS.indexOf(l)).every((x) => completed.includes(x.id))) completed.push(l.id);
     });
     return { introduced, perDay, pieces };
   }

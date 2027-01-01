@@ -27,7 +27,7 @@ import { count, directiveSummary, field, toolText } from './tools.i18n.js';
 const pctOf = (x: number | null) => (x === null ? null : Math.round(x * 100));
 const HAND_NAME = { L: 'left', R: 'right', both: 'both' } as const;
 const NATURE_NAME = { wrong: 'wrong keys', missed: 'left-out notes', early: 'too early', late: 'too late', mixed: 'mixed' } as const;
-const KIND_NAME: Record<DirectiveKind, string> = { focus: 'focus', pace: 'pace on the learning path', tempo: 'tempo target', drill: 'extra drill', pauseNew: 'pause for new material' };
+const KIND_NAME: Record<DirectiveKind, string> = { focus: 'focus', pace: 'pace on the learning path', tempo: 'tempo target', learnOnly: 'learn mode only', drill: 'extra drill', pauseNew: 'pause for new material' };
 const TENDENCY_NAME = { eilt: 'rushes', schleppt: 'drags', ausgeglichen: 'balanced' } as const;
 
 export function directiveForTeacher(d: Directive, titles: Map<string, string>) {
@@ -169,7 +169,7 @@ async function store_(ctx: ToolContext, tool: string, kind: DirectiveKind, paylo
 /** A directive in a few words for the learner: kind and piece. */
 async function directiveWords(ctx: ToolContext, t: ChangeT, kind: DirectiveKind, p: DirectivePayload): Promise<string> {
   const { lang } = await learnerLocale(ctx);
-  const name = t(kind === 'focus' ? 'kindFocus' : kind === 'pace' ? 'kindPace' : kind === 'tempo' ? 'kindTempo' : kind === 'drill' ? 'kindDrill' : 'kindPauseNew');
+  const name = t(kind === 'focus' ? 'kindFocus' : kind === 'pace' ? 'kindPace' : kind === 'tempo' ? 'kindTempo' : kind === 'learnOnly' ? 'kindLearnOnly' : kind === 'drill' ? 'kindDrill' : 'kindPauseNew');
   const title = p.scoreId ? (await scoreTitles(ctx)).get(p.scoreId) ?? p.scoreId : p.drill ? drillTitle(p.drill, lang) : '';
   return title ? `${name} (${p.scoreId ? quote(title, lang) : title})` : name;
 }
@@ -231,6 +231,22 @@ const setTempoTarget = def({
     const { lang } = await learnerLocale(ctx);
     const title = (await scoreTitles(ctx)).get(args.score_id) ?? score.title;
     return store_(ctx, 'set_tempo_target', 'tempo', { scoreId: args.score_id, tempoPct: args.tempo_pct }, args.reason, args.days, (t, until) => t('tempo', { until, piece: quote(title, lang), pct: args.tempo_pct }));
+  },
+});
+
+const setLearnMode = def({
+  name: 'set_learn_mode',
+  label: { de: 'Legt den Lernmodus fest', en: 'Setting learn mode' },
+  summarize: directiveSummary,
+  description:
+    `Keeps a piece in learn mode (no metronome, no tempo) wherever the plan schedules it, also when the focus is on another piece. Use it whenever you agree with the learner to practise a piece without the metronome: a note alone does not change the plan. A tempo target for the same piece has no effect meanwhile. Valid for ${DEFAULT_DIRECTIVE_DAYS.learnOnly} days unless stated otherwise.`,
+  shape: { score_id: z.string(), reason: reasonShape, days: daysShape },
+  readOnly: false,
+  run: async (args, ctx) => {
+    const score = await requireScore(ctx, args.score_id);
+    const { lang } = await learnerLocale(ctx);
+    const title = (await scoreTitles(ctx)).get(args.score_id) ?? score.title;
+    return store_(ctx, 'set_learn_mode', 'learnOnly', { scoreId: args.score_id }, args.reason, args.days, (t, until) => t('learnOnly', { until, piece: quote(title, lang) }));
   },
 });
 
@@ -351,6 +367,6 @@ const giveFeedback = def({
   },
 });
 
-export const ADAPTIVE_TOOLS = [getLearnerProfile, setFocus, setPace, setTempoTarget, prescribeDrill, pauseNew, revoke, giveFeedback] as const;
+export const ADAPTIVE_TOOLS = [getLearnerProfile, setFocus, setPace, setTempoTarget, setLearnMode, prescribeDrill, pauseNew, revoke, giveFeedback] as const;
 
 
